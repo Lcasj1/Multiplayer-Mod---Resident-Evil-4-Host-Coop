@@ -93,7 +93,7 @@ re.on_frame(function()
                 if okc and v then novo[#novo + 1] = s; aqui[s] = true end
             end
             ligadas = novo
-            local r = coop_ler_remoto and coop_ler_remoto() or json.load_file("coop/remote.json")
+            local r = coop_ler_remoto and coop_ler_remoto()
             local pedi = 0
             local pode = coop_jogo_estavel and coop_jogo_estavel(r, 40)
             for _, s in ipairs(pode and r and r.f or {}) do

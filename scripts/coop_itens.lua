@@ -141,7 +141,7 @@ re.on_frame(function()
         if not base_ok then base_ok = true; L("itens: " .. #ids .. " itens de historia vigiados") end
         -- 2) o que o parceiro pegou
         if not ligado then return end
-        local r = coop_ler_remoto and coop_ler_remoto() or json.load_file("coop/remote.json")
+        local r = coop_ler_remoto and coop_ler_remoto()
         if r and r.it then
             for _, v in ipairs(r.it) do
                 if not recebidos[v] then
@@ -222,7 +222,7 @@ end)
 -- aviso discreto quando tem chave do parceiro esperando
 re.on_frame(function()
     if #fila > 0 and not coop_itens_auto then
-        draw.text(coop_idioma == "en" and "Partner's key waiting: F10 > Options > Receive now" or "Chave do parceiro esperando: F10 > Opcoes > Receber agora", 20, 340, 0xFF66CCEE)
+        draw.text(coop_tr and coop_tr("Chave do parceiro esperando: F10 > Jogo > Receber agora", "Partner's key waiting: F10 > Game > Receive now") or "", 20, 340, 0xFF66CCEE)
     end
 end)
 

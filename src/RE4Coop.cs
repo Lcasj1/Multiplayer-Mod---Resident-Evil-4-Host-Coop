@@ -7,6 +7,16 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Collections.Generic;
 
+// v81: quem fez e o que e este programa (aparece em Propriedades > Detalhes no Windows)
+[assembly: AssemblyTitle("RE4 Coop")]
+[assembly: AssemblyDescription("Two-player online co-op mod for Resident Evil 4 (2023). Installs the mod scripts and connects the two PCs.")]
+[assembly: AssemblyProduct("RE4 Coop (Multiplayer Mod - Resident Evil 4)")]
+[assembly: AssemblyCompany("Kovacs")]
+[assembly: AssemblyCopyright("Mod by Kovacs. Includes REFramework by praydog (MIT License).")]
+[assembly: AssemblyVersion("87.0.0.0")]
+[assembly: AssemblyFileVersion("87.0.0.0")]
+[assembly: AssemblyInformationalVersion("v87")]
+
 class RE4Coop
 {
     const int Porta = 27400;
@@ -25,7 +35,7 @@ class RE4Coop
             if (!File.Exists(p)) { En = true; return; }
             string j = System.Text.Encoding.UTF8.GetString(LerSemTrancar(p));
             if (j.Trim().Length == 0) return;
-            En = Regex.IsMatch(j, "\"idioma\"\\s*:\\s*\"en\"");
+            En = !Regex.IsMatch(j, "\"idioma\"\\s*:\\s*\"pt\""); // v81: os outros idiomas do menu veem esta janela em ingles
         }
         catch { }
     }
@@ -33,7 +43,7 @@ class RE4Coop
     static void Main(string[] args)
     {
         Console.Title = "RE4 Coop";
-        Console.WriteLine("=== RE4 Coop (v80: chefes sincronizados, reset automatico ao carregar save / synced bosses, automatic reset on save load) ===\n");
+        Console.WriteLine("=== RE4 Coop (v87: inimigos iguais nos dois jogos, queda da Ashley e fogo amigo melhor / better enemy sync, Ashley's fall and better friendly fire) ===\n");
         try
         {
             string jogo = AcharJogo();
@@ -144,6 +154,13 @@ class RE4Coop
         File.WriteAllBytes(Path.Combine(auto, "coop_troca.lua"), Recurso("coop_troca.lua"));
         // v68: voo para sair do limbo (so funciona no host)
         File.WriteAllBytes(Path.Combine(auto, "coop_voo.lua"), Recurso("coop_voo.lua"));
+        // v81: voltar sozinho do limbo, cutscenes em dupla e os textos em outros idiomas
+        File.WriteAllBytes(Path.Combine(auto, "coop_limbo.lua"), Recurso("coop_limbo.lua"));
+        File.WriteAllBytes(Path.Combine(auto, "coop_cutscene.lua"), Recurso("coop_cutscene.lua"));
+        File.WriteAllBytes(Path.Combine(auto, "coop_aleatorio.lua"), Recurso("coop_aleatorio.lua"));
+        File.WriteAllBytes(Path.Combine(auto, "coop_fogo_amigo.lua"), Recurso("coop_fogo_amigo.lua"));
+        File.WriteAllBytes(Path.Combine(auto, "coop_reviver.lua"), Recurso("coop_reviver.lua"));
+        File.WriteAllBytes(Path.Combine(auto, "coop_idiomas.lua"), Recurso("coop_idiomas.lua"));
         try
         {
             string fontes = Path.Combine(jogo, @"reframework\fonts");
@@ -246,7 +263,10 @@ class RE4Coop
         string modo = "parado";
         string pedidoAntes = "";
         try { File.Delete(conexao); } catch { }
+        // v85: o ultimo pacote da sessao passada nao pode parecer um parceiro conectado
+        try { File.Delete(remote); File.Delete(Path.Combine(data, "remote_n.json")); } catch { }
         long env = 0, volta = 0, recAntes = 0;
+        long statusN = Environment.TickCount & 0x7FFFFFFF; // v81: muda a cada gravacao; parado = este programa fechou (o menu avisa)
         Receptor.Iniciar(udp, null, remote);
         if (ip != null) { Receptor.destino = new IPEndPoint(IPAddress.Parse(ip), Porta); modo = "entrar"; }
 
@@ -306,7 +326,7 @@ class RE4Coop
                     }
                     var d = Receptor.destino;
                     // v80: inteiro de uma vez (os chefes leem quem hospeda daqui)
-                    Receptor.GravarInteiro(statusArq, System.Text.Encoding.UTF8.GetBytes("{\"modo\":\"" + modo + "\",\"parceiro\":\"" + (d != null ? d.Address.ToString() : "") + "\",\"meus_ips\":\"" + meusIps + "\"}"));
+                    Receptor.GravarInteiro(statusArq, System.Text.Encoding.UTF8.GetBytes("{\"n\":" + (++statusN) + ",\"modo\":\"" + modo + "\",\"parceiro\":\"" + (d != null ? d.Address.ToString() : "") + "\",\"meus_ips\":\"" + meusIps + "\"}"));
                 }
                 catch { }
             }

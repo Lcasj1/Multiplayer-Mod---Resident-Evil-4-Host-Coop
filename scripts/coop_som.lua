@@ -65,7 +65,15 @@ local meus_conts = {}      -- endereco do container -> "c" (corpo) ou nome da ar
 local meus_flash = {}      -- endereco do componente do clarao -> nome da arma
 local corpo_end = 0
 -- v74: vozes. cabeca_hash = junta "Head" (as vozes do Leon saem dela). eu_trocado = voce esta com outro personagem.
-local cabeca_hash, eu_trocado, fila_gemidos = 0, false, {}
+local cabeca_hash, eu_trocado = 0, false
+-- vozes de dano: os numeros dos gatilhos sao os mesmos no Leon e em todos os personagens (nomes conferidos: play_cha0_vo_act_dmg_s...)
+local VOZ_DANO = {
+    [419213464] = "leve", [312934744] = "medio", [712466065] = "forte", [3894467164] = "forte 2",
+    [788245862] = "fogo", [1173674411] = "choque", [747765203] = "choque forte", [895965152] = "gelo",
+    [2793847304] = "morte", [988011787] = "morte 2", [667389037] = "morte grito", [4083469745] = "morte grito 2",
+    [1773445295] = "morte fogo", [3136955154] = "morte gelo",
+}
+local dano_agora = nil -- ultima voz de dano que o jogo pediu no seu corpo (so para o registro)
 local calar_leon, voz_personagem = true, true
 pcall(function()
     local c = json.load_file("coop/vozes.json")
@@ -89,13 +97,13 @@ pcall(function()
             local ti = sdk.to_managed_object(args[3])
             local id = ti and ti:get_field("_TriggerId")
             if not id then return end
-            -- v74: vai junto o evento do som (e) e se e voz (v: 1 gemido, 2 fala). A voz do Leon fica na cabeca e toca 1 por vez.
+            -- v74: vai junto o evento do som (e) e se e voz (v: 3 dano, 2 as outras). A voz do Leon fica na cabeca e toca 1 por vez.
             local e = ti:get_field("_EventId") or 0
             local v = 0
             -- so marca quando voce esta com outro personagem: o parceiro cala essa voz do Leon ou troca pelo gemido do personagem
             if k == "c" and eu_trocado and cabeca_hash ~= 0 and ti:get_field("_OffsetJointHash") == cabeca_hash and ti:get_field("_Limit") == 1 then
-                v = (ti:get_field("_Priority") == 1) and 1 or 2
-                if v == 1 and voz_personagem then fila_gemidos[#fila_gemidos + 1] = id end
+                v = VOZ_DANO[id] and 3 or 2
+                if v == 3 then dano_agora = id end
             end
             seq = seq + 1
             saida[#saida + 1] = { n = seq, k = k, s = id, j = sdk.to_int64(args[6]) & 0xFFFFFFFF, t = os.clock(), e = e, v = v }
@@ -348,112 +356,178 @@ local function conferir_eventos()
     testando = resta
 end
 
--- v74: vozes. Com outro personagem (Ada, Ashley, Krauser...) a voz do Leon fica calada e, se o jogo tiver a voz
--- desse personagem carregada na area (ex.: a Ashley que anda com voce), os gemidos sao os dela.
-local CONT_VOZ = {
-    Ashley = { "chainsaw.SoundCh2a1z0Container", "chainsaw.SoundCh0a1z0Container" },
-    Ada = { "chainsaw.SoundCh3a8z0Container" },
-    Luis = { "chainsaw.SoundCh2a3z0Container", "chainsaw.SoundCh6i1z0Container" },
-    Krauser = { "chainsaw.SoundCh6i2z0Container" },
-    HUNK = { "chainsaw.SoundCh6i3z0Container" },
+-- vozes de dano. Com outro personagem (Ada, Ashley, Krauser...) as vozes do Leon ficam caladas, menos as de dano:
+-- nessas, o gatilho do Leon passa a tocar o evento do personagem. Quem decide a hora, o volume e o limite continua
+-- sendo o proprio jogo, entao nao sai voz dobrada nem repetida. O som vem dos arquivos do jogo de cada um.
+local PASTA_VOZ = "/Sound/Resource/Container/Character/snd_cont_"
+local ARQ_VOZ = {
+    Ashley = { "_Chainsaw" .. PASTA_VOZ .. "cha1.user" },                                                   -- a parte dela na campanha
+    Ada = { "_Mercenaries" .. PASTA_VOZ .. "chi4.user" },
+    Luis = { "_Mercenaries" .. PASTA_VOZ .. "chi1.user", "_Chainsaw" .. PASTA_VOZ .. "cha3.user" },         -- reserva: o da campanha
+    Krauser = { "_Mercenaries" .. PASTA_VOZ .. "chi2.user" },
+    HUNK = { "_Mercenaries" .. PASTA_VOZ .. "chi3.user" },
 }
-local voz_cache, leon_gem_idx = {}, {}
+-- o personagem nao tem essa voz: usa a mais parecida dele
+local VOZ_PARECIDA = {
+    [419213464] = { 312934744 }, [312934744] = { 712466065, 419213464 }, [712466065] = { 312934744 },
+    [3894467164] = { 712466065 }, [788245862] = { 712466065 }, [1173674411] = { 712466065 }, [747765203] = { 1173674411, 712466065 },
+    [895965152] = { 712466065 }, [2793847304] = { 988011787 }, [988011787] = { 2793847304 }, [667389037] = { 988011787, 2793847304 },
+    [4083469745] = { 667389037, 988011787 }, [1773445295] = { 667389037, 988011787 }, [3136955154] = { 988011787 },
+}
+local voz_cache = {} -- nome -> { estado = "carregando"/"ok"/"falhou", lista = { id do gatilho -> SoundTriggerInfo do personagem } }
 local function voz_de(nome)
     local v = voz_cache[nome]
-    if v and os.clock() - v.em < 2 then return v end
-    v = { em = os.clock(), gem = {} }
-    voz_cache[nome] = v
-    for _, tn in ipairs(CONT_VOZ[nome] or {}) do
+    if v and v.estado ~= "carregando" then return v end
+    local arqs = ARQ_VOZ[nome]
+    if not v then
+        v = { estado = arqs and "carregando" or "falhou", lista = {}, i = 1 }
+        voz_cache[nome] = v
+        if not arqs then return v end
+    end
+    if v.lido_em and os.clock() - v.lido_em < 0.3 then return v end
+    v.lido_em = os.clock()
+    if not v.ud then
+        local ok, x = pcall(function() return sdk.create_userdata("soundlib.SoundContainerListData", arqs[v.i]):add_ref() end)
+        v.ud, v.em = ok and x or nil, os.clock()
+    end
+    local n = 0
+    if v.ud then
         pcall(function()
-            if not sdk.find_type_definition(tn) then return end
-            local cs = cena():call("findComponents(System.Type)", sdk.typeof(tn))
-            for _, c in ipairs(cs and cs:get_elements() or {}) do
-                if v.cont then break end
-                local l = {}
-                for _, ti in ipairs(c:get_field("_TriggerInfoList"):get_field("_items"):get_elements()) do
-                    if ti and ti:get_field("_OffsetJointHash") == cabeca_hash and ti:get_field("_Limit") == 1 and ti:get_field("_Priority") == 1 then l[#l + 1] = ti end
-                end
-                if #l > 0 then
-                    table.sort(l, function(a, b) return a:get_field("_TriggerId") < b:get_field("_TriggerId") end)
-                    v.cont = c:add_ref()
-                    for i, ti in ipairs(l) do v.gem[i] = ti:add_ref() end
-                end
+            for _, x in ipairs(v.ud:get_field("_UserDataList"):get_elements()) do
+                pcall(function()
+                    for _, ti in ipairs(x:get_field("_TriggerInfoList"):get_field("_items"):get_elements()) do
+                        local id = ti and ti:get_field("_TriggerId")
+                        local e = id and VOZ_DANO[id] and ti:get_field("_EventId") or 0
+                        if e ~= 0 and e ~= 4294967295 and not v.lista[id] then v.lista[id] = ti:add_ref(); n = n + 1 end
+                    end
+                end)
             end
         end)
-        if v.cont then break end
+    end
+    if n > 0 then
+        local achei = {}
+        for id in pairs(VOZ_DANO) do
+            if not v.lista[id] then
+                for _, outro in ipairs(VOZ_PARECIDA[id] or {}) do
+                    if v.lista[outro] then achei[id] = v.lista[outro]; break end
+                end
+            end
+        end
+        for id, ti in pairs(achei) do v.lista[id] = ti end
+        v.estado = "ok"
+        L("voz de dano de " .. nome .. " carregada (" .. n .. " tipos)")
+    elseif not v.ud or os.clock() - v.em > 8 then
+        v.i, v.ud = v.i + 1, nil
+        if not arqs[v.i] then
+            v.estado = "falhou"
+            L("voz de dano de " .. nome .. " nao existe neste jogo: fica a do Leon")
+        end
     end
     return v
 end
-local function tocar_gemido(nome, id, alvo)
-    local v = voz_de(nome)
-    if not v.cont or #v.gem == 0 then return false end
-    local i = leon_gem_idx[id] or ((id % #v.gem) + 1)
-    local ti = v.gem[(i - 1) % #v.gem + 1]
-    tocando = true
-    local ok = pcall(function()
-        local req = v.cont:call(SIG_CRIAR, ti, alvo, alvo, 0, false, false, 0, 0, nil, nil, nil, nil)
-        if req then
-            pcall(function() req:set_field("<Container>k__BackingField", v.cont) end)
-            v.cont:call(SIG_TOCAR, req)
-        end
-    end)
-    tocando = false
-    return ok
-end
--- vozes do Leon caladas no seu corpo enquanto voce esta com outro personagem
-local mutados, mudo_aplicado, mudo_corpo = {}, false, 0
-local function aplicar_mudo(ligar, corpo)
+
+-- no seu corpo: cala as vozes do Leon e troca as de dano. Tudo volta ao normal ao voltar para o Leon ou no Reset scripts.
+-- os gatilhos sao do arquivo do Leon, que o boneco do parceiro tambem usa: por isso cada um guarda uma copia limpa
+local mutados, trocados, voz_chave, mudo_corpo = {}, {}, "", 0
+local function soltar_vozes()
     for _, ti in ipairs(mutados) do pcall(function() ti:set_field("_Mute", false) end) end
-    mutados = {}
-    mudo_aplicado, mudo_corpo = ligar, corpo and corpo:get_address() or 0
-    if not (ligar and corpo) or cabeca_hash == 0 then return end
+    for _, x in pairs(trocados) do pcall(function() x.ti:set_field("_EventId", x.evento) end) end
+    mutados, trocados = {}, {}
+end
+local function voz_limpa(ti)
+    local x = ti and trocados[ti:get_address()]
+    return x and x.limpo or ti
+end
+local function aplicar_voz(nome, corpo)
+    local v = nome and voz_personagem and voz_de(nome) or nil
+    local chave = nome and cabeca_hash ~= 0 and (nome .. tostring(calar_leon) .. (v and v.estado or "sem") .. tostring(corpo:get_address())) or ""
+    if chave == voz_chave then return end
+    soltar_vozes()
+    voz_chave = chave
+    if chave == "" then return end
+    local nt = 0
     pcall(function()
-        local c = container_de(corpo, "eu")
-        for _, ti in pairs(c.lista) do
-            if ti:get_field("_OffsetJointHash") == cabeca_hash and ti:get_field("_Limit") == 1 and not ti:get_field("_Mute") then
-                ti:set_field("_Mute", true)
-                mutados[#mutados + 1] = ti
+        for id, ti in pairs(container_de(corpo, "eu").lista) do
+            if ti:get_field("_OffsetJointHash") == cabeca_hash and ti:get_field("_Limit") == 1 then
+                local dele = VOZ_DANO[id] and v and v.estado == "ok" and v.lista[id]
+                if dele then
+                    pcall(function()
+                        local limpo = ti:call("MemberwiseClone"):add_ref()
+                        trocados[ti:get_address()] = { ti = ti, evento = ti:get_field("_EventId"), limpo = limpo }
+                        ti:set_field("_EventId", dele:get_field("_EventId"))
+                        nt = nt + 1
+                    end)
+                elseif VOZ_DANO[id] and v and v.estado == "falhou" then
+                    -- sem a voz do personagem: a de dano do Leon continua tocando
+                elseif calar_leon and not ti:get_field("_Mute") then
+                    ti:set_field("_Mute", true)
+                    mutados[#mutados + 1] = ti
+                end
             end
         end
     end)
-    L("voz do Leon calada no seu personagem (" .. #mutados .. " falas)")
+    L("voz do Leon calada no seu personagem (" .. #mutados .. " falas), dano com a voz de " .. nome .. " (" .. nt .. " trocadas)")
 end
 local function mutado(ti)
     local a = ti:get_address()
     for _, x in ipairs(mutados) do if x:get_address() == a then return true end end
     return false
 end
-re.on_script_reset(function() aplicar_mudo(false, nil) end)
+re.on_script_reset(soltar_vozes)
 
-local function salvar_vozes() pcall(json.dump_file, "coop/vozes.json", { calar = calar_leon, personagem = voz_personagem }) end
-function coop_vozes_menu()
-    local function T(pt, en) if coop_idioma == "en" then return en end return pt end
-    local CINZA = 0xFF8C8580
-    imgui.text_colored(T("VOZES", "VOICES"), CINZA)
-    local m1, v1 = imgui.checkbox(T("Calar a voz do Leon nos outros personagens", "Mute Leon's voice on other characters") .. "##calar", calar_leon)
-    if m1 then calar_leon = v1; salvar_vozes() end
-    local m2, v2 = imgui.checkbox(T("Gemidos do proprio personagem (se a voz dele estiver na area)", "Character's own grunts (if that voice is loaded in the area)") .. "##vozp", voz_personagem)
-    if m2 then voz_personagem = v2; salvar_vozes() end
-    local nome = coop_troca_atual and coop_troca_atual() or "Leon"
-    if nome ~= "Leon" and voz_personagem then
-        local v = voz_de(nome)
-        imgui.text_colored(v.cont and T("Voz de " .. nome .. " carregada nesta area.", nome .. "'s voice is loaded in this area.")
-            or T("A voz de " .. nome .. " nao esta carregada nesta area (fica so calado).", nome .. "'s voice is not loaded in this area (just muted)."), CINZA)
+-- registro (coop/som_log.json): em cada voz de dano sua, se o motor de som trocou de audio (a respiracao tambem conta como voz)
+local dano_id, dano_quadro, danos_vistos, midia_antes = nil, 0, 0, 0
+local function registrar_dano(corpo)
+    if not dano_agora and not dano_id then return end
+    local midia = 0
+    pcall(function() midia = container_de(corpo, "eu").cont:call("get_PlayingVoiceMediaId") or 0 end)
+    if dano_agora and danos_vistos < 30 then dano_id, dano_quadro, danos_vistos, midia_antes = dano_agora, quadro, danos_vistos + 1, midia end
+    dano_agora = nil
+    if dano_id and (midia ~= midia_antes or quadro - dano_quadro >= 30) then
+        L("dano " .. VOZ_DANO[dano_id] .. " com " .. (coop_troca_atual and coop_troca_atual() or "?") .. ": audio " .. tostring(midia)
+            .. (midia ~= midia_antes and " (novo)" or " (o mesmo de antes)"))
+        dano_id = nil
     end
 end
 
+local function salvar_vozes() pcall(json.dump_file, "coop/vozes.json", { calar = calar_leon, personagem = voz_personagem }) end
+function coop_vozes_menu(U)
+    local function T(pt, en) return coop_tr and coop_tr(pt, en) or pt end
+    U.cartao("vozes", T("Voz", "Voice"), function()
+        local m1, v1 = U.chave("calar", T("Calar a voz do Leon nos outros personagens", "Mute Leon's voice on other characters"), nil, calar_leon)
+        if m1 then calar_leon = v1; salvar_vozes() end
+        local m2, v2 = U.chave("vozp", T("Voz de dano do próprio personagem", "Character's own damage voice"), T("Só quando leva dano e quando morre.", "Only when hit and when dying."), voz_personagem)
+        if m2 then voz_personagem = v2; salvar_vozes() end
+        local nome = coop_troca_atual and coop_troca_atual() or "Leon"
+        if nome ~= "Leon" and voz_personagem then
+            local e = voz_de(nome).estado
+            U.info((e == "ok" and T("Voz de %s pronta.", "%s's voice is ready.")
+                or e == "carregando" and T("Carregando a voz de %s...", "Loading %s's voice...")
+                or T("A voz de %s não carregou. Fica a do Leon.", "%s's voice didn't load. Using Leon's.")):format(nome), e == "ok" and U.VERDE or nil)
+        end
+    end)
+end
+
 local function tocar(p2, ev)
+    if coop_sons_parceiro == false then return end -- v81: opcao do F10 > Parceiro
     local k, id, junta = ev[2], ev[3], ev[4]
     local c, alvo = nil, p2
-    local ti, avisar, base_nome, exato = nil, false, nil, nil
+    local ti, avisar, base_nome, exato, ti_voz = nil, false, nil, nil, nil
     if k == "c" then
         -- v74: voz do Leon num parceiro com outro personagem: gemido do personagem dele, ou nada
         local v = ev[6] or 0
         if v > 0 then
             local nome = coop_placa_personagem or "Leon"
             if coop_eco_ativo and coop_troca_atual then nome = coop_troca_atual() end
-            if v == 1 and voz_personagem and nome ~= "Leon" and tocar_gemido(nome, id, p2) then return end
-            if calar_leon then return end
+            if VOZ_DANO[id] and voz_personagem and nome ~= "Leon" then
+                local vz = voz_de(nome)
+                if vz.estado == "carregando" then return end
+                ti_voz = vz.lista[id]
+                local e = ti_voz and ti_voz:get_field("_EventId")
+                if e and evento_ruim[e] then ti_voz = nil end
+                -- daqui para baixo o evento e o do personagem; sem ele, fica a voz de dano do Leon (melhor que silencio)
+                if ti_voz then ev = { ev[1], "voz de " .. nome, id, junta, e, v }; avisar, base_nome = not evento_bom[e], "voz do Leon" end
+            elseif calar_leon then return end
         end
         c = container_de(p2, "p2")
         if not (c.cont and c.lista[id]) then
@@ -461,7 +535,7 @@ local function tocar(p2, ev)
             local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
             c = container_de(cm:call("getPlayerContextRef"):call("get_BodyGameObject"), "eu")
         end
-        ti = c and c.cont and c.lista[id]
+        ti = c and c.cont and (ti_voz or voz_limpa(c.lista[id]))
     else
         -- no teste sozinho com F11 (arma de DLC) finge que voce nao tem a arma, para testar o som de reserva
         local go = not (coop_eco_ativo and coop_teste_dlc) and arma_por_nome(k) or nil
@@ -628,27 +702,13 @@ re.on_frame(function()
                 pcall(function() kind = ctx:call("get_KindID") end)
                 local nome = coop_troca_atual and coop_troca_atual() or "Leon"
                 eu_trocado = (kind == nil or kind == 100000) and nome ~= "Leon"
-                local querer = eu_trocado and calar_leon
-                if querer ~= mudo_aplicado or (querer and corpo:get_address() ~= mudo_corpo) then aplicar_mudo(querer, corpo) end
+                aplicar_voz(eu_trocado and nome or nil, corpo)
                 mudo_corpo = corpo:get_address()
-                if next(leon_gem_idx) == nil and (kind == nil or kind == 100000) and cabeca_hash ~= 0 then
-                    local l = {}
-                    for id, ti in pairs(container_de(corpo, "eu").lista) do
-                        if ti:get_field("_OffsetJointHash") == cabeca_hash and ti:get_field("_Limit") == 1 and ti:get_field("_Priority") == 1 then l[#l + 1] = id end
-                    end
-                    table.sort(l)
-                    for i, id in ipairs(l) do leon_gem_idx[id] = i end
-                end
+                local dele = coop_placa_personagem or "Leon"
+                if voz_personagem and dele ~= "Leon" then voz_de(dele) end -- a voz do parceiro ja fica pronta
             end)
         end
-        if #fila_gemidos > 0 then
-            local fila = fila_gemidos
-            fila_gemidos = {}
-            if eu_trocado and voz_personagem then
-                local nome = coop_troca_atual and coop_troca_atual() or "Leon"
-                for i = 1, math.min(#fila, 2) do tocar_gemido(nome, fila[i], corpo) end
-            end
-        end
+        registrar_dano(corpo)
         -- lista dos seus containers de som e dos claroes das suas armas (o gancho so compara enderecos)
         if quadro % 120 == 1 or corpo:get_address() ~= corpo_end then
             pcall(function()
@@ -747,6 +807,8 @@ coop_ao_carregar[#coop_ao_carregar + 1] = function()
     pedidos, meu_corpo, dono_cache, meus_conts, meus_flash, corpo_end = {}, nil, {}, {}, {}, 0
     cache_cont, parceiro_go, parceiro_procurado_em = {}, nil, -1000
     armas_cache, armas_lidas_em, por_gatilho, por_gatilho_em = {}, -1000, {}, -1000
-    voz_cache = {} -- as vozes caladas do Leon (mutados) ficam, para poder soltar depois
+    -- as vozes carregadas ficam; so tenta de novo a que falhou. As caladas/trocadas do Leon ficam, para poder soltar depois
+    for n, v in pairs(voz_cache) do if v.estado == "falhou" then voz_cache[n] = nil end end
+    voz_chave = "refazer" -- o corpo pode ter gatilhos novos: aplica de novo
     pendentes_flash, boneco_sem_arma = {}, {}
 end

@@ -6,7 +6,7 @@ local voo = { on = false, x = 0, y = 0, z = 0, t = os.clock() }
 local antes, modo, lido_em = false, nil, -10
 local aviso, aviso_ate = nil, 0
 
-local function TR(pt, en) if coop_idioma == "en" then return en end return pt end local function k(v) return reframework:is_key_down(v) end
+local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end local function k(v) return reframework:is_key_down(v) end
 local function ctx()
     local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
     return cm and cm:call("getPlayerContextRef")
@@ -20,6 +20,7 @@ local function sou_host()
     return modo == "hospedar"
 end
 
+function coop_voo_ligado() return voo.on end -- v81: com o voo ligado o coop_limbo.lua nao mexe
 local function passo()
     local agora = k(TECLA)
     if agora and not antes then
@@ -75,7 +76,7 @@ re.on_frame(function()
     pcall(passo)
     pcall(segurar)
     if voo.on then
-        draw.text(TR("VOO LIGADO (F3 solta)   W A S D anda, Espaco sobe, Ctrl desce, Shift rapido", "FLY MODE ON (F3 to drop)   W A S D move, Space up, Ctrl down, Shift faster"), 20, 400, 0xFF00FFFF)
+        draw.text(TR("VOO LIGADO (F3 solta)   W A S D anda, Espaço sobe, Ctrl desce, Shift rápido", "FLY MODE ON (F3 to drop)   W A S D move, Space up, Ctrl down, Shift faster"), 20, 400, 0xFF00FFFF)
     elseif aviso and os.clock() < aviso_ate then
         draw.text(aviso, 20, 400, 0xFF66CCEE)
     end

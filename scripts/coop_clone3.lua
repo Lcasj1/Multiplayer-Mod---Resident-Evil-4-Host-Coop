@@ -253,6 +253,19 @@ local function usar_corpo_real()
     return true
 end
 
+-- v84: peca montada antes de o jogo ler o arquivo fica presa e nunca aparece (o parceiro trocava de personagem e ficava
+-- invisivel aqui). Montar de novo com o arquivo ja lido funciona na hora: tenta ate 6 vezes, a cada 15 quadros.
+local tentativas = {}
+local function presa(c)
+    if c.pronta or not c.mesh or not c.criado then return false end
+    local ok, v = pcall(function() return c.mesh:call("get_MeshReady") end)
+    if not ok or v ~= false then c.pronta = true; tentativas[c.n .. "|" .. c.m] = nil; return false end
+    local k = c.n .. "|" .. c.m
+    if frame - c.criado < 15 or (tentativas[k] or 0) >= 6 then return false end
+    tentativas[k] = (tentativas[k] or 0) + 1
+    L("peca ainda nao estava pronta, montando de novo: " .. c.n .. " (" .. tentativas[k] .. ")")
+    return true
+end
 -- v57: 3 s depois de criar, confere se a malha realmente entrou; se nao, marca como falha (entra a sua no lugar)
 local function conferir_carregou(c)
     if c.conferido or not c.criado or frame - c.criado < 60 then return end
@@ -269,20 +282,49 @@ local function conferir_carregou(c)
     end
 end
 
+-- v84: o parceiro trocou de personagem: o corpo de antes fica na tela ate os arquivos do novo estarem lidos aqui (ate 2 s)
+local lidos, visual_antes, espera = {}, nil, nil
+local function roupa_lida(v)
+    local tudo = true
+    for _, p in ipairs(v) do
+        if p.s and not p.pai and not lidos[p.m] and not falhou[p.n .. "|" .. p.m] then
+            local go = criar("coop_apagado")
+            local m = go and por_mesh(go, p)
+            if go then apagar(go) end
+            local ok, pronta = pcall(function() return m:call("get_MeshReady") end)
+            if ok and pronta == true then lidos[p.m] = true else tudo = false end
+        end
+    end
+    return tudo
+end
+local function corpo_de(v) for _, p in ipairs(v) do if p.n == "body" then return p.m end end end
+local function segurar_antigo(v)
+    local m = corpo_de(v)
+    if not (m and raiz_tr and visual_antes and base_atual and m ~= base_atual) then espera = nil; visual_antes = v; return v end
+    if not espera or espera.m ~= m then espera = { m = m, desde = frame, em = -100 } end
+    if frame - espera.desde < 120 then
+        if frame - espera.em < 15 then return visual_antes end
+        espera.em = frame
+        if not roupa_lida(v) then return visual_antes end
+    end
+    espera, visual_antes = nil, v
+    return v
+end
 local function sincronizar(v)
-    v = trocar_falhas(v)
+    v = segurar_antigo(trocar_falhas(v))
     local base = nil
     for _, p in ipairs(v) do if p.n == "body" then base = p end end
     if not base then for _, p in ipairs(v) do if p.s then base = p; break end end end
     if not base then status = "clone: sem corpo na lista"; return end
     -- (teste do corpo de verdade desligado: o jogo deixa esse corpo congelado numa pasta inativa)
-    if base.m ~= base_atual or not raiz_tr then montar_raiz(base) end
+    if base.m ~= base_atual or not raiz_tr or (raiz_c and presa(raiz_c)) then montar_raiz(base) end
     if raiz_c then aplicar_bits(raiz_c, base); conferir_carregou(raiz_c) end
     local por_n = {}
     for _, p in ipairs(v) do
         if p ~= base and not falhou[p.n .. "|" .. p.m] then
             local chave = p.n .. "|" .. p.m
             local c = criadas[chave]
+            if c and presa(c) then apagar(c.go); criadas[chave] = nil; c = nil end
             if not c then
                 local go = criar("coop_parceiro_" .. p.n)
                 local mesh = go and por_mesh(go, p)
@@ -342,13 +384,13 @@ re.on_frame(function()
         -- mudou de area: o jogo pode ter apagado a copia junto com a area antiga, entao esquece tudo
         if raiz_tr and pasta and pasta:get_address() ~= pasta_montagem then
             raiz_go, raiz_tr, pares, criadas, base_atual = nil, nil, {}, {}, nil
-            L("area mudou, remontando")
+            visual_antes, espera = nil, nil; L("area mudou, remontando")
         end
 
         -- v74: pega o pacote novo no mesmo quadro em que ele chega (antes a cada 2 quadros) e calcula a velocidade
         -- do parceiro, para o boneco andar um pouco a frente e compensar o tempo que o pacote leva para chegar.
         do
-            local r = coop_ler_remoto and coop_ler_remoto() or json.load_file("coop/remote.json")
+            local r = coop_ler_remoto and coop_ler_remoto()
             local seq_agora = coop_remoto_seq or frame
             if r and r.x and seq_agora ~= seq_clone then
                 seq_clone = seq_agora
@@ -573,4 +615,5 @@ coop_ao_carregar = coop_ao_carregar or {}
 coop_ao_carregar[#coop_ao_carregar + 1] = function()
     suave, vel, alvo, alvo_t, alvo_chegou, seq_clone = nil, nil, nil, nil, nil, nil
     estado, ultimo_quadro_pose, falhou = {}, -1, {}
+    tentativas, espera, visual_antes = {}, nil, nil
 end

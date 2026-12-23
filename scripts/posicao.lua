@@ -29,8 +29,28 @@ end
 -- v53: leitura unica do remote.json. Antes cada script abria o arquivo sozinho (um deles todo quadro).
 -- Agora este script le a cada 2 quadros e os outros pegam o ultimo pacote com coop_ler_remoto().
 -- coop_remoto_seq aumenta quando chega um pacote novo do parceiro (o campo t mudou).
+-- v85: o remote.json fica no disco de uma sessao para a outra, e contava como parceiro ate chegar um pacote novo (as
+-- portas de uma partida antiga voltavam para a lista). Agora so ha parceiro quando o relogio dele (campo t) anda: dois
+-- pacotes novos em menos de 2 s. O que ja estava no arquivo nunca conta, nem um pacote parado que o exe dele repete.
+-- Sem pacote novo por 10 s, deixa de haver parceiro (coop_ler_remoto volta nil) ate ele voltar.
 coop_remoto, coop_remoto_seq = nil, 0
 local remoto_lido_em, remoto_t = nil, nil
+local parceiro_vivo, andou_em = false, nil
+local function conferir_pacote(r)
+    local agora = os.clock()
+    if parceiro_vivo and agora - coop_remoto_chegou > 10 then parceiro_vivo, andou_em, coop_remoto = false, nil, nil end
+    if not r or r.t == nil or r.t == remoto_t then return end
+    -- v87: pacote que chegou fora de ordem ja passou: nao puxa o parceiro para tras (o jogo dele reaberto volta o relogio muito mais)
+    if remoto_t and r.t < remoto_t and remoto_t - r.t < 3 then return end
+    local primeiro = remoto_t == nil -- o que ja estava no arquivo quando o script abriu
+    remoto_t = r.t
+    if not parceiro_vivo then
+        if andou_em and agora - andou_em < 2 then parceiro_vivo = true
+        else if not primeiro then andou_em = agora end; return end
+    end
+    -- v74: coop_remoto_chegou = hora (os.clock) em que o pacote novo chegou; o boneco usa para prever o movimento
+    coop_remoto, coop_remoto_seq, coop_remoto_chegou = r, coop_remoto_seq + 1, agora
+end
 -- v79: o exe (v79+) grava remote_n.json (so um contador) depois de cada pacote novo. Este arquivo pequeno e lido
 -- todo quadro e o remote.json (grande, ~7 KB) so quando o contador muda. Antes o remote.json era lido e
 -- interpretado todo quadro, mesmo sem pacote novo (uns 0,35 ms por quadro). Com exe antigo (sem contador),
@@ -50,17 +70,17 @@ local function contador_mudou()
     return false
 end
 local function ler_arquivo_remoto()
+    -- sem parceiro e sem contador do exe: olha 20 vezes por segundo, nao todo quadro
+    if not parceiro_vivo and remoto_lido_em and os.clock() < n_desligado_ate and os.clock() - remoto_lido_em < 0.05 then return nil end
     local mudou, n_novo = contador_mudou()
-    if coop_remoto and not mudou then remoto_lido_em = os.clock(); return coop_remoto end
+    if remoto_lido_em and not mudou then remoto_lido_em = os.clock(); conferir_pacote(nil); return coop_remoto end
     local r = json.load_file("coop/remote.json")
     remoto_lido_em = os.clock()
     -- arquivo pela metade (o exe estava gravando): fica com o ultimo pacote bom
     if r then
         if n_novo then n_ultimo, n_lido_em = n_novo, os.clock() end -- v79: so marca o contador com o pacote lido inteiro
-        coop_remoto = r
-        -- v74: coop_remoto_chegou = hora (os.clock) em que o pacote novo chegou; o boneco usa para prever o movimento
-        if r.t ~= remoto_t then remoto_t = r.t; coop_remoto_seq = coop_remoto_seq + 1; coop_remoto_chegou = os.clock() end
     end
+    conferir_pacote(r)
     return coop_remoto
 end
 function coop_ler_remoto()
@@ -82,12 +102,17 @@ pcall(function()
         end
     end
 end)
+local aviso_manual = false
+local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
 local function reset_automatico()
     for _, f in ipairs(coop_ao_carregar) do pcall(f) end
     alvo, suave = nil, nil
     aviso_reset_ate = os.clock() + 4
     pcall(function() log.info("[coop] save carregado: estado do co-op reiniciado (" .. #coop_ao_carregar .. " scripts)") end)
 end
+
+-- v81: botao "Reiniciar o co-op" do F10 > Jogo
+function coop_reset_agora() aviso_manual = true; reset_automatico() end
 
 local function tentar(obj, nome)
     local ok, r = pcall(function() return obj:call(nome) end)
@@ -185,6 +210,7 @@ re.on_frame(function()
             leon_voltou_em = leon_voltou_em or os.clock()
             if os.clock() - leon_voltou_em > 2 and os.clock() - save_carregado_em > 2 then
                 save_carregado_em, leon_voltou_em = nil, nil
+                aviso_manual = false
                 reset_automatico()
             end
         end
@@ -228,9 +254,10 @@ re.on_frame(function()
         -- v74: le o pacote do parceiro em todo quadro (antes a cada 2): o boneco recebe o movimento ate 1 quadro antes
         do
             local r = ler_arquivo_remoto()
-            if r and r.x then alvo = { x = r.x, y = r.y, z = r.z } end
+            if r and r.x then alvo = { x = r.x, y = r.y, z = r.z }
+            elseif not r then alvo, suave, parceiro_dist, parceiro_txt = nil, nil, nil, "parceiro: sem dados" end
             if r and r.t and r.t ~= ultimo_t then ultimo_t, visto_em = r.t, os.clock() end
-            if r and type(r.nm) == "string" and #r.nm > 0 then nome_parceiro = string.upper(r.nm:sub(1, 16)) end
+            if r and type(r.nm) == "string" and #r.nm > 0 then nome_parceiro = string.upper(coop_cortar and coop_cortar(r.nm, 16) or r.nm:sub(1, 16)) end
         end
 
         if coop_parceiro_teste then
@@ -256,7 +283,12 @@ re.on_frame(function()
                     local tr = corpo and tentar(corpo, "get_Transform")
                     if tr then
                         local p = tr:call("get_Position")
-                        tr:call("set_Position", Vector3f.new(p.x + hx / h * passo, p.y, p.z + hz / h * passo))
+                        local nx, nz = p.x + hx / h * passo, p.z + hz / h * passo
+                        -- v81: nao empurra para onde nao tem chao (beirada, limbo) nem no meio de um teleporte
+                        local tem = not coop_chao or coop_chao(nx, p.y, nz, 1.5) ~= nil
+                        if tem and not (coop_teleportando and coop_teleportando()) then
+                            tr:call("set_Position", Vector3f.new(nx, p.y, nz))
+                        end
                     end
                 end
             end
@@ -264,7 +296,8 @@ re.on_frame(function()
             parceiro_txt = string.format("Parceiro: X %.2f  Y %.2f  Z %.2f  (%.1f m)", suave.x, suave.y, suave.z, dist)
 
             -- v36: nome do parceiro em azul claro, meio transparente, acima da cabeca (some de longe)
-            if dist > 1.0 and dist < 60 and visto_em and os.clock() - visto_em < 3 then
+            local po = coop_placa_op or {}
+            if po.mostrar ~= false and dist > 1.0 and dist < (po.dist or 60) and visto_em and os.clock() - visto_em < 3 then
                 local cabeca = draw.world_to_screen(Vector3f.new(suave.x, suave.y + 2.05, suave.z))
                 if cabeca and coop_desenhar_placa then
                     -- v56: placa bonita do coop_placa.lua (se der erro, volta pro nome simples)
@@ -280,11 +313,13 @@ re.on_frame(function()
     end)
     if not ok then status = "erro: " .. tostring(err) end
     if os.clock() < aviso_reset_ate then
-        draw.text(coop_idioma == "en" and "Save loaded: co-op state reset" or "Save carregado: co-op reiniciado", 20, 60, 0xC0FFB060)
+        draw.text(aviso_manual and TR("Co-op reiniciado", "Co-op restarted") or TR("Save carregado: co-op reiniciado", "Save loaded: co-op state reset"), 20, 60, 0xC0FFB060)
     end
-    if coop_hud_limpo then
+    if coop_hud_limpo and coop_hud_linha == false then
+        -- v81: linha desligada no F10 > Tela
+    elseif coop_hud_limpo then
         -- tela limpa: uma linha so, com a distancia do parceiro e o ping
-        local linha = parceiro_dist and string.format(coop_idioma == "en" and "Partner: %.1f m" or "Parceiro: %.1f m", parceiro_dist) or (coop_idioma == "en" and "Partner: --" or "Parceiro: --")
+        local linha = parceiro_dist and (TR("Parceiro", "Partner") .. string.format(": %.1f m", parceiro_dist)) or (TR("Parceiro", "Partner") .. ": --")
         if coop_ping_txt then linha = linha .. "   |   " .. (coop_ping_txt:match("ping: %d+ ms") or coop_ping_txt) end
         draw.text(linha, 20, 20, 0xC0FFB060)
     else

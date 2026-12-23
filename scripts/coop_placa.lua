@@ -28,8 +28,11 @@ local function faixa(x, y, w, h, r, g, b, a_max, passos, cheio)
     end
 end
 
+-- v81: tamanho escolhido no F10 > Parceiro (100 = como sempre foi)
+local esc = 1
+local TAM = { [fonte_nome] = 22, [fonte_pers] = 19 }
 local function medir(fonte, txt)
-    imgui.push_font(fonte)
+    imgui.push_font(fonte, (TAM[fonte] or 20) * esc)
     local ok, t = pcall(imgui.calc_text_size, txt)
     imgui.pop_font()
     if ok and t then return t.x, t.y end
@@ -37,7 +40,7 @@ local function medir(fonte, txt)
 end
 
 local function escrever(fonte, txt, x, y, a, r, g, b)
-    imgui.push_font(fonte)
+    imgui.push_font(fonte, (TAM[fonte] or 20) * esc)
     pcall(function()
         draw.text(txt, x + 1, y + 2, cor(a * 0.55, 0, 0, 0)) -- sombra macia
         draw.text(txt, x + 1, y + 1, cor(a * 0.8, 0, 0, 0))  -- sombra
@@ -50,8 +53,11 @@ function coop_desenhar_placa(cx, cy, dist)
     local nome = coop_nome_dele
     if not nome or nome == "" then nome = coop_remoto and type(coop_remoto.nm) == "string" and coop_remoto.nm or "" end
     if nome == "" then nome = "Player 2" end
-    nome = nome:sub(1, 16)
+    nome = coop_cortar and coop_cortar(nome, 16) or nome:sub(1, 16)
     local pers = coop_placa_personagem or ""
+    local op = coop_placa_op or {}
+    esc = (op.tam or 100) / 100
+    if op.pers == false then pers = "" end
 
     -- some aos poucos de longe (mas nunca fica invisivel antes dos 60 m)
     local alfa = 255

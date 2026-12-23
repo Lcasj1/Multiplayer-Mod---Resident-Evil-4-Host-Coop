@@ -1,10 +1,10 @@
-# Builds RE4Coop-v80.exe (Multiplayer Mod - Resident Evil 4, version 1.0.9) from this folder.
+# Builds RE4Coop-v87.exe (Multiplayer Mod - Resident Evil 4, version 1.1.6) from this folder.
 # Needs only Windows with .NET Framework 4.x (csc.exe ships with Windows) and REFramework's dinput8.dll
 # in third_party\REFramework\ (see README.md).
 #
 # Usage (PowerShell, in this folder):
 #   powershell -ExecutionPolicy Bypass -File .\build.ps1
-param([string]$Out = "dist\RE4Coop-v80.exe")
+param([string]$Out = "dist\RE4Coop-v87.exe")
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -22,13 +22,14 @@ $scripts = @(
   'posicao.lua', 'coop_clone3.lua', 'coop_inimigos.lua', 'coop_spawns.lua', 'coop_flags.lua',
   'coop_menu.lua', 'coop_itens.lua', 'coop_portas.lua', 'coop_som.lua', 'coop_granadas.lua',
   'coop_placa.lua', 'coop_puxar.lua', 'coop_armadilhas.lua', 'coop_animais.lua', 'coop_troca.lua',
-  'coop_voo.lua'
+  'coop_voo.lua', 'coop_limbo.lua', 'coop_cutscene.lua', 'coop_idiomas.lua',
+  'coop_aleatorio.lua', 'coop_fogo_amigo.lua', 'coop_reviver.lua'
 )
 
 $outPath = Join-Path $root $Out
 New-Item -ItemType Directory -Force (Split-Path $outPath) | Out-Null
 
-$a = @('/nologo', '/optimize+', "/out:$outPath", '/r:System.Windows.Forms.dll',
+$a = @('/nologo', '/optimize+', "/out:$outPath", '/r:System.Windows.Forms.dll', "/win32manifest:$(Join-Path $root 'src\app.manifest')",
        (Join-Path $root 'src\RE4Coop.cs'), (Join-Path $root 'src\Receptor.cs'))
 $a += "/resource:$dll,dinput8.dll"
 foreach ($s in $scripts) {

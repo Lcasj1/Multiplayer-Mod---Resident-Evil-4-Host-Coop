@@ -13,7 +13,7 @@ if not coop_log_gravar then
         pend = {}
     end)
 end
--- F5 (ou F10 > Jogadores > Puxar parceiro): manda um pedido no pacote (campo pu).
+-- F5 (ou F10 > Parceiro > Puxar): manda um pedido no pacote (campo pu).
 -- No PC do parceiro, este mesmo script le o pedido e leva o Leon DELE para um ponto
 -- do caminho por onde voce acabou de andar (chao que com certeza existe), 1 a 2 m atras de voce.
 -- Quem foi puxado devolve "pa" no pacote, e voce ve na tela se ele recebeu.
@@ -26,7 +26,10 @@ local pedido = nil          -- { n, x, y, z, ate }
 local ultimo_recebido = nil -- n do ultimo pedido do parceiro que ja foi atendido
 local confirmado = nil      -- n do pedido que o parceiro avisou que recebeu
 local aviso, aviso_ate, aviso_cor = nil, 0, 0xFF66DD66
-local teleporte = nil       -- { x, y, z, quadros }
+local teleporte = nil       -- { x, y, z, origem, desde, quadros, firme, volta }
+-- como esta o meu teleporte (pe): quem puxou ve "carregando" ou "nao deu" na tela dele
+local meu_estado = nil      -- { n, "i" indo | "c" carregando | "ok" | "x" nao deu }
+local puxao = nil           -- pedido do parceiro esperando a hora certa
 local log_linhas = {}
 
 local function L(m)
@@ -35,7 +38,7 @@ local function L(m)
     coop_log_gravar("coop/puxar_log.json", log_linhas)
 end
 
-local function TR(pt, en) if coop_idioma == "en" then return en end return pt end local function avisar(t, seg, cor)
+local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end local function avisar(t, seg, cor)
     aviso, aviso_ate, aviso_cor = t, os.clock() + (seg or 3), cor or 0xFF66DD66
 end
 
@@ -60,7 +63,7 @@ end
 
 function coop_puxar_parceiro()
     local _, tr = meu_corpo()
-    if not tr then avisar(TR("Puxar: seu Leon nao esta carregado", "Pull: your Leon isn't loaded"), 3, 0xFF5A5AE6); return end
+    if not tr then avisar(TR("Puxar: seu Leon não está carregado", "Pull: your Leon isn't loaded"), 3, 0xFF5A5AE6); return end
     local p = tr:call("get_Position")
     local alvo = ponto_atras({ x = p.x, y = p.y, z = p.z })
     pedido = { n = (os.time() % 100000) * 100 + math.random(0, 99), x = alvo.x, y = alvo.y, z = alvo.z, ate = os.clock() + 2.5 }
@@ -68,19 +71,74 @@ function coop_puxar_parceiro()
     L(string.format("pedi puxar n=%d para %.2f %.2f %.2f", pedido.n, alvo.x, alvo.y, alvo.z))
 end
 
-local function teleportar(x, y, z, motivo)
-    teleporte = { x = x, y = y, z = z, quadros = 0 }
+-- v81: tem chao aqui? Lanca um raio para baixo com o mesmo filtro que o corpo do Leon usa para pisar.
+-- Volta a altura do chao, nil se nao tem nada, ou false se nao deu para medir. Area que o jogo ainda nao carregou
+-- nao tem chao: era por isso que, depois de uma porta dupla que troca de area, quem era puxado caia no limbo.
+local raio_m, raio_q, raio_r = nil, nil, nil
+function coop_chao(x, y, z, baixo)
+    local ok, r = pcall(function()
+        if not raio_m then
+            raio_q = sdk.create_instance("via.physics.CastRayQuery", true):add_ref()
+            raio_r = sdk.create_instance("via.physics.CastRayResult", true):add_ref()
+            raio_m = sdk.find_type_definition("via.physics.System"):get_method("castRay(via.physics.CastRayQuery, via.physics.CastRayResult)")
+        end
+        local corpo = meu_corpo()
+        local cc = corpo:call("getComponent(System.Type)", sdk.typeof("via.physics.CharacterController"))
+        raio_q:call("clearOptions"); raio_q:call("enableAllHits"); raio_q:call("enableNearSort")
+        raio_q:call("setRay(via.vec3, via.vec3)", Vector3f.new(x, y + 1.0, z), Vector3f.new(x, y - (baixo or 3), z))
+        raio_q:call("set_FilterInfo", cc:call("get_FilterInfo"))
+        raio_r:call("clear")
+        raio_m:call(nil, raio_q, raio_r)
+        if raio_r:call("get_NumContactPoints") == 0 then return "nada" end
+        return raio_r:call("getContactPoint", 0):get_field("Position").y
+    end)
+    if not ok then return false end
+    if r == "nada" then return nil end
+    return r
+end
+-- as areas em volta do Leon terminaram de carregar?
+local function areas_prontas()
+    local ok, v = pcall(function() return sdk.get_managed_singleton("chainsaw.SceneLoadZoneManager"):call("isLoaded") end)
+    return not ok or v ~= false
+end
+coop_areas_prontas = areas_prontas
+
+-- v81: o Leon vai para o ponto e fica SEGURO la (sem cair) ate o jogo carregar a area e existir chao. O jogo escolhe
+-- as areas pela posicao do jogador, entao so de ficar no lugar a area comeca a carregar. Se em 25 s nao tiver chao,
+-- volta para onde estava.
+local ESPERA_MAX = 25
+function coop_teleportando() return teleporte ~= nil end
+-- limite: segundos de espera (padrao 25). sem_volta: se nao der, nao volta para onde estava (quem chamou resolve no ao_fim)
+function coop_teleportar(x, y, z, motivo, ao_fim, limite, sem_volta)
     local _, tr = meu_corpo()
     local p = tr and tr:call("get_Position")
-    L(string.format("%s: de %.2f %.2f %.2f para %.2f %.2f %.2f", motivo,
-        p and p.x or 0, p and p.y or 0, p and p.z or 0, x, y, z))
+    if not p then return false end
+    teleporte = { x = x, y = y, z = z, quadros = 0, firme = 0, desde = os.clock(), motivo = motivo, ao_fim = ao_fim,
+        limite = limite or ESPERA_MAX, sem_volta = sem_volta,
+        origem = { x = p.x, y = p.y, z = p.z } }
+    L(string.format("%s: de %.2f %.2f %.2f para %.2f %.2f %.2f", motivo, p.x, p.y, p.z, x, y, z))
+    return true
 end
+-- cutscene, escada, barco, porta...: nao mexe no Leon agora
+local function ocupado()
+    local ok, r = pcall(function()
+        local ctx = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPlayerContextRef")
+        for _, m in ipairs({ "get_IsEventLocked", "get_IsLadder", "get_IsBoat", "get_IsMoveGimmickRide", "get_IsInsideElevator", "get_IsDoorPass", "get_IsJacked", "get_IsHookShot" }) do
+            if ctx:call(m) == true then return true end
+        end
+        return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true
+    end)
+    return ok and r
+end
+coop_leon_ocupado = ocupado
 
 function coop_ir_ate_parceiro()
     local r = coop_ler_remoto and coop_ler_remoto()
-    if not (r and r.x) then avisar(TR("Ir ate o parceiro: sem dados dele", "Go to partner: no data from your partner"), 3, 0xFF5A5AE6); return end
-    teleportar(r.x, r.y, r.z, "fui ate o parceiro")
-    avisar(TR("Indo ate o parceiro", "Going to your partner"), 3)
+    if not (r and r.x) then avisar(TR("Ir até o parceiro: sem dados dele", "Go to partner: no data from your partner"), 3, 0xFF5A5AE6); return end
+    if ocupado() then avisar(TR("Espere a cena, porta ou escada terminar", "Wait for the scene, door or ladder to finish"), 3, 0xFF66CCEE); return end
+    meu_estado = nil
+    coop_teleportar(r.x, r.y, r.z, "fui ate o parceiro")
+    avisar(TR("Indo até o parceiro", "Going to your partner"), 3)
 end
 
 -- manda o pedido (pu) e a confirmacao (pa) junto com o pacote do posicao.lua
@@ -94,32 +152,67 @@ coop_extras.pu = function()
 end
 coop_extras.pa = function() return ultimo_recebido end
 
--- segura o Leon no ponto novo por alguns quadros (o jogo pode tentar devolver)
-local function aplicar_teleporte()
-    if not teleporte then return end
-    local corpo, tr = meu_corpo()
-    if not tr then teleporte = nil; return end
-    local v = Vector3f.new(teleporte.x, teleporte.y, teleporte.z)
-    pcall(function() tr:call("set_Position", v) end)
+coop_extras.pe = function() return meu_estado end
+
+local function por_no_lugar(corpo, tr, x, y, z)
+    pcall(function() tr:call("set_Position", Vector3f.new(x, y, z)) end)
     pcall(function()
         local cc = corpo:call("getComponent(System.Type)", sdk.typeof("via.physics.CharacterController"))
         if cc then cc:call("warp") end
     end)
-    teleporte.quadros = teleporte.quadros + 1
-    if teleporte.quadros >= 10 then
-        local p = tr:call("get_Position")
-        L(string.format("depois do teleporte: %.2f %.2f %.2f (pedido %.2f %.2f %.2f)", p.x, p.y, p.z, teleporte.x, teleporte.y, teleporte.z))
+end
+local function aplicar_teleporte(conferir)
+    local t = teleporte
+    if not t then return end
+    local corpo, tr = meu_corpo()
+    if not tr then teleporte = nil; return end
+    por_no_lugar(corpo, tr, t.x, t.y, t.z)
+    if not conferir then return end -- so segura (segunda vez no mesmo quadro)
+    t.quadros = t.quadros + 1
+    local passou = os.clock() - t.desde
+    if t.quadros % 3 == 0 then
+        local chao = coop_chao(t.x, t.y, t.z, 4)
+        if chao == false then t.firme = t.quadros >= 15 and 9 or 0 -- nao deu para medir: como antes, 15 quadros e solta
+        elseif chao and (areas_prontas() or passou > 8) then
+            t.firme = t.firme + 1
+            if chao > t.y and chao - t.y < 1 then t.y = chao + 0.02 end
+        else t.firme = 0 end
+    end
+    if t.firme >= 4 and t.quadros >= 12 then
+        L(string.format("chegou em %.2f %.2f %.2f depois de %.1f s", t.x, t.y, t.z, passou))
         teleporte = nil
+        if t.volta then avisar(TR("Essa área não carregou no seu jogo. Voltei você para onde estava.", "That area didn't load in your game. You're back where you were."), 6, 0xFF66CCEE)
+        elseif passou > 1.5 then avisar(TR("Área carregada", "Area loaded"), 2) end
+        if meu_estado then meu_estado = { meu_estado[1], t.volta and "x" or "ok" } end
+        if t.ao_fim then pcall(t.ao_fim, not t.volta) end
+        return
+    end
+    if passou > 1.2 then
+        avisar(TR("Carregando a área... ", "Loading the area... ") .. math.floor(passou) .. " s", 0.5, 0xFF66CCEE)
+        if meu_estado and meu_estado[2] ~= "c" and not t.volta then meu_estado = { meu_estado[1], "c" } end
+    end
+    if passou > t.limite then
+        if t.volta or t.sem_volta then
+            -- nem esse lugar tem chao: solta (o coop_limbo.lua cuida se cair)
+            L("esse lugar nao tem chao, soltei")
+            teleporte = nil
+            if meu_estado then meu_estado = { meu_estado[1], "x" } end
+            if t.ao_fim then pcall(t.ao_fim, false) end
+        else
+            L("sem chao depois de " .. t.limite .. " s, voltando")
+            t.volta, t.x, t.y, t.z, t.desde, t.quadros, t.firme = true, t.origem.x, t.origem.y, t.origem.z, os.clock(), 0, 0
+            if meu_estado then meu_estado = { meu_estado[1], "x" } end
+        end
     end
 end
-re.on_pre_application_entry("LateUpdateBehavior", function() pcall(aplicar_teleporte) end)
+re.on_pre_application_entry("LateUpdateBehavior", function() pcall(aplicar_teleporte, false) end)
 
 re.on_frame(function()
     frame = frame + 1
-    pcall(aplicar_teleporte)
+    pcall(aplicar_teleporte, true)
     pcall(function()
         local agora = reframework:is_key_down(TECLA)
-        if agora and not antes_tecla then coop_puxar_parceiro() end
+        if agora and not antes_tecla and not coop_menu_aberto then coop_puxar_parceiro() end
         antes_tecla = agora
 
         local _, tr = meu_corpo()
@@ -139,24 +232,44 @@ re.on_frame(function()
             if r and type(r.pu) == "table" and r.pu[1] and r.pu[1] ~= ultimo_recebido then
                 ultimo_recebido = r.pu[1]
                 local x, y, z = r.pu[2], r.pu[3], r.pu[4]
-                if p and x and dist2({ x = x, z = z }, p) < 400 * 400 then
-                    teleportar(x, y, z, "parceiro me puxou n=" .. tostring(r.pu[1]))
-                    caminho = {}
-                    local nome = (coop_nome_dele and #coop_nome_dele > 0 and coop_nome_dele) or r.nm or TR("O parceiro", "Your partner")
-                    avisar(nome .. TR(" puxou voce para perto dele", " pulled you over to them"), 3)
+                if p and x and dist2({ x = x, z = z }, p) < 2000 * 2000 then
+                    puxao = { n = r.pu[1], x = x, y = y, z = z, ate = os.clock() + 15, nome = r.nm }
                 else
+                    meu_estado = { r.pu[1], "x" }
                     L("pedido de puxar ignorado (longe demais ou sem posicao)")
+                end
+            end
+            -- v81: no meio de cutscene, porta, escada ou barco espera terminar (ate 15 s)
+            if puxao and p then
+                if not ocupado() and not teleporte then
+                    local q = puxao; puxao = nil
+                    meu_estado = { q.n, "i" }
+                    coop_teleportar(q.x, q.y, q.z, "parceiro me puxou n=" .. tostring(q.n))
+                    caminho = {}
+                    local nome = (coop_nome_dele and #coop_nome_dele > 0 and coop_nome_dele) or q.nome or TR("O parceiro", "Your partner")
+                    avisar(nome .. TR(" puxou você para perto", " pulled you over"), 3)
+                elseif os.clock() > puxao.ate then
+                    meu_estado = { puxao.n, "x" }
+                    L("puxao n=" .. tostring(puxao.n) .. " desistiu: ocupado por 15 s")
+                    puxao = nil
                 end
             end
             -- o parceiro avisou que recebeu o seu pedido
             if pedido and r and r.pa == pedido.n and confirmado ~= pedido.n then
                 confirmado = pedido.n
-                avisar(TR("Parceiro puxado para perto de voce", "Partner pulled over to you"), 3)
+                avisar(TR("Parceiro puxado para perto de você", "Partner pulled over to you"), 3)
                 L("parceiro confirmou n=" .. tostring(pedido.n))
+            end
+            -- v81: o que esta acontecendo no jogo dele
+            if pedido and r and type(r.pe) == "table" and r.pe[1] == pedido.n and r.pe[2] ~= pedido.visto then
+                pedido.visto = r.pe[2]
+                if r.pe[2] == "c" then avisar(TR("O jogo dele está carregando esta área...", "Their game is loading this area..."), 26, 0xFF66CCEE)
+                elseif r.pe[2] == "ok" then avisar(TR("Parceiro chegou", "Your partner is here"), 3)
+                elseif r.pe[2] == "x" then avisar(TR("Não deu para trazer o parceiro. Espere ele na porta dupla e tente de novo.", "Couldn't bring your partner. Wait for them at the double door and try again."), 7, 0xFF66CCEE) end
             end
             if pedido and confirmado ~= pedido.n and os.clock() > pedido.ate + 1.5 and not pedido.sem_resposta then
                 pedido.sem_resposta = true
-                avisar(TR("O parceiro nao respondeu. Ele precisa estar na v58 ou mais nova.", "Your partner didn't respond. They need v58 or newer."), 5, 0xFF66CCEE)
+                avisar(TR("O parceiro não respondeu. Ele precisa estar com o jogo aberto e na mesma versão.", "Your partner didn't respond. They need the game open and the same version."), 5, 0xFF66CCEE)
                 L("sem resposta do parceiro n=" .. tostring(pedido.n))
             end
         end
