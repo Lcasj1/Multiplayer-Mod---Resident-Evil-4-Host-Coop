@@ -5,9 +5,9 @@
 -- cena so quando falta alguem que ainda nao foi procurado, com espera cada vez maior quando nao acha (antes varria a
 -- cena a cada 1,5 s enquanto faltasse qualquer um, com um tranco a cada vez), e sem o diagnostico antigo.
 local frame, txt = 0, "spawns: aguardando"
-local pedidos = {}   -- codigo -> { quadro do pedido, vezes }
-local procurado = {} -- codigo -> { proximo quadro em que vale procurar, espera }
-local falta_desde = {} -- codigo -> quadro em que comecou a faltar (as ondas e o sorteio nascem com atraso proprio)
+local pedidos = {}   -- codigo -> { hora do pedido, vezes }
+local procurado = {} -- codigo -> { hora em que vale procurar de novo, espera } (v95: tudo pelo relogio; a 144 fps as esperas caiam para menos da metade)
+local falta_desde = {} -- codigo -> hora em que comecou a faltar (as ondas e o sorteio nascem com atraso proprio)
 local como_ler = nil -- jeito de ler o codigo que funcionou (metodo ou campo)
 local function L(m) log.info("[coop_spawns] " .. m) end
 
@@ -44,7 +44,7 @@ local function tentar(faltando)
                 pcall(function() ja = p:get_field("RequestedReady") or p:get_field("RequestedSpawn") end)
                 if not ja then
                     local q = pedidos[s] or { 0, 0 }
-                    pedidos[s] = { frame, q[2] + 1 }
+                    pedidos[s] = { os.clock(), q[2] + 1 }
                     achou = achou + 1
                     -- so o pedido simples (o que fez o Salvador nascer certo); o resto quebrava o carregamento
                     pcall(function() ctl:call("setSpawnEnabled", true) end)
@@ -80,11 +80,11 @@ local function conferir()
         local m = mortos[id]
         if not tenho[id] and agora - d.t < 2 and (d.hp or 0) > 0 and not (m and m.g > (d.g or 0)) then
             n = n + 1
-            falta_desde[id] = falta_desde[id] or frame
+            falta_desde[id] = falta_desde[id] or agora
             local q, w = pedidos[id], procurado[id]
-            if frame - falta_desde[id] >= 240 then faltando[id] = true end
+            if agora - falta_desde[id] >= 4 then faltando[id] = true end
             -- pedido feito e ainda nao nasceu: espera 20 s antes da segunda (e ultima) vez
-            if faltando[id] and not (q and (q[2] >= 2 or frame - q[1] < 1200)) and not (w and frame < w[1]) then procurar = true end
+            if faltando[id] and not (q and (q[2] >= 2 or agora - q[1] < 20)) and not (w and agora < w[1]) then procurar = true end
         else falta_desde[id] = nil end
     end
     coop_faltando = faltando
@@ -93,10 +93,10 @@ local function conferir()
         local alvo = {}
         for id in pairs(faltando) do
             local q, w = pedidos[id], procurado[id]
-            if not (q and (q[2] >= 2 or frame - q[1] < 1200)) then
+            if not (q and (q[2] >= 2 or agora - q[1] < 20)) then
                 alvo[id] = true
-                local espera = w and math.min(w[2] * 2, 2700) or 90
-                procurado[id] = { frame + espera, espera }
+                local espera = w and math.min(w[2] * 2, 45) or 1.4
+                procurado[id] = { agora + espera, espera }
             end
         end
         achou = tentar(alvo)

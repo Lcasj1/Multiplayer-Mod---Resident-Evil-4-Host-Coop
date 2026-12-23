@@ -1,10 +1,10 @@
-# Builds RE4Coop-v91.exe (Multiplayer Mod - Resident Evil 4, version 1.1.10) from this folder.
+# Builds RE4Coop-v95.exe (Multiplayer Mod - Resident Evil 4, version 1.1.13) from this folder.
 # Needs only Windows with .NET Framework 4.x (csc.exe ships with Windows) and REFramework's dinput8.dll
 # in third_party\REFramework\ (see README.md).
 #
 # Usage (PowerShell, in this folder):
 #   powershell -ExecutionPolicy Bypass -File .\build.ps1
-param([string]$Out = "dist\RE4Coop-v91.exe")
+param([string]$Out = "dist\RE4Coop-v95.exe")
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -23,7 +23,8 @@ $scripts = @(
   'coop_menu.lua', 'coop_itens.lua', 'coop_portas.lua', 'coop_som.lua', 'coop_granadas.lua',
   'coop_placa.lua', 'coop_puxar.lua', 'coop_armadilhas.lua', 'coop_animais.lua', 'coop_troca.lua',
   'coop_voo.lua', 'coop_limbo.lua', 'coop_cutscene.lua', 'coop_idiomas.lua',
-  'coop_aleatorio.lua', 'coop_fogo_amigo.lua', 'coop_reviver.lua'
+  'coop_aleatorio.lua', 'coop_fogo_amigo.lua', 'coop_reviver.lua',
+  'coop_corrida.lua'
 )
 
 $outPath = Join-Path $root $Out

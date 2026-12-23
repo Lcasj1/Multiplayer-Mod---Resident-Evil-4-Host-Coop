@@ -77,6 +77,9 @@ local function sou_host()
     return nil
 end
 coop_modo_chefe = coop_modo_chefe or false
+-- v94: o Modo chefe vale para os dois: basta um ligar. So num PC, um dividia so a vida e o outro continuava mandando lugar e golpe
+coop_modo_chefe_dele = false
+local function modo_chefe() return coop_modo_chefe or coop_modo_chefe_dele end
 local function eh_chefe(s, c, hp, v)
     if not s.tipo_chefe then
         -- tipo + especie (KindID): anotado para eu montar a lista fixa depois
@@ -100,33 +103,64 @@ local function eh_chefe(s, c, hp, v)
         pcall(function() s.comum = c:get_type_definition():is_a("chainsaw.ChCommonEmContext") == true end)
     end
     s.chefao = l ~= false and s.mx >= CHEFE_AUTO and not s.comum
-    s.chefe = (l == true) or (l ~= false and ((coop_modo_chefe and s.mx >= CHEFE_VIDA) or (s.chefao and no_barco)))
+    s.chefe = (l == true) or (l ~= false and ((modo_chefe() and s.mx >= CHEFE_VIDA) or (s.chefao and no_barco)))
     if s.chefe then s.queda_ok, s.reforcou = true, true end
     return s.chefe
 end
 
 -- opcoes (menu do REFramework, tecla Insert > Script Generated UI)
-local cfg = { acoes = true, vida = true, sumir = false }
+local cfg = { acoes = true, vida = false, sumir = false }
 pcall(function()
     local c = json.load_file("coop/opcoes.json")
     if c then for k, v in pairs(c) do if cfg[k] ~= nil then cfg[k] = v end end end
 end)
 
--- v87: metodo guardado (mais rapido que procurar pelo nome toda vez). Na primeira chamada confere com o jeito
+-- v87: metodo guardado (mais rapido que procurar pelo nome toda vez). Nas primeiras chamadas confere com o jeito
 -- antigo; se nao bater, fica no jeito antigo.
+-- v94: confere o VALOR, e nao so o tipo da resposta (um inimigo com a sua propria versao da funcao podia dar outro valor do
+-- mesmo tipo). Resposta que nao prova nada (falso, zero) nao conta. E cada especie nova de inimigo e conferida uma vez.
+local function mesmo_valor(v, w)
+    if type(v) ~= type(w) then return false end
+    if type(v) == "number" then return v == w or math.abs(v - w) < 0.001 or (v ~= v and w ~= w) end
+    if type(v) ~= "userdata" then return v == w end
+    local ok, a, b = pcall(function() return v:get_address(), w:get_address() end)
+    if ok and a then return a == b end
+    ok, a = pcall(function() return math.abs(v.x - w.x) + math.abs(v.y - w.y) + math.abs(v.z - w.z) < 0.001 end)
+    return ok and a == true
+end
+local conferidores = {}  -- tipo -> { funcao que confere um objeto }
 local function metodo(tipo, nome)
-    local m, bom = nil, nil
+    local m, bom, certas = nil, nil, 0
     pcall(function() m = sdk.find_type_definition(tipo):get_method(nome) end)
     if not m then return function(o) return o:call(nome) end end
+    local function conferir(o, v)
+        if v == nil then return end
+        local ok, w = pcall(function() return m:call(o) end)
+        if not ok or not mesmo_valor(v, w) then
+            bom = false
+            pcall(function() log.info("[coop_inimigos] " .. tipo .. "." .. nome .. ": o jeito rapido nao bate, usando o normal") end)
+        elseif v ~= false and v ~= 0 then
+            certas = certas + 1
+            if certas >= 3 then bom = true end
+        end
+    end
+    conferidores[tipo] = conferidores[tipo] or {}
+    table.insert(conferidores[tipo], function(o) if bom ~= false then conferir(o, o:call(nome)) end end)
     return function(o)
         if bom then return m:call(o) end
         local v = o:call(nome)
-        if bom == nil and v ~= nil then
-            local ok, w = pcall(function() return m:call(o) end)
-            bom = ok and type(w) == type(v)
-        end
+        if bom == nil then conferir(o, v) end
         return v
     end
+end
+local especies_vistas = {}
+local function conferir_especie(c)
+    local t = c:get_type_definition():get_full_name()
+    if especies_vistas[t] then return end
+    especies_vistas[t] = true
+    for _, f in ipairs(conferidores["chainsaw.CharacterContext"] or {}) do pcall(f, c) end
+    local hp = c:call("get_HitPoint")
+    if hp then for _, f in ipairs(conferidores["chainsaw.HitPoint"] or {}) do pcall(f, hp) end end
 end
 local CTX = "chainsaw.CharacterContext"
 local ler_hp, ler_pos, ler_rot = metodo(CTX, "get_HitPoint"), metodo(CTX, "get_Position"), metodo(CTX, "get_Rotation")
@@ -163,6 +197,7 @@ local function ficha(c)
     local okk, k = pcall(function() return c:call("get_KindID") end)
     e.k = okk and type(k) == "number" and k or nil
     e.fora = e.k ~= nil and FORA_DO_COOP[e.k] == true
+    pcall(conferir_especie, c)
     fichas[a] = e
     return e
 end
@@ -196,8 +231,33 @@ end
 -- Agora o script da um golpe igual a um tiro de verdade: copia o ultimo tiro de verdade que acertou esse
 -- inimigo (ou qualquer tiro, se ele nunca levou um aqui) e manda para o controle de dano dele, com dano
 -- maior que a vida que sobra. Assim a morte passa pelo caminho normal do jogo.
+-- v94: o tiro copiado guarda ligacoes com objetos da area em que ele foi dado (quem atirou, a arma). Ao trocar de area esses
+-- objetos somem, e usar o tiro velho podia fechar o jogo. Agora ele e esquecido na troca de area, trocado por um mais novo a
+-- cada 20 s, e quem atirou e conferido antes de usar.
 local GRANDE = 5000
-local modelo_por_go, modelo_geral = {}, nil
+local modelo_por_go, modelo_geral, geral_em = {}, nil, -100
+local function objeto_vivo(o) local ok, v = pcall(function() return o:read_qword(0x10) ~= 0 end); return ok and v end
+local area_corpo, area_pasta = nil, nil
+coop_area_n = coop_area_n or 0 -- sobe a cada troca de area ou de corpo (o coop_animais usa tambem)
+local function conferir_area(ctxp)
+    local corpo = ctxp and ctxp:call("get_BodyGameObject")
+    local pasta = corpo and corpo:call("get_Folder")
+    local c, p = corpo and corpo:get_address() or nil, pasta and pasta:get_address() or nil
+    if c == area_corpo and p == area_pasta then return end
+    area_corpo, area_pasta = c, p
+    modelo_por_go, modelo_geral, geral_em = {}, nil, -100
+    coop_area_n = coop_area_n + 1
+end
+-- quem atirou ja nao existe (a bala some logo): no lugar entra o seu Leon, que e quem existe com certeza
+function coop_tiro_conferir(info)
+    pcall(function()
+        local g = info:call("get_AttackGameObject")
+        if g and not objeto_vivo(g) then
+            local eu = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPlayerContextRef"):call("get_BodyGameObject")
+            if not pcall(function() info:call("set_AttackGameObject", eu) end) then info:set_field("<AttackGameObject>k__BackingField", eu) end
+        end
+    end)
+end
 local function copiar_dano(info)
     local novo = sdk.create_instance("chainsaw.HitController.DamageInfo")
     if not novo then return nil end
@@ -205,6 +265,25 @@ local function copiar_dano(info)
     novo:call("copy(chainsaw.HitController.DamageInfo)", info)
     if (novo:call("get_Damage") or 0) <= 0 then return nil end
     return novo
+end
+-- v92: explosao que e copia da granada (ou da bomba) do parceiro: nao tira vida aqui. O dano que ela fez no jogo dele chega
+-- no pacote (dd). So passa quando a explosao mataria de qualquer jeito, para o inimigo cair como numa explosao.
+local function tirar_dano_da_copia(info, addr)
+    if not (coop_explosao_dele and coop_explosao_dele(info)) then return false end
+    local s, hp, agora = nil, nil, os.clock()
+    for id, c in pairs(por_id) do
+        local go = c:call("get_BodyGameObject")
+        if go and go:get_address() == addr then s, hp = st(id), c:call("get_HitPoint"); break end
+    end
+    if not s then return false end
+    local dano, v = info:call("get_Damage") or 0, hp:call("get_CurrentHitPoint") or 0
+    -- o dano do jogo dele pode ter chegado antes desta explosao: entra na conta para nao contar duas vezes
+    local ja = s.dd_rec and agora - s.dd_rec.t < 3 and s.dd_rec.n or 0
+    if dano <= 0 or v <= 0 or dano >= v + ja then return false end
+    info:call("set_Damage", 0); info:call("set_IsKill", false)
+    s.copia = { q = frame, dano = dano + (s.copia and s.copia.dano or 0) } -- a mesma granada acerta ate 5 vezes
+    if coop_granadas_log then coop_granadas_log(string.format("copia da explosao dele: %d de dano nao contou aqui (vida %d)", dano, v)) end
+    return true
 end
 pcall(function()
     local m = sdk.find_type_definition("chainsaw.HitController"):get_method("callbackDamageHit(chainsaw.HitController.DamageInfo)")
@@ -214,12 +293,18 @@ pcall(function()
             local go = hc and hc:call("get_GameObject")
             local addr = go and go:get_address()
             if not addr then return end
+            local okc, copia = pcall(function() return tirar_dano_da_copia(sdk.to_managed_object(args[3]), addr) end)
+            if okc and copia then return end
             -- so guarda tiro em corpo de inimigo grande (lista montada no on_frame) ou o primeiro tiro qualquer
             if coop_inimigos_grandes and coop_inimigos_grandes[addr] then
                 local novo = copiar_dano(sdk.to_managed_object(args[3]))
-                if novo then modelo_por_go[addr] = novo; modelo_geral = novo end
-            elseif not modelo_geral then
-                modelo_geral = copiar_dano(sdk.to_managed_object(args[3]))
+                if novo then modelo_por_go[addr] = novo; modelo_geral, geral_em = novo, os.clock() end
+            elseif not modelo_geral or os.clock() - geral_em > 20 then
+                -- golpe que o seu Leon levou so serve enquanto nao ha nenhum outro
+                local no_leon = addr == area_corpo
+                if no_leon and modelo_geral then return end
+                modelo_geral = copiar_dano(sdk.to_managed_object(args[3])) or modelo_geral
+                geral_em = no_leon and -100 or os.clock()
             end
         end)
     end, function(r) return r end)
@@ -242,6 +327,7 @@ local function golpear(s, c, hp)
         if atual <= 0 then pcall(function() hp:call("set_CurrentHitPoint", 1) end); atual = 1 end
         local info = sdk.create_instance("chainsaw.HitController.DamageInfo"):add_ref()
         info:call("copy(chainsaw.HitController.DamageInfo)", base)
+        coop_tiro_conferir(info)
         pcall(function() info:call("set_Damage", math.max(info:call("get_Damage") or 0, atual + 100)) end)
         pcall(function() info:call("set_IsKill", true) end)
         pcall(function() info:set_field("<DamageGameObject>k__BackingField", go) end)
@@ -485,8 +571,8 @@ local function processar_um(it, agora, tp, caiu)
             if melhor then
                 mortos_por_lugar[chave] = true
                 matar(sm, melhor.c, ler_hp(melhor.c))
-                sm.morte_parceiro = sm.morte_parceiro or frame
-                sm.morto_remoto = sm.morto_remoto or frame
+                sm.morte_parceiro, sm.mp_t = sm.morte_parceiro or frame, sm.mp_t or agora
+                sm.morto_remoto = sm.morto_remoto or agora
             end
         end
     end
@@ -524,10 +610,11 @@ local function processar_um(it, agora, tp, caiu)
         if type(it.dd) == "number" then
             if s.dd_dele == nil or it.dd < s.dd_dele then s.dd_dele = it.dd
             else dd_delta = it.dd - s.dd_dele; s.dd_dele = it.dd end
+            if dd_delta and dd_delta > 0 then s.dd_rec = { t = agora, n = (s.dd_rec and agora - s.dd_rec.t < 3 and s.dd_rec.n or 0) + dd_delta } end
         end
         if mata then
             morte_do_parceiro(id, s, c, hp)
-            s.morte_parceiro, s.g_morte = s.morte_parceiro or frame, gd
+            s.morte_parceiro, s.mp_t, s.g_morte = s.morte_parceiro or frame, s.mp_t or agora, gd
             s.ultimo_hp, s.esperado_ate = 0, frame + 3
             danos = danos + 1
         elseif atual and atual > 0 and it.hp and it.hp > 0 then
@@ -536,7 +623,7 @@ local function processar_um(it, agora, tp, caiu)
                 if tira >= atual then
                     -- o seu dano + o dele passou da vida: morre aqui tambem (antes de chegar o pacote com vida 0)
                     morte_do_parceiro(id, s, c, hp)
-                    s.morte_parceiro = s.morte_parceiro or frame
+                    s.morte_parceiro, s.mp_t = s.morte_parceiro or frame, s.mp_t or agora
                     s.ultimo_hp = 0
                 else
                     if not pcall(function() hp:call("addDamage", tira) end) then
@@ -562,7 +649,7 @@ local function processar_um(it, agora, tp, caiu)
             morte_do_parceiro(id, s, c, hp)
         end
         if it.hp and it.hp <= 0 and (mata or (atual and atual <= 0)) then
-            s.morto_remoto = s.morto_remoto or frame
+            s.morto_remoto = s.morto_remoto or agora
         end
         -- lugar e animacao de quem manda (vale tambem para a queda, depois de morto)
         if it.d and it.x and (s.dono == "ele" or (it.hp or 1) <= 0) then guardar(s, it, tp, agora) end
@@ -595,6 +682,7 @@ local function processar_remoto(r)
     rede.proto = en and en[1] == PROTO
     rede.peso = en and tonumber(en[2]) or 0
     rede.pausa = en ~= nil and en[3] == 1
+    coop_modo_chefe_dele = r.mc == 1
     if type(r.x) == "number" and type(r.y) == "number" and type(r.z) == "number" then parceiro_pos = { r.x, r.y, r.z } end
     local caiu = type(r.rv) == "table" and r.rv[2] == 2 -- ele esta em game over: o jogo dele vai voltar atras
     local lista = type(r.e) == "table" and r.e or {}
@@ -695,6 +783,7 @@ function coop_lista_inimigos()
     return {}
 end
 coop_extras = coop_extras or {}
+coop_extras.mc = function() return coop_modo_chefe and 1 or 0 end
 coop_extras.en = function() return { PROTO, meu_peso(), (minha_pausa or minha_cena) and 1 or 0 } end
 
 -- ===== a cada quadro =====
@@ -729,7 +818,7 @@ local function conferir_morto(id, s, c, hp)
     if dq > 10 and dq % 5 == 0 then s.proc = morte_processada(c); if s.proc then return end end
     if (s.mx or 0) >= GRANDE or s.chefe then
         -- chefe e minichefe: insiste no golpe mesmo que o parceiro ja tenha parado de contar
-        if dq % 10 == 0 and dq < 1200 then morte_do_parceiro(id, s, c, hp) end
+        if dq % 10 == 0 and os.clock() - s.morto_t < 20 then morte_do_parceiro(id, s, c, hp) end
         return
     end
     if dq > 10 and not s.reforcou then
@@ -744,7 +833,7 @@ local function conferir_morto(id, s, c, hp)
     end
     -- v79: morto pelo parceiro mas ainda AGINDO aqui (o soldado da ilha com RPG continuava atirando). Depois de
     -- ~0,7 s leva o mesmo golpe dos inimigos grandes (um tiro de verdade com dano maior que a vida).
-    if frame - s.morte_parceiro >= 40 and dq % 5 == 0 then
+    if os.clock() - s.mp_t >= 0.67 and dq % 5 == 0 then
         local g = G2[id]
         if not g then g = { n = 0, t = -10 }; G2[id] = g end
         if g.n < 3 and os.clock() - g.t >= 1.0 then
@@ -807,7 +896,7 @@ end
 local function quadro()
     local cm = unico("chainsaw.CharacterManager")
     local lista = cm and cm:call("get_EnemyContextList")
-    if not lista then vivos_agora = {}; return end
+    if not lista then vivos_agora = {}; pcall(conferir_area, nil); return end
     local agora = os.clock()
     if coop_ler_remoto then
         local r = coop_ler_remoto()
@@ -816,6 +905,8 @@ local function quadro()
         processar_remoto(json.load_file("coop/remote.json"))
     end
     local ctxp = cm:call("getPlayerContextRef")
+    pcall(conferir_area, ctxp)
+    if coop_modo_chefe_dele and agora - (rede.chegou or -100) > 10 then coop_modo_chefe_dele = false end -- ele saiu
     local eu = ctxp and ler_pos(ctxp)
     eu_pos = eu and { eu.x, eu.y, eu.z } or nil
     if frame % 3 == 0 then
@@ -872,6 +963,14 @@ local function quadro()
         s.desde = s.desde or agora
         eh_chefe(s, c, hp, v)
         if grandes_novo and (s.mx or 0) >= GRANDE then pcall(function() grandes_novo[c:call("get_BodyGameObject"):get_address()] = true end) end
+        -- v92: a copia da explosao dele tirou vida mesmo com o dano zerado: devolve (o dano certo vem no pacote)
+        if s.copia then
+            if v > 0 and s.ultimo_hp and v < s.ultimo_hp then
+                local volta = math.min(s.ultimo_hp - v, s.copia.dano)
+                if pcall(function() hp:call("set_CurrentHitPoint", v + volta) end) then v = v + volta; x.v = v end
+                s.copia = nil
+            elseif frame - s.copia.q > 3 then s.copia = nil end
+        end
         -- voce tirou vida dele (nao veio do parceiro)
         if s.ultimo_hp and v < s.ultimo_hp then
             s.dd_meu = (s.dd_meu or 0) + (s.ultimo_hp - v)
@@ -888,12 +987,12 @@ local function quadro()
             elseif not s.chefao and s.h_dele ~= 2 and agora - s.dono_t >= 0.4 then s.quer_ate = nil; tomar(s, agora) end
         end
         if v <= 0 then
-            if not s.morto_em then s.morto_em = frame; anotar_morte(id, s.g_morte) end
+            if not s.morto_em then s.morto_em, s.morto_t = frame, agora; anotar_morte(id, s.g_morte) end
             local dq = frame - s.morto_em
             if s.morte_parceiro then conferir_morto(id, s, c, hp)
             elseif dq % 30 == 5 and not s.proc then s.proc = morte_processada(c) end
             if dq == 0 or dq == 5 or dq == 15 or dq == 30 or dq == 60 or dq == 120 then anotar_queda(id, s, c, dq) end
-            if s.morto_remoto and not s.resolvido and not s.chefe and frame - s.morto_remoto > 90 then
+            if s.morto_remoto and not s.resolvido and not s.chefe and agora - s.morto_remoto > 1.5 then
                 if not s.proc and not morte_processada(c) then
                     if cfg.sumir then pcall(function() c:call("eliminate") end); sumiram = sumiram + 1; s.resolvido = true end
                 else caidos = caidos + 1; s.resolvido = true end
@@ -908,7 +1007,7 @@ local function quadro()
             end
             if not s.dono then s.dono, s.dono_t = "eu", agora end
             if s.dono == "eu" then meus = meus + 1 else dele = dele + 1 end
-            if cfg.vida and not coop_hud_limpo then
+            if cfg.vida then
                 local pe = ler_pos(c)
                 local t = pe and draw.world_to_screen(Vector3f.new(pe.x, pe.y + 1.9, pe.z))
                 if t then draw.text(tostring(v), t.x - 10, t.y, s.dono == "eu" and 0xAA5555FF or 0xAAFFAA55) end
@@ -932,7 +1031,7 @@ local function quadro()
     end
     if not coop_hud_limpo and frame % 10 == 0 then
         txt = string.format("inimigos: %d vivos  |  voce controla %d, parceiro %d  |  danos do parceiro %d  |  cairam %d  |  sumiram %d  |  atraso %d ms",
-            vivos, meus, dele, danos, caidos, sumiram, math.floor(rede.atraso * 1000)) .. (coop_modo_chefe and "  |  MODO CHEFE" or "")
+            vivos, meus, dele, danos, caidos, sumiram, math.floor(rede.atraso * 1000)) .. (modo_chefe() and "  |  MODO CHEFE" or "")
     end
 end
 
@@ -1087,8 +1186,11 @@ local function animar(x, agora)
     if not s then return end
     -- v32: queda na hora quando o parceiro mata. O jogo daqui so percebe a morte 2 ou 3 s depois,
     -- entao o script toca uma animacao de queda ate o jogo assumir.
-    local qd = s.morte_parceiro and frame - s.morte_parceiro
+    -- v95: os tempos da queda sao pelo relogio, em quadros de animacao (60 por segundo). Contando quadros da tela, a 144 fps a
+    -- queda pulava para o dobro do ponto certo e o corpo caia rapido demais
+    local qd = s.morte_parceiro and (agora - s.mp_t) * 60
     if qd then
+        local qn = s.queda_ini and (agora - s.queda_ini) * 60 or 0
         if qd >= 300 or s.queda_ok then return end
         -- v47: inimigo colado no Leon: nao forca a queda (trocar a animacao no meio do agarrao travou o Leon no chao)
         if not s.queda_ini and eu_pos and preso then
@@ -1108,7 +1210,7 @@ local function animar(x, agora)
                 -- v65: o jogo daqui ja fez a morte de verdade: nao mexe mais na animacao
                 s.queda_ok = true
             elseif not s.queda_ini then
-                s.queda_ini = frame
+                s.queda_ini = agora
                 -- tenta a queda do parceiro, depois a aprendida desse tipo, depois as quedas comuns dos aldeoes
                 local opcoes = { { alvo_b, alvo_m } }
                 if aq then opcoes[#opcoes + 1] = { aq[1], aq[2] } end
@@ -1122,24 +1224,24 @@ local function animar(x, agora)
             elseif b == 1002 and s.queda_mot[1] ~= 1002 then
                 -- v65: o jogo daqui comecou a morte de verdade (1002): deixa ele
                 s.queda_ok = true
-            elseif (b == 3 or b == s.queda_mot[1]) and m ~= s.queda_mot[2] and frame - s.queda_ini > 3 then
+            elseif (b == 3 or b == s.queda_mot[1]) and m ~= s.queda_mot[2] and qn > 3 then
                 -- o jogo daqui assumiu com a queda dele: continua do ponto em que estava, sem cair de novo
-                pcall(function() lay:call("set_Frame", frame - s.queda_ini) end)
+                pcall(function() lay:call("set_Frame", qn) end)
                 s.queda_ok = true
-            elseif b == s.queda_mot[1] and m == s.queda_mot[2] and frame - s.queda_ini > 10
-                and (lay:call("get_Frame") or 0) < frame - s.queda_ini - 15 then
+            elseif b == s.queda_mot[1] and m == s.queda_mot[2] and qn > 10
+                and (lay:call("get_Frame") or 0) < qn - 15 then
                 -- o jogo daqui recomecou a mesma queda do zero: volta para o ponto em que estava
-                pcall(function() lay:call("set_Frame", frame - s.queda_ini) end)
+                pcall(function() lay:call("set_Frame", qn) end)
             elseif proc then
                 -- v65: morte ja processada aqui, com outra animacao do proprio jogo: nao insiste mais
                 s.queda_ok = true
-            elseif frame - s.queda_ini > 75 or (s.insistiu or 0) >= 2 then
+            elseif qn > 75 or (s.insistiu or 0) >= 2 then
                 -- v75: depois de ~1,2 s (ou 2 insistencias) para de brigar com o jogo daqui. Antes insistia na
                 -- queda a cada 10 quadros por 5 s: o corpo no chao ficava trocando de animacao e girando.
                 s.queda_ok = true
             elseif not banco_morte(b, aq) and b ~= s.queda_mot[1] and frame - (s.troca_em or -100) >= 10 then
                 -- a IA daqui tentou outra coisa: volta para a queda, no ponto certo
-                trocar(s, lay, s.queda_mot[1], s.queda_mot[2], frame - s.queda_ini, 4.0)
+                trocar(s, lay, s.queda_mot[1], s.queda_mot[2], qn, 4.0)
                 s.troca_em = frame
                 s.insistiu = (s.insistiu or 0) + 1
             end

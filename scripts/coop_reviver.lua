@@ -757,6 +757,7 @@ end)
 re.on_script_reset(function() pcall(function() if ler_leon() then trava(false); soltar_pose() end end) end)
 coop_ao_carregar = coop_ao_carregar or {}
 coop_ao_carregar[#coop_ao_carregar + 1] = function()
+    if coop_reset_manual and estado ~= 0 then return end -- o botao "Reiniciar o co-op" levantava quem estava caido
     ler_leon(); zerar("save carregado")
     carregou_em = os.clock()
     -- um save automatico pode ter sido feito com alguem no chao, com 1 de vida

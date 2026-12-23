@@ -102,6 +102,31 @@ pcall(function()
         end
     end
 end)
+-- jogo novo nao passa pelo onApplyLoadedGameSaveData: sem isto, mortes, itens e o resto da partida anterior continuavam
+-- valendo (inimigos morriam sozinhos no jogo do parceiro). A campanha nova tem outro CampaignUniqueGuid.
+local campanha_vista = nil
+-- v92: numero da versao no pacote (campo vm), para avisar quando os dois jogadores estao em versoes diferentes
+coop_versao = 95
+coop_versao_dele = nil     -- numero da versao do parceiro; 0 = v91 ou mais antiga (nao manda); nil = sem parceiro
+local versao_desde, versao_avisada, versao_aviso_ate = nil, false, 0
+coop_extras = coop_extras or {}
+coop_extras.vm = function() return coop_versao end
+local function conferir_versao(r, vivo)
+    coop_versao_dele = vivo and r and r.x and (tonumber(r.vm) or 0) or nil
+    if coop_versao_dele == nil or coop_versao_dele == coop_versao then
+        versao_desde = nil
+        if coop_versao_dele then versao_avisada = false end
+        return
+    end
+    versao_desde = versao_desde or os.clock()
+    if not versao_avisada and os.clock() - versao_desde > 5 then versao_avisada, versao_aviso_ate = true, os.clock() + 10 end
+end
+local function conferir_campanha_nova()
+    local ok, g = pcall(function() return sdk.get_managed_singleton("chainsaw.CampaignManager"):call("get_CampaignUniqueGuid"):call("ToString()") end)
+    if not ok or type(g) ~= "string" or g:find("^0+%-") or g == campanha_vista then return end
+    if campanha_vista and not save_carregado_em then save_carregado_em, leon_voltou_em = os.clock(), nil end
+    campanha_vista = g
+end
 local aviso_manual = false
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
 local function reset_automatico()
@@ -112,7 +137,11 @@ local function reset_automatico()
 end
 
 -- v81: botao "Reiniciar o co-op" do F10 > Jogo
-function coop_reset_agora() aviso_manual = true; reset_automatico() end
+function coop_reset_agora()
+    aviso_manual, coop_reset_manual = true, true -- coop_reset_manual: foi o botao, e nao um save (o reviver nao levanta ninguem)
+    reset_automatico()
+    coop_reset_manual = false
+end
 
 local function tentar(obj, nome)
     local ok, r = pcall(function() return obj:call(nome) end)
@@ -196,8 +225,39 @@ function pecas_visiveis(tr)
     return lista
 end
 
+-- v94: 30 pacotes por segundo em qualquer FPS. Antes era 1 a cada 2 quadros: 72 por segundo a 144 FPS e so 15 a 30 FPS.
+local INTERVALO, proximo_em, n_pacote = 1 / 30, 0, 0
+local function hora_do_pacote()
+    local agora = os.clock()
+    if agora < proximo_em - 0.004 then return false end
+    proximo_em = proximo_em + INTERVALO
+    if proximo_em < agora then proximo_em = agora + INTERVALO end
+    n_pacote = n_pacote + 1
+    return true
+end
+-- v94: a pose vai pela ORDEM das juntas do corpo. Se o corpo do parceiro e outro (parte da Ashley, roupa com juntas a mais), a
+-- ordem muda e a pose saia torta. O pacote leva uma chave das juntas (jk) e, enquanto as chaves dos dois sao diferentes, os
+-- nomes delas (jn) uma vez por segundo; quem recebe casa pelo nome.
+local jk_corpo, jk_n, meu_jk, meus_nomes = nil, 0, nil, nil
+local function chave_juntas(corpo, elems)
+    local a = corpo:get_address()
+    if a == jk_corpo and #elems == jk_n then return meu_jk end
+    local nomes, h = {}, 5381
+    for i, j in ipairs(elems) do
+        local nome = tostring(j:call("get_Name"))
+        nomes[i] = nome
+        for c = 1, #nome do h = (h * 33 + nome:byte(c)) % 4294967296 end
+        h = (h * 33 + 124) % 4294967296
+    end
+    jk_corpo, jk_n, meus_nomes = a, #elems, table.concat(nomes, "|")
+    meu_jk = string.format("%d:%08X", #elems, h)
+    coop_meu_jk = meu_jk
+    return meu_jk
+end
+
 re.on_frame(function()
     frame = frame + 1
+    if frame % 30 == 0 then conferir_campanha_nova() end
     local ok, err = pcall(function()
         local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
         if not cm then status = "CharacterManager nao encontrado"; return end
@@ -215,7 +275,7 @@ re.on_frame(function()
             end
         end
 
-        if frame % 2 == 0 then
+        if hora_do_pacote() then
             -- passo 5: manda tambem a rotacao do corpo e a pose (juntas do esqueleto)
             local pacote = { x = pos.x, y = pos.y, z = pos.z, t = os.clock() }
             local corpo = tentar(ctx, "get_BodyGameObject")
@@ -234,11 +294,17 @@ re.on_frame(function()
                     end
                     if not okj then jr, jp = ler_juntas(elems, false) end
                     pacote.jr, pacote.jp = jr, jp
+                    local okk, jk = pcall(chave_juntas, corpo, elems)
+                    if okk and jk then
+                        pacote.jk = jk
+                        local dele = coop_remoto and coop_remoto.jk
+                        if dele and dele ~= jk and n_pacote % 30 == 1 then pacote.jn = meus_nomes end
+                    end
                 end
-                -- pecas visiveis (roupa, cabelo, cabeca, arma na mao), recalculadas a cada 30 quadros
+                -- pecas visiveis (roupa, cabelo, cabeca, arma na mao), recalculadas a cada 5 pacotes
                 -- v79: a lista vai no pacote so quando e recalculada (1 a cada 5 pacotes); o boneco do parceiro
                 -- guarda a ultima que recebeu. O pacote fica ~25% menor para gravar, mandar e ler.
-                local visual_novo = not visual or frame % 10 == 0
+                local visual_novo = not visual or n_pacote % 5 == 0
                 if visual_novo then visual = pecas_visiveis(tr); pacote.v = visual end
                 coop_meu_visual = visual -- v53: o coop_clone3 usa esta lista em vez de percorrer o corpo de novo
             end
@@ -257,6 +323,7 @@ re.on_frame(function()
             if r and r.x then alvo = { x = r.x, y = r.y, z = r.z }
             elseif not r then alvo, suave, parceiro_dist, parceiro_txt = nil, nil, nil, "parceiro: sem dados" end
             if r and r.t and r.t ~= ultimo_t then ultimo_t, visto_em = r.t, os.clock() end
+            conferir_versao(r, visto_em and os.clock() - visto_em < 3)
             if r and type(r.nm) == "string" and #r.nm > 0 then nome_parceiro = string.upper(coop_cortar and coop_cortar(r.nm, 16) or r.nm:sub(1, 16)) end
         end
 
@@ -312,6 +379,9 @@ re.on_frame(function()
         end
     end)
     if not ok then status = "erro: " .. tostring(err) end
+    if os.clock() < versao_aviso_ate and coop_versao_dele and coop_versao_dele ~= coop_versao then
+        draw.text(TR("Vocês estão em versões diferentes do mod. Os dois precisam da mesma. Veja F10.", "You two have different versions of the mod. Both need the same one. See F10."), 20, 478, 0xFF66CCEE)
+    end
     if os.clock() < aviso_reset_ate then
         draw.text(aviso_manual and TR("Co-op reiniciado", "Co-op restarted") or TR("Save carregado: co-op reiniciado", "Save loaded: co-op state reset"), 20, 60, 0xC0FFB060)
     end

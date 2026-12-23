@@ -543,8 +543,25 @@ local function aviso_exe()
     end)
 end
 
+-- v92: versoes diferentes entre os dois jogadores, ou o jogo aberto ainda com os scripts da versao anterior
+local function aviso_versao()
+    local minha, dele = coop_versao, coop_versao_dele
+    if exe_aberto() and tonumber(st.versao) and minha and tonumber(st.versao) ~= minha then
+        cartao("ver_exe", TR("Reabra o jogo", "Restart the game"), function()
+            info(TR("O jogo ainda está com os scripts de outra versão do mod. Feche o jogo e abra de novo, com o RE4Coop.exe aberto.",
+                "The game is still running scripts from another version of the mod. Close the game and open it again, with RE4Coop.exe running."), AMARELO)
+        end)
+    elseif minha and dele and dele ~= minha and ping() >= 0 then
+        cartao("ver_dele", TR("Versões diferentes", "Different versions"), function()
+            info(TR("Você: ", "You: ") .. "v" .. minha .. "   " .. TR("Parceiro: ", "Partner: ") .. (dele > 0 and ("v" .. dele) or TR("v91 ou mais antiga", "v91 or older")), AMARELO)
+            info(TR("Os dois precisam da mesma versão do mod.", "Both players need the same version of the mod."))
+        end)
+    end
+end
+
 local function aba_inicio()
     aviso_exe()
+    aviso_versao()
     cartao("ini_st", TR("Sua dupla", "Your duo"), function()
         local p = ping()
         local x, y, w = L.x, L.y, L.w
@@ -739,6 +756,7 @@ local function aba_inimigos()
         local m, v = chave("chefe", TR("Modo chefe", "Boss mode"), TR("Só divide a vida dos inimigos com 5000 ou mais. Ligue em lutas como Dr. Salvador e Garrador, e desligue depois.",
             "Only shares health for enemies with 5000 HP or more. Use it for fights like Dr. Salvador and Garrador, then turn it off."), coop_modo_chefe == true)
         if m then coop_modo_chefe = v end
+        if coop_modo_chefe_dele and not coop_modo_chefe then info(TR("Seu parceiro ligou o modo chefe. Está valendo para os dois.", "Your partner turned on boss mode. It applies to both of you.")) end
     end)
     if coop_inimigos_menu then coop_inimigos_menu(U) end
     if coop_aleatorio_menu then coop_aleatorio_menu(U) end
@@ -869,7 +887,7 @@ local function janela(LW, LH)
     escrever("RE4", x + 22 * S, y + 17 * S, BRANCO, 27 * S, true)
     local tw = medir("RE4", 27 * S, true)
     escrever("CO-OP", x + 27 * S + tw, y + 17 * S, ac(1, 1.12), 27 * S, true)
-    escrever("v91", x + 23 * S, y + 47 * S, APAGADO, 13 * S)
+    escrever("v" .. tostring(coop_versao or "?"), x + 23 * S, y + 47 * S, APAGADO, 13 * S)
 
     -- abas
     local ay = y + 82 * S

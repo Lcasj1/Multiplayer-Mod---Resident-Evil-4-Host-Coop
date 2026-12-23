@@ -301,6 +301,7 @@ pcall(function()
         if a.braco_leon ~= nil then troca_op.braco_leon = a.braco_leon and true or false end
         if type(a.abrir) == "table" then troca_op.abrir = a.abrir end
         if a.apoio ~= nil then troca_op.apoio = a.apoio and true or false end
+        if a.corrida ~= nil then troca_op.corrida = a.corrida and true or false end
     end
 end)
 local function salvar_troca_op() pcall(json.dump_file, "coop/troca_opcoes.json", troca_op) end
@@ -334,6 +335,17 @@ local function modelo(juntas)
     return mod, pai
 end
 
+local function achar_quadril_ref(tr_leon)
+    if leon_quadril_ref then return end
+    pcall(function()
+        cada_filho(tr_leon, function(go)
+            if go:call("get_Name") == "body" and not leon_quadril_ref then
+                local p = caminho_malha(go)
+                if p and p:find("/ch/cha0/", 1, true) then leon_quadril_ref = p end
+            end
+        end)
+    end)
+end
 local function mapear(tr_leon)
     if not corpo_novo or corpo_novo.pares then return end
     local fj = tr_leon:call("get_Joints"); local dj = corpo_novo.tr:call("get_Joints")
@@ -359,27 +371,25 @@ local function mapear(tr_leon)
     local okm, e = pcall(function() corpo_novo.mod_novo, corpo_novo.pai_novo = modelo(dj:get_elements()) end)
     if not okm then L("modelo do corpo novo falhou: " .. tostring(e)) end
     -- altura do quadril do Leon parado: a malha do corpo do Leon na pose de fabrica
-    if not leon_quadril_ref then
-        pcall(function()
-            cada_filho(tr_leon, function(go)
-                if go:call("get_Name") == "body" and not leon_quadril_ref then
-                    local p = caminho_malha(go)
-                    if p and p:find("/ch/cha0/", 1, true) then leon_quadril_ref = p end
-                end
-            end)
-        end)
-    end
+    achar_quadril_ref(tr_leon)
     L("juntas ligadas: " .. #pares)
 end
 
 -- escala do quadril: corpo novo / Leon (os dois na pose de fabrica)
 local escala = nil
 local ref_go = nil
-local function calcular_escala(pasta)
+local function calcular_escala(pasta, tr_leon)
     if escala or not corpo_novo or not corpo_novo.pares then return end
     local hip_novo = nil
     for _, p in ipairs(corpo_novo.pares) do if p[3] then hip_novo = p[4] end end
     if not hip_novo then escala = 1; return end
+    -- v94: logo depois de carregar, o corpo do Leon as vezes ainda nao tem malha: a conta falhava e o personagem ficava sem o
+    -- ajuste dos bracos e da altura ate trocar de novo. Agora procura de novo por ate uns 10 s
+    if not ref_go and not leon_quadril_ref then
+        achar_quadril_ref(tr_leon)
+        corpo_novo.sem_ref = (corpo_novo.sem_ref or 0) + 1
+        if not leon_quadril_ref and corpo_novo.sem_ref < 60 then return end
+    end
     if not ref_go and leon_quadril_ref then
         pcall(function()
             local go = mk_fld:call(nil, "coop_troca_ref", pasta):add_ref()
@@ -836,7 +846,7 @@ local function maos_na_arma(abriu, corpo)
     if perto then
         if baixinho then subir_ate_a_arma(corpo) end
         levar_mao("R", jpos(rh[1]), giro_da_mao(rh))
-    elseif abriu then
+    elseif abriu or (coop_corrida_mao and coop_corrida_mao()) then
         virar_mao(rh, pn["R_Forearm"], giro_da_mao(rh))
     end
     if troca_op.apoio == false then return end
@@ -845,6 +855,7 @@ local function maos_na_arma(abriu, corpo)
     local dist = vlen(vsub(ll, lr))
     local preso = preso_na_arma(corpo)
     local peso = math.max(preso, math.min(1, (0.7 - dist) / 0.2))
+    if coop_corrida_solto then peso = peso * (1 - coop_corrida_solto()) end
     if peso <= 0 then return end
     local T = vadd(ll, vsub(jpos(rh[2]), lr)) -- a arma andou o mesmo que a mao direita
     if not perto and coop_troca_mover_itens ~= false and pn["R_Wep"] and montado_para then
@@ -889,6 +900,11 @@ local function copiar_pose(com_itens)
                 p[2]:call("set_LocalPosition", v)
             end
         end
+        -- corrida propria do personagem (coop_corrida.lua): so mexe no corpo novo, e so no passo do trote ou da corrida
+        if coop_corrida_aplicar and montado_para then
+            coop_corrida_ligada = troca_op.corrida ~= false and not perto
+            coop_corrida_aplicar(corpo_novo, montado_para, corpo, frame)
+        end
         local ab = montado_para and tonumber(troca_op.abrir[montado_para]) or 0
         local abriu = math.abs(ab) > 0.05
         camera_perto()
@@ -927,6 +943,8 @@ local function jp_novo()
             local v = j:call("get_LocalPosition")
             x, y, z = v.x, v.y, v.z
             if par then x, y, z = x * k, y * k, z * k end
+            local H = par and par[14] -- corrida propria: lugar do quadril
+            if H then x, y, z = H[1], H[2], H[3] end
         end
         jp[#jp + 1] = r3(x); jp[#jp + 1] = r3(y); jp[#jp + 1] = r3(z)
     end
@@ -943,6 +961,8 @@ local function jr_novo()
         local x, y, z, w = q.x, q.y, q.z, q.w
         if par then
             x, y, z, w = rot_novo(par, q)
+            local G = par[13] -- corrida propria
+            if G then x, y, z, w = G[1], G[2], G[3], G[4] end
             local D = par[11]
             if D then x, y, z, w = qmul(x, y, z, w, D[1], D[2], D[3], D[4]) end
             local F = par[12] -- v78/v81: bracos dobrados para as maos irem para a arma
@@ -1038,7 +1058,7 @@ end
 -- MeshReady falsos). A v75 aceitava so o nivel de detalhe, escondia o Leon e nao sobrava ninguem na tela. Montar de novo
 -- com o arquivo ja lido funciona na hora (era o que o Reset scripts fazia). Agora isso e automatico: monta de novo ate
 -- TODAS as pecas ficarem prontas, e o Leon so some depois disso.
-troca_v = { ok = false, tent = 0, em = 0, falta = 0, quedas = 0, queda_em = -100000, refazer = false }
+troca_v = { ok = false, tent = 0, em = 0, falta = 0, quedas = 0, queda_em = -1000, refazer = false }
 local function malha_pronta(c)
     local okm, pronta = pcall(function() return c.mesh:call("get_MeshReady") end)
     local okj, tem_junta = pcall(function() return c.mesh:call("get_HasJoint") end)
@@ -1060,7 +1080,7 @@ local function remontar(tr, corpo, pasta)
     montar(POR_ID[escolhido], corpo, pasta)
     -- v75: de um personagem para outro, o Leon aparece enquanto o novo carrega (nunca fica invisivel)
     mostrar_leon(tr)
-    troca_v.ok, troca_v.em, troca_v.falta, troca_v.refazer = false, frame, 0, false
+    troca_v.ok, troca_v.em, troca_v.falta, troca_v.refazer = false, os.clock(), 0, false
 end
 local function desistir_da_troca()
     falhou[montado_para] = true
@@ -1084,8 +1104,8 @@ local function conferir(tr, corpo, pasta)
         if vivo and pcall(function() if corpo_novo.mesh:call("get_HasJoint") == false then error("sem juntas") end end) then troca_v.falta = 0; return true end
         troca_v.falta = troca_v.falta + 1
         if troca_v.falta < 3 then return true end
-        troca_v.quedas = frame - troca_v.queda_em < 3600 and troca_v.quedas + 1 or 1
-        troca_v.queda_em = frame
+        troca_v.quedas = os.clock() - troca_v.queda_em < 60 and troca_v.quedas + 1 or 1
+        troca_v.queda_em = os.clock()
         L("o corpo de " .. tostring(montado_para) .. " sumiu (" .. troca_v.quedas .. "): montando de novo")
         if troca_v.quedas > 3 then desistir_da_troca(); return false end
         troca_v.tent = 0
@@ -1093,7 +1113,7 @@ local function conferir(tr, corpo, pasta)
         return apareceu()
     end
     if apareceu() then return true end
-    if frame - troca_v.em < math.min(20 * (troca_v.tent + 1), 60) then return false end
+    if os.clock() - troca_v.em < math.min((troca_v.tent + 1) / 3, 1) then return false end -- v95: pelo relogio (a 144 fps desistia em 4 s)
     if troca_v.tent < 10 then
         troca_v.tent = troca_v.tent + 1
         remontar(tr, corpo, pasta)
@@ -1189,7 +1209,7 @@ re.on_frame(function()
         -- v75: o Leon so some quando o corpo novo ja apareceu (antes sumia na hora e ficava invisivel enquanto carregava)
         if aparecendo then esconder_leon(tr) end
         mapear(tr)
-        calcular_escala(pasta)
+        calcular_escala(pasta, tr)
     end)
     if not ok then L("erro: " .. tostring(e)) end
 end)
@@ -1207,7 +1227,12 @@ function coop_troca_menu(U)
         for i, p in ipairs(PERS) do l[i] = { p.id, p.nome .. (falhou[p.id] and " (x)" or ""), escolhido == p.id and "marcado" or nil } end
         local c = U.botoes(l, 3, 38)
         if c then coop_troca_escolher(c) end
-        U.info(TR("Só a aparência muda. Você se mexe como o Leon.", "Only the look changes. You still move like Leon."))
+        if montado_para and coop_corrida_tem and coop_corrida_tem(montado_para) then
+            local mc, vc = U.chave("corrida", TR("Corrida do personagem", "Character's own run"), TR("Só o jeito de correr muda. O resto é igual ao Leon.", "Only the run changes. Everything else is like Leon."), troca_op.corrida ~= false)
+            if mc then troca_op.corrida = vc; salvar_troca_op() end
+        else
+            U.info(TR("Só a aparência muda. Você se mexe como o Leon.", "Only the look changes. You still move like Leon."))
+        end
         if msg then U.info(msg, U.VERMELHO) end
         if not montado_para then return end
         if U.botoes({ { "abrir_aj", ajustes_abertos and TR("Esconder os ajustes da arma", "Hide weapon adjustments") or TR("Ajustar a arma e os braços", "Adjust weapon and arms") } }, 1, 30) then

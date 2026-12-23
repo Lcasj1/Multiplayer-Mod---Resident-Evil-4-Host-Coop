@@ -113,6 +113,8 @@ local function aplicar(id, k, vivo)
                 local r = tonumber(a.o:get_field("_Routine")) or 0
                 if r ~= 0 then return "bomba ja usada (" .. r .. ")" end
                 if k == "b" and vivo then
+                    -- v92: o dano nos inimigos vem do jogo dele (dd); o desta copia nao soma
+                    pcall(function() coop_explosoes_dele = coop_explosoes_dele or {}; coop_explosoes_dele[a.o:call("get_GameObject"):get_address()] = os.clock() end)
                     a.o:set_field("_Rno", 0); a.o:set_field("_Routine", 1) -- Bomb: explode aqui tambem
                     anterior[id] = 1
                     return "explodi"

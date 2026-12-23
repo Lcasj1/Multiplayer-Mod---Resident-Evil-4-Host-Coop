@@ -113,6 +113,7 @@ end)
 
 -- v55: clarao do tiro. Quando a sua arma desenha o clarao, vai no pacote um evento com s = 0.
 local ultimo_elemento = {}   -- nome da arma -> o clarao que ela usou por ultimo
+local lugar_flash, olhar_flash = {}, {} -- v95: nome da arma -> onde o jogo pos o clarao dela; armas que acabaram de atirar
 pcall(function()
     local m = sdk.find_type_definition("chainsaw.EPVExpertMuzzleFlashCustom"):get_method("playEffect(chainsaw.EPVExpertMuzzleFlashCustomData.Element)")
     sdk.hook(m, function(args)
@@ -122,6 +123,7 @@ pcall(function()
         pcall(function()
             local el = sdk.to_managed_object(args[3])
             if el and not ultimo_elemento[n] then ultimo_elemento[n] = el:add_ref() end
+            if not lugar_flash[n] then olhar_flash[n] = quadro + 3 end
             seq = seq + 1
             saida[#saida + 1] = { n = seq, k = n, s = 0, j = 0, t = os.clock() }
         end)
@@ -622,82 +624,84 @@ local function tocar(p2, ev)
     else perdidos = perdidos + 1; L("erro ao tocar " .. tostring(k) .. " " .. tostring(id) .. ": " .. tostring(err)) end
 end
 
--- clarao do tiro do parceiro: a sua arma igual desenha o clarao, e o efeito e passado para a arma do boneco
-local pendentes_flash, claroes, boneco_sem_arma = {}, 0, {}
-local function filhos(tr)
-    local r = {}
-    local f = tr:call("get_Child")
-    while f do r[#r + 1] = f; f = f:call("get_Next") end
-    return r
-end
-local function processar_flash()
-    local resta = {}
-    for _, p in ipairs(pendentes_flash) do
-        pcall(function()
-            for _, f in ipairs(filhos(p.tr)) do
-                local a = f:get_address()
-                if not p.antes[a] then
-                    p.antes[a] = true
-                    if nome_go(f:call("get_GameObject")):find("^effect_") then
-                        local lp, lr = f:call("get_LocalPosition"), f:call("get_LocalRotation")
-                        f:call("set_Parent", p.destino)
-                        f:call("set_LocalPosition", lp)
-                        f:call("set_LocalRotation", lr)
-                        claroes = claroes + 1
-                        if claroes <= 3 then L("clarao passado para a arma do boneco") end
-                    end
-                end
-            end
-        end)
-        if quadro < p.ate then resta[#resta + 1] = p end
-    end
-    pendentes_flash = resta
+-- clarao do tiro do parceiro. v92: antes a SUA arma desenhava o clarao e o efeito era passado para a arma do boneco; quando
+-- a passagem falhava, o clarao dele aparecia na sua arma. Agora o efeito ja nasce na arma do boneco, na ponta do cano dela
+-- (junta vfx_muzzle1). A sua arma so empresta qual e o efeito. Se nao der para criar la, fica sem clarao: nunca na sua.
+local claroes, boneco_sem_arma = 0, {}
+local T_CLARAO = "chainsaw.EPVExpertMuzzleFlashCustom"
+local SIG_EFEITO = "createEffectAutoDestroy(via.GameObject, via.effect.ProviderData, via.vec3, via.Quaternion, via.GameObject, System.String, via.effect.ExternParameter[])"
+local function elemento_de(nome, go) -- o efeito de clarao desta arma sua, ou nil
+    if ultimo_elemento[nome] then return ultimo_elemento[nome] end
+    local ok, el = pcall(function()
+        local comp = go:call("getComponent(System.Type)", sdk.typeof(T_CLARAO))
+        local l = comp and comp:get_field("_Elements")
+        return l and l:call("get_Count") > 0 and l:call("get_Item", 0) or nil
+    end)
+    return ok and el or nil
 end
 -- v74: arma que voce nao tem: o clarao sai de uma arma de fogo sua (da mesma familia, se tiver)
-local function arma_com_clarao(k)
-    local fam, cat, qualquer = k:sub(1, 4), k:sub(1, 3), nil
+local function elemento_para(k)
+    local minha = not (coop_eco_ativo and coop_teste_dlc) and arma_por_nome(k) or nil
+    local el = minha and elemento_de(k, minha)
+    if el then return el end
+    local fam, cat, nota, melhor = k:sub(1, 4), k:sub(1, 3), 0, nil
     arma_por_nome("")
-    local achou = nil
     for nome, go in pairs(armas_cache) do
-        local tem = false
-        pcall(function() tem = go:call("getComponent(System.Type)", sdk.typeof("chainsaw.EPVExpertMuzzleFlashCustom")) ~= nil end)
-        if tem then
-            if nome:sub(1, 4) == fam then return go, nome end
-            if nome:sub(1, 3) == cat and not achou then achou = { go, nome } end
-            if not qualquer then qualquer = { go, nome } end
+        local n = nome:sub(1, 4) == fam and 3 or nome:sub(1, 3) == cat and 2 or 1
+        if n > nota then
+            local x = elemento_de(nome, go)
+            if x then nota, melhor = n, x end
         end
     end
-    local r = achou or qualquer
-    if r then return r[1], r[2] end
-    return nil
+    return melhor
 end
+-- v95: depois do primeiro tiro de cada arma sua, le onde o jogo pendurou o clarao dela (junta, posicao e giro), para o do
+-- parceiro sair igual. So le. Ate la vale a ponta do cano (vfx_muzzle1)
+local function aprender_lugar()
+    for nome, ate in pairs(olhar_flash) do
+        local achei = nil
+        local ok, e = pcall(function()
+            local go = armas_cache[nome]
+            local f = go and go:call("get_Transform"):call("get_Child")
+            while f do
+                if nome_go(f:call("get_GameObject")):find("^effect_") then
+                    local j, p, r = f:call("get_ParentJoint") or "", f:call("get_LocalPosition"), f:call("get_LocalRotation")
+                    if not achei or (j:find("muzzle") and not achei.j:find("muzzle")) then achei = { j = j, x = p.x, y = p.y, z = p.z, rx = r.x, ry = r.y, rz = r.z, rw = r.w } end
+                end
+                f = f:call("get_Next")
+            end
+        end)
+        if ok and achei then
+            -- so vale se esta numa junta do cano; pendurado noutro lugar fica so no registro
+            achei.vale = achei.j:find("muzzle") ~= nil
+            lugar_flash[nome], olhar_flash[nome] = achei, nil
+            L(string.format("clarao da sua %s: junta '%s' lugar %.3f %.3f %.3f giro %.2f %.2f %.2f %.2f", nome, achei.j, achei.x, achei.y, achei.z, achei.rx, achei.ry, achei.rz, achei.rw))
+        elseif not ok or quadro > ate then olhar_flash[nome] = nil; if not ok then L("lugar do clarao: " .. tostring(e):sub(1, 120)) end end
+    end
+end
+local efeitos, sem_extras = nil, nil
 local function clarao(k)
-    local arma, nome_el = nil, k
-    if not (coop_eco_ativo and coop_teste_dlc) then arma = arma_por_nome(k) end
-    if not arma then arma, nome_el = arma_com_clarao(k) end
-    if not arma then perdidos = perdidos + 1; return end
-    local alvo = cena():call("findGameObject(System.String)", "coop_parceiro_" .. k)
+    local el = elemento_para(k)
+    if not el then perdidos = perdidos + 1; return end
+    local alvo = coop_boneco_peca and coop_boneco_peca(k) or nil
     if not alvo then
         if not boneco_sem_arma[k] then boneco_sem_arma[k] = true; L("boneco sem a arma " .. k .. " na mao, sem clarao") end
         return
     end
     local ok, err = pcall(function()
-        local comp = arma:call("getComponent(System.Type)", sdk.typeof("chainsaw.EPVExpertMuzzleFlashCustom"))
-        if not comp then return end
-        local el = ultimo_elemento[nome_el]
-        if not el then el = comp:get_field("_Elements"):call("get_Item", 0) end
-        if not el then return end
-        local tr = arma:call("get_Transform")
-        local antes = {}
-        for _, f in ipairs(filhos(tr)) do antes[f:get_address()] = true end
-        tocando = true
-        comp:call("playEffect(chainsaw.EPVExpertMuzzleFlashCustomData.Element)", el)
-        tocando = false
-        pendentes_flash[#pendentes_flash + 1] = { tr = tr, antes = antes, destino = alvo:call("get_Transform"), ate = quadro + 3 }
-        processar_flash()
+        efeitos = efeitos or sdk.get_managed_singleton("via.effect.script.EffectManager")
+        -- v95: a lista de extras vai vazia, como o proprio jogo faz
+        sem_extras = sem_extras or sdk.create_managed_array("via.effect.ExternParameter", 0):add_ref()
+        local ta, junta, p, q = alvo:call("get_Transform"), "", Vector3f.new(0, 0, 0), Quaternion.new(1, 0, 0, 0)
+        local g = lugar_flash[k]
+        if g and g.vale and ta:call("getJointByName", g.j) then junta, p, q = g.j, Vector3f.new(g.x, g.y, g.z), Quaternion.new(g.rw, g.rx, g.ry, g.rz)
+        elseif ta:call("getJointByName", "vfx_muzzle1") then junta = "vfx_muzzle1" end
+        local c = efeitos:call(SIG_EFEITO, alvo, el, p, q, alvo, junta, sem_extras)
+        if not c then error("o jogo nao criou o efeito") end
+        claroes = claroes + 1
+        if claroes <= 3 then L("clarao na arma do boneco (" .. k .. (junta == "" and ", sem junta" or ", " .. junta) .. ")") end
     end)
-    tocando = false
-    if not ok then L("erro no clarao " .. tostring(k) .. ": " .. tostring(err)) end
+    if not ok then perdidos = perdidos + 1; efeitos = nil; L("erro no clarao " .. tostring(k) .. ": " .. tostring(err)) end
 end
 local function evento(p2, ev)
     if ev[3] == 0 then clarao(ev[2]) else tocar(p2, ev) end
@@ -705,7 +709,6 @@ end
 
 re.on_frame(function()
     local ok, e = pcall(function()
-        if #pendentes_flash > 0 then processar_flash() end
         local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
         local ctx = cm and cm:call("getPlayerContextRef")
         local corpo = ctx and ctx:call("get_BodyGameObject")
@@ -713,6 +716,7 @@ re.on_frame(function()
         quadro = quadro + 1
         conferir()
         if #testando > 0 then conferir_eventos() end
+        if next(olhar_flash) then aprender_lugar() end
         -- v74: vozes. A cada meio segundo ve se voce esta com outro personagem (so com o corpo do Leon)
         if quadro % 30 == 2 or corpo:get_address() ~= mudo_corpo then
             pcall(function()
@@ -831,6 +835,7 @@ coop_ao_carregar[#coop_ao_carregar + 1] = function()
     armas_cache, armas_lidas_em, por_gatilho, por_gatilho_em = {}, -1000, {}, -1000
     -- as vozes carregadas ficam; so tenta de novo a que falhou. As caladas/trocadas do Leon ficam, para poder soltar depois
     for n, v in pairs(voz_cache) do if v.estado == "falhou" then voz_cache[n] = nil end end
+    ultimo_elemento, olhar_flash = {}, {} -- v95: o clarao guardado era da arma da partida anterior
     voz_chave = "refazer" -- o corpo pode ter gatilhos novos: aplica de novo
-    pendentes_flash, boneco_sem_arma = {}, {}
+    boneco_sem_arma = {}
 end

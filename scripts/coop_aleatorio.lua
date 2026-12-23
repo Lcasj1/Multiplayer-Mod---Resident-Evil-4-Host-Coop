@@ -471,6 +471,7 @@ local function conferir_campanha()
         ativo = s and s.s > 0 and s.s or nil
         conta_v = ativo and (tonumber(s.v) or 1) or VERSAO
         mantidos, trocou, tipos_diferem, parados, feito = {}, {}, false, {}, {}
+        pausado = false -- a pausa vale para a campanha em que deu erro, nao para o resto da sessao
         conta = { trocados = 0, minis = 0, normais = 0, falhas = 0 }
         if ativo then L("campanha " .. g:sub(1, 8) .. " aberta, semente " .. ativo); varrer() end
     end

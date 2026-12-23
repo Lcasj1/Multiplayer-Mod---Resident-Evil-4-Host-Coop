@@ -219,6 +219,21 @@ re.on_frame(function()
     end)
 end)
 
+-- save carregado ou jogo novo: o que ja foi pego e recebido vale so para a partida de antes. A lista que vai para o parceiro
+-- fica so com o que este jogo ainda tem; o que ele manda volta a ser conferido (quem ja tem a chave nao recebe outra).
+coop_ao_carregar = coop_ao_carregar or {}
+coop_ao_carregar[#coop_ao_carregar + 1] = function()
+    pegos, recebidos, fila, base_ok = {}, {}, {}, false
+    parado_desde, prox_auto = nil, 0
+    local inv = sdk.get_managed_singleton("chainsaw.InventoryManager")
+    local ficam = {}
+    for _, v in ipairs(meus_novos) do
+        local ok, tem = pcall(function() return inv:call("getItemGetFlag", v) == true end)
+        if ok and tem then ficam[#ficam + 1] = v end
+    end
+    meus_novos = ficam
+end
+
 -- aviso discreto quando tem chave do parceiro esperando
 re.on_frame(function()
     if #fila > 0 and not coop_itens_auto then

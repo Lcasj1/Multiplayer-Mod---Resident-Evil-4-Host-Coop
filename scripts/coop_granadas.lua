@@ -38,6 +38,76 @@ local function meu_corpo()
 end
 local function cena() return sdk.call_native_func(sdk.get_native_singleton("via.SceneManager"), sdk.find_type_definition("via.SceneManager"), "get_CurrentScene()") end
 
+-- v92: a granada copiada explode de verdade aqui e tambem no jogo de quem jogou, e os dois danos eram somados: o inimigo
+-- perdia o dobro. Agora so conta o dano do jogo de quem jogou. Para saber de quem e a explosao, cada granada no ar e
+-- acompanhada do arremesso ate sumir; a explosao (BombShell) nasce onde ela sumiu. O coop_inimigos pergunta aqui.
+local function sh_acabou(sh) return sh:call("get_IsFinished") == true end
+local no_ar = {}            -- { dele, p = saida, em, sh = granada do jogo, a = endereco, pos = ultimo ponto visto, fim }
+local function vivo(o) local ok, v = pcall(function() return o:read_qword(0x10) ~= 0 end); return ok and v end
+local function d2(a, b) return (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (a.z - b.z) ^ 2 end
+local function anotar_arremesso(dele, p) no_ar[#no_ar + 1] = { dele = dele, p = { x = p.x, y = p.y, z = p.z }, em = os.clock() } end
+local function acompanhar()
+    if #no_ar == 0 then return end
+    local agora, resta, usadas, procurar = os.clock(), {}, {}, false
+    for _, g in ipairs(no_ar) do
+        if agora - (g.fim or g.em) < (g.fim and 3 or 12) then resta[#resta + 1] = g end
+        if g.a then usadas[g.a] = true elseif agora - g.em < 2 then procurar = true end
+    end
+    no_ar = resta
+    if procurar then
+        local l = cena():call("findComponents(System.Type)", sdk.typeof("chainsaw.GrenadeShell"))
+        for _, sh in ipairs(l and l:get_elements() or {}) do
+            local a = sh:get_address()
+            -- _State 5 = granada na mao, ainda nao jogada
+            if not usadas[a] and sh:call("get_IsFinished") == false and sh:get_field("_State") ~= 5 then
+                local gp, melhor = sh:call("get_GeneratePos"), nil
+                for _, g in ipairs(no_ar) do
+                    if not g.a and d2(gp, g.p) < 1 and (not melhor or d2(gp, g.p) < d2(gp, melhor.p)) then melhor = g end
+                end
+                if melhor then melhor.sh, melhor.a, melhor.pos, usadas[a] = sh:add_ref(), a, { x = gp.x, y = gp.y, z = gp.z }, true end
+            end
+        end
+    end
+    for _, g in ipairs(no_ar) do
+        if g.sh and not g.fim then
+            if not vivo(g.sh) or sh_acabou(g.sh) then g.fim, g.sh = agora, nil
+            else local p = g.sh:call("get_GameObject"):call("get_Transform"):call("get_Position"); g.pos = { x = p.x, y = p.y, z = p.z } end
+        end
+    end
+end
+coop_explosoes_dele = coop_explosoes_dele or {} -- bombas de laser que o coop_armadilhas explodiu por causa do parceiro: endereco -> hora
+local bomba_de = {}         -- explosao ja reconhecida: endereco -> { dele, em, x, z }
+-- true = esta explosao e a copia de uma do parceiro; false = e sua; nil = nao e granada nem bomba, ou nao deu para saber
+function coop_explosao_dele(info)
+    local go = info:call("get_AttackGameObject")
+    if not go then return nil end
+    local agora, a = os.clock(), go:get_address()
+    if coop_explosoes_dele[a] and agora - coop_explosoes_dele[a] < 3 then return true end
+    if #no_ar == 0 then return nil end
+    local b = go:call("getComponent(System.Type)", sdk.typeof("chainsaw.BombShell"))
+    if not b then return nil end
+    local p = b:call("get_GeneratePos")
+    local c = bomba_de[a]
+    if c and agora - c.em < 1 and math.abs(c.x - p.x) + math.abs(c.z - p.z) < 0.1 then return c.dele end
+    -- medido no jogo: cada granada vira 5 explosoes juntas, espalhadas em ate 0,4 s, a uns 0,6 m de onde ela parou. Entao a
+    -- mesma granada vale por 1 s; entre duas parecidas, ganha a mais perto e a que acabou de sumir
+    local melhor, nota = nil, 99
+    for _, g in ipairs(no_ar) do
+        local d = g.pos and math.sqrt(d2(p, g.pos)) or 99
+        if d < 1.8 and not (g.usada and agora - g.usada > 1) then
+            local n = d + (g.fim and agora - g.fim or g.sh and not sh_acabou(g.sh) and 1 or 0)
+            if n < nota then melhor, nota = g, n end
+        end
+    end
+    if not melhor then return nil end
+    local primeira = not melhor.usada
+    melhor.usada = melhor.usada or agora
+    bomba_de[a] = { dele = melhor.dele, em = agora, x = p.x, z = p.z }
+    if primeira then L("explosao " .. (melhor.dele and "da granada do parceiro (o dano vem do jogo dele)" or "da sua granada")) end
+    return melhor.dele
+end
+function coop_granadas_log(t) L(t) end
+
 -- suas armas que jogam granada: { gun, gerador, w }
 local function minhas_granadas()
     local r = {}
@@ -83,6 +153,7 @@ local ok_gancho, erro_gancho = pcall(function()
                         pr:get_field("DistanceXZ"), hp.x, hp.y, hp.z, this:get_field("_IsLowThrow") and 1 or 0 }
                 end
             end)
+            anotar_arremesso(false, p)
             seq = seq + 1
             saida[#saida + 1] = { n = seq, w = w, p = { p.x, p.y, p.z }, q = { q.x, q.y, q.z, q.w }, t = os.clock(), pd = pd }
             L(string.format("voce jogou %d em %.2f %.2f %.2f", w, p.x, p.y, p.z))
@@ -163,12 +234,14 @@ local function jogar(ev)
         g.ger:call(SIG_FOGO, Vector3f.new(p[1], p[2], p[3]), rot)
     end)
     replicando = false
+    if ok then anotar_arremesso(true, { x = p[1], y = p[2], z = p[3] }) end
     if ok then feitas = feitas + 1 else falhas = falhas + 1 end
     L(string.format("parceiro jogou %s em %.2f %.2f %.2f%s: %s", tostring(w), p[1], p[2], p[3],
         tem_arco and string.format(" (arco ate %.1f %.1f %.1f)", pd[6], pd[7], pd[8]) or " (sem arco: parceiro com versao antiga)", ok and "ok" or ("erro " .. tostring(e))))
 end
 
 re.on_frame(function()
+    pcall(acompanhar)
     local ok, e = pcall(function()
         if not meu_corpo() then return end
         -- teste sozinho (F4 do coop_som): cada granada sua e jogada de novo, do mesmo ponto, 1,5 s depois
@@ -212,5 +285,5 @@ coop_extras.gr = coop_lista_granadas
 -- como o Reset scripts fazia. Opcoes e escolhas do menu ficam.
 coop_ao_carregar = coop_ao_carregar or {}
 coop_ao_carregar[#coop_ao_carregar + 1] = function()
-    forcar = nil
+    forcar, no_ar, bomba_de, coop_explosoes_dele = nil, {}, {}, {}
 end

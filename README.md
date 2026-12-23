@@ -4,10 +4,32 @@ Two-player online co-op for Resident Evil 4 (2023, Steam), made with REFramework
 and a small Windows console program (`RE4Coop.exe`) that installs the scripts and sends the
 game data between the two PCs.
 
-Author: Kovacs. This is the source code of `RE4Coop-v91.exe` (version 1.1.10). Version 1.0 on
+Author: Kovacs. This is the source code of `RE4Coop-v95.exe` (version 1.1.13). Version 1.0 on
 Nexus Mods is `RE4Coop-v73.exe`; see "Changes" below for what is different.
 
 ## Changes
+
+- v95 (1.1.13): waits that were counted in frames now follow the clock, so they last the same at 30 or 144 FPS: the fall of a
+  killed enemy, removing it afterwards, the check that an animal really died, asking for a missing enemy, the partner's
+  scope and the retries of a character swap. Your partner's muzzle flash copies the exact place the game uses on your own
+  weapon of the same model. Checked in simulations, not yet in the real game with two players. Both players need this version.
+
+- v94 (1.1.12): Ashley and Luis run their own way when you play as them (F10 > You turns it off). A stored shot is no longer
+  reused after the area changes. Your partner's outfit waits for slow disks instead of turning into yours. The game sends
+  30 packets per second at any frame rate. The partner's pose is matched by joint name when the two bodies are different, as
+  in Ashley's part. A swapped character no longer misses its arm and height fit right after loading. Boss mode works for
+  both players when either one turns it on. No more error lines in the REFramework log while nobody is connected. Checked in
+  simulations, not yet in the real game with two players. There was no v93 release. Both players need this version.
+
+- v92 (1.1.11): bug fixes. Hosting now accepts data only from the partner who joined, and joining only from the host.
+  Starting a new game resets the co-op state, so deaths from the previous game no longer kill enemies in the new one. A key
+  from your partner is given again after a game over. Grenades and laser bombs no longer take health twice. The partner's
+  muzzle flash is created on their weapon, never on yours. The partner's body is let go as soon as the area unloads. Fly
+  mode turns off when a save loads. "Restart the co-op" no longer picks up a downed player. "Show health above enemies"
+  works by itself and is off by default. The menu stops saying "Connected" a minute after the partner's game closes.
+  Clicking the program's window no longer pauses the connection. The program finds Steam in any folder, remembers a folder
+  you paste, and warns if it is already open or if the two players have different versions. Both players need this version.
+  Checked in simulations, not yet in the real game with two players.
 
 - v91 (1.1.10): random enemies: more mini-bosses, and regenerators can show up in every region, with less health in the
   village and the castle. Games started on an older version keep their enemies; the new mix needs a new game. Both players
@@ -130,9 +152,11 @@ Nexus Mods is `RE4Coop-v73.exe`; see "Changes" below for what is different.
 - Shares keys your partner picks up, doors they unlock, traps (bear traps, laser bombs) and animals.
 - Revive: whoever runs out of health goes down and the partner can pick them up (on by default, the host can change it).
 - Optional and experimental, off by default, host only: random enemies on a new game, and friendly fire.
+- Character look swap: play as Ashley, Luis, Ada, Krauser, HUNK, Wesker or Salazar. Ashley and Luis also have their own run
+  (`coop_corrida.lua`, numbers measured from the game's own run cycles; F10 > You turns it off).
 - In-game menu (F10) with Host / Join, partner name tag, "Pull partner" (F5) when someone gets stuck,
-  fly mode for the host (F3), character look swap (Ashley, Luis, Ada, Krauser, HUNK, Wesker, Salazar) and
-  language selection (7 languages: English, Portuguese, Spanish, French, German, Italian, Russian).
+  fly mode for the host (F3) and language selection (7 languages: English, Portuguese, Spanish, French, German,
+  Italian, Russian).
 
 Each player runs their own story; the mod syncs what happens around both players.
 
@@ -167,22 +191,23 @@ Requirements: Windows 10 or 11 with .NET Framework 4.x (it comes with Windows; t
    powershell -ExecutionPolicy Bypass -File .\build.ps1
    ```
 
-4. The exe is written to `dist/RE4Coop-v91.exe`.
+4. The exe is written to `dist/RE4Coop-v95.exe`.
 
 Compared with the 1.0 release (`RE4Coop-v71.exe`), the embedded files changed as listed in "Changes" above.
 
-`build.ps1` only calls `csc.exe` with the two C# files and embeds the 22 Lua scripts and
+`build.ps1` only calls `csc.exe` with the two C# files and embeds the 23 Lua scripts and
 `dinput8.dll` as resources. The same command by hand:
 
 ```
-csc /nologo /optimize+ /out:dist\RE4Coop-v91.exe /r:System.Windows.Forms.dll /win32manifest:src\app.manifest src\RE4Coop.cs src\Receptor.cs ^
+csc /nologo /optimize+ /out:dist\RE4Coop-v95.exe /r:System.Windows.Forms.dll /win32manifest:src\app.manifest src\RE4Coop.cs src\Receptor.cs ^
   /resource:third_party\REFramework\dinput8.dll,dinput8.dll /resource:scripts\posicao.lua,posicao.lua ^
   /resource:scripts\coop_clone3.lua,coop_clone3.lua ... (one /resource for each file in scripts\)
 ```
 
 ## Installing and playing
 
-1. Both players: run `RE4Coop.exe` and keep its window open while playing.
+1. Both players: close the game and any older RE4Coop window, then run `RE4Coop.exe` and keep its window open while playing.
+   If another RE4Coop window is still open, the new one says so and installs nothing.
    It finds the Steam game folder by itself (or asks for it) and installs everything.
 2. Start the game. Both players should be at the same chapter and the same part of the level.
 3. Press F10 to open the co-op menu. One player clicks Host and shares their IP (Connection tab).
@@ -192,7 +217,9 @@ Keys: F10 menu, F5 pull partner, F6 start a cutscene without waiting, F3 fly mod
 Enemy options: F10 > Enemies (also in the REFramework menu, Insert > "RE4 Coop - Enemies").
 
 To uninstall, delete the `coop_*.lua` and `posicao.lua` files from `<game>\reframework\autorun`
-(and `dinput8.dll` from the game folder if you don't use REFramework for anything else).
+and `coop_placa_b.ttf` and `coop_placa_sb.ttf` from `<game>\reframework\fonts`
+(and `dinput8.dll` from the game folder if you don't use REFramework for anything else). The mod's options and logs are in
+`<game>\reframework\data\coop`, and a game folder you pasted is remembered in `%LOCALAPPDATA%\RE4Coop`; both can be deleted.
 
 ## Credits and licenses
 

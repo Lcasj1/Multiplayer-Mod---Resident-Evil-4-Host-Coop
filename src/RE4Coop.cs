@@ -13,15 +13,30 @@ using System.Collections.Generic;
 [assembly: AssemblyProduct("RE4 Coop (Multiplayer Mod - Resident Evil 4)")]
 [assembly: AssemblyCompany("Kovacs")]
 [assembly: AssemblyCopyright("Mod by Kovacs. Includes REFramework by praydog (MIT License).")]
-[assembly: AssemblyVersion("91.0.0.0")]
-[assembly: AssemblyFileVersion("91.0.0.0")]
-[assembly: AssemblyInformationalVersion("v91")]
+[assembly: AssemblyVersion("95.0.0.0")]
+[assembly: AssemblyFileVersion("95.0.0.0")]
+[assembly: AssemblyInformationalVersion("v95")]
 
 class RE4Coop
 {
     const int Porta = 27400;
+    const int Versao = 95; // a mesma do coop_versao no posicao.lua
     // v74: relogio do Windows em 1 ms (sem isso o Sleep do laco dormia ~15 ms e o pacote saia ate 15 ms atrasado)
     [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+    // Clicar dentro da janela preta (selecao rapida do Windows) parava o Console.WriteLine e, com ele, a conexao inteira.
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool GetConsoleMode(IntPtr h, out uint m);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr h, uint m);
+    static void SemSelecaoRapida()
+    {
+        try
+        {
+            IntPtr h = GetStdHandle(-10);
+            uint m;
+            if (GetConsoleMode(h, out m)) SetConsoleMode(h, (m & ~0x40u) | 0x80u); // tira ENABLE_QUICK_EDIT_MODE
+        }
+        catch { }
+    }
     const string Pasta = "RESIDENT EVIL 4  BIOHAZARD RE4";
 
     // v71: idioma escolhido no menu do jogo (coop/menu.json, campo idioma). Sem menu.json = instalacao nova = ingles.
@@ -43,15 +58,29 @@ class RE4Coop
     static void Main(string[] args)
     {
         Console.Title = "RE4 Coop";
-        Console.WriteLine("=== RE4 Coop (v91: mais mini chefes e regeneradores nos inimigos aleatorios / more mini-bosses and regenerators in random enemies) ===\n");
+        Console.WriteLine("=== RE4 Coop (v" + Versao + ": corrida da Ashley e do Luis e correcoes / Ashley's and Luis's own run, and fixes) ===\n");
         try
         {
+            // v92: abre a porta antes de instalar. Com outro RE4Coop aberto, avisa e nao troca os scripts por baixo dele
+            UdpClient udp;
+            try { udp = new UdpClient(Porta); }
+            catch (SocketException e)
+            {
+                if (e.SocketErrorCode == SocketError.AddressAlreadyInUse || e.SocketErrorCode == SocketError.AccessDenied)
+                {
+                    Fim("RE4 Coop is already open in another window. Close it and open this one again. Nothing was changed.\n" +
+                        "O RE4 Coop ja esta aberto em outra janela. Feche a outra e abra esta de novo. Nada foi mudado.");
+                    return;
+                }
+                throw;
+            }
             string jogo = AcharJogo();
             if (jogo == null)
             {
                 Console.WriteLine("RE4 not found. Paste the game folder path (where re4.exe is):\nNao achei o RE4. Cole o caminho da pasta do jogo (onde fica o re4.exe):");
                 jogo = (Console.ReadLine() ?? "").Trim().Trim('"');
                 if (!File.Exists(Path.Combine(jogo, "re4.exe"))) { Fim("re4.exe not found in that folder. / re4.exe nao encontrado nessa pasta."); return; }
+                Lembrar(jogo);
             }
             LerIdioma(jogo);
             Instalar(jogo);
@@ -59,7 +88,7 @@ class RE4Coop
             // v34: a conexao agora e escolhida no menu dentro do jogo (Hospedar / Entrar).
             // Ainda aceita o IP na linha de comando, como antes.
             string ip = args.Length > 0 ? args[0] : null;
-            Ponte(jogo, ip);
+            Ponte(jogo, ip, udp);
         }
         catch (Exception e) { Fim(T("Erro: ", "Error: ") + e.Message); }
     }
@@ -70,12 +99,32 @@ class RE4Coop
         Console.ReadLine();
     }
 
+    // v92: a pasta que o jogador colou fica guardada, para nao perguntar toda vez
+    static string ArqPasta() { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"RE4Coop\pasta_do_jogo.txt"); }
+    static void Lembrar(string jogo)
+    {
+        try { Directory.CreateDirectory(Path.GetDirectoryName(ArqPasta())); File.WriteAllText(ArqPasta(), jogo); } catch { }
+    }
+    // v92: a Steam instalada fora do lugar comum (o proprio Windows sabe onde)
+    static string SteamInstalada()
+    {
+        try { return ((Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string) ?? "").Replace('/', '\\'); }
+        catch { return ""; }
+    }
+
     static string AcharJogo()
     {
+        try
+        {
+            string g = File.Exists(ArqPasta()) ? File.ReadAllText(ArqPasta()).Trim() : "";
+            if (g.Length > 0 && File.Exists(Path.Combine(g, "re4.exe"))) return g;
+        }
+        catch { }
         var libs = new List<string>();
         foreach (string steam in new[] {
-            @"C:\Program Files (x86)\Steam", @"C:\Program Files\Steam" })
+            SteamInstalada(), @"C:\Program Files (x86)\Steam", @"C:\Program Files\Steam" })
         {
+            if (steam.Length == 0) continue;
             string vdf = Path.Combine(steam, @"steamapps\libraryfolders.vdf");
             if (!File.Exists(vdf)) continue;
             libs.Add(steam);
@@ -152,6 +201,7 @@ class RE4Coop
         File.WriteAllBytes(Path.Combine(auto, "coop_animais.lua"), Recurso("coop_animais.lua"));
         // v63: troca de personagem no meio do jogo
         File.WriteAllBytes(Path.Combine(auto, "coop_troca.lua"), Recurso("coop_troca.lua"));
+        File.WriteAllBytes(Path.Combine(auto, "coop_corrida.lua"), Recurso("coop_corrida.lua"));
         // v68: voo para sair do limbo (so funciona no host)
         File.WriteAllBytes(Path.Combine(auto, "coop_voo.lua"), Recurso("coop_voo.lua"));
         // v81: voltar sozinho do limbo, cutscenes em dupla e os textos em outros idiomas
@@ -248,7 +298,7 @@ class RE4Coop
         return true;
     }
 
-    static void Ponte(string jogo, string ip)
+    static void Ponte(string jogo, string ip, UdpClient udp)
     {
         string data = Path.Combine(jogo, @"reframework\data\coop");
         string local = Path.Combine(data, "local.json");
@@ -256,7 +306,7 @@ class RE4Coop
 
         string pingArq = Path.Combine(data, "ping.json");
         try { timeBeginPeriod(1); } catch { }
-        var udp = new UdpClient(Porta);
+        SemSelecaoRapida();
         try { udp.Client.IOControl(-1744830452, new byte[] { 0 }, null); } catch { }
         string conexao = Path.Combine(data, "conexao.json");
         string statusArq = Path.Combine(data, "status.json");
@@ -265,6 +315,9 @@ class RE4Coop
         try { File.Delete(conexao); } catch { }
         // v85: o ultimo pacote da sessao passada nao pode parecer um parceiro conectado
         try { File.Delete(remote); File.Delete(Path.Combine(data, "remote_n.json")); } catch { }
+        // v94: sem parceiro ainda, deixa os dois arquivos vazios mas validos. Sem eles o log do REFramework ganhava milhares de linhas de erro
+        Receptor.GravarInteiro(remote, System.Text.Encoding.ASCII.GetBytes("{}"));
+        Receptor.GravarInteiro(Path.Combine(data, "remote_n.json"), System.Text.Encoding.ASCII.GetBytes("{\"n\":0}"));
         long env = 0, volta = 0, recAntes = 0;
         long statusN = Environment.TickCount & 0x7FFFFFFF; // v81: muda a cada gravacao; parado = este programa fechou (o menu avisa)
         Receptor.Iniciar(udp, null, remote);
@@ -326,7 +379,7 @@ class RE4Coop
                     }
                     var d = Receptor.destino;
                     // v80: inteiro de uma vez (os chefes leem quem hospeda daqui)
-                    Receptor.GravarInteiro(statusArq, System.Text.Encoding.UTF8.GetBytes("{\"n\":" + (++statusN) + ",\"modo\":\"" + modo + "\",\"parceiro\":\"" + (d != null ? d.Address.ToString() : "") + "\",\"meus_ips\":\"" + meusIps + "\"}"));
+                    Receptor.GravarInteiro(statusArq, System.Text.Encoding.UTF8.GetBytes("{\"n\":" + (++statusN) + ",\"versao\":" + Versao + ",\"modo\":\"" + modo + "\",\"parceiro\":\"" + (d != null ? d.Address.ToString() : "") + "\",\"meus_ips\":\"" + meusIps + "\"}"));
                 }
                 catch { }
             }
@@ -340,7 +393,9 @@ class RE4Coop
                     var fi = new FileInfo(local);
                     long marca = fi.Exists ? (fi.LastWriteTimeUtc.Ticks ^ fi.Length) : 0;
                     byte[] b = null;
-                    if (marca != marcaLocal || agora - ultEnvio >= 100)
+                    // jogo fechado ou parado ha mais de 1 min (carregando demora menos): para de repetir o pacote velho (o parceiro via "Conectado")
+                    bool recente = fi.Exists && (DateTime.UtcNow - fi.LastWriteTimeUtc).TotalSeconds < 60;
+                    if (recente && (marca != marcaLocal || agora - ultEnvio >= 100))
                     {
                         b = LerSemTrancar(local);
                         marcaLocal = marca;

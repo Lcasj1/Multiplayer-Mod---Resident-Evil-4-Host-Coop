@@ -65,7 +65,7 @@ local function aplicar_bits(c, p)
     if not c.mesh then return end
     local pe, me = p.pe or "", p.me or ""
     if c.pe == pe and c.me == me then
-        if (c.bits_vezes or 0) >= 4 or frame - (c.bits_em or 0) < 20 then return end
+        if (c.bits_vezes or 0) >= 10 or os.clock() - (c.bits_em or 0) < 0.33 then return end -- v95: pelo relogio, ate 3,3 s
     else
         c.bits_vezes = 0
     end
@@ -76,7 +76,7 @@ local function aplicar_bits(c, p)
         n = math.max(#me, #velho_me)
         for i = 1, n do c.mesh:call("setMaterialsEnable", i - 1, me:sub(i, i) ~= "0") end
     end)
-    c.pe, c.me, c.bits_em, c.bits_vezes = pe, me, frame, (c.bits_vezes or 0) + 1
+    c.pe, c.me, c.bits_em, c.bits_vezes = pe, me, os.clock(), (c.bits_vezes or 0) + 1
 end
 
 -- troca as pecas do parceiro que nao carregaram pelas suas do mesmo tipo (ou tira, se voce nao tem)
@@ -113,20 +113,46 @@ local function apagar_velhos()
         local velho = cena and cena:call("findGameObject(System.String)", "coop_parceiro")
         if not velho then break end
         pcall(function() velho:call("set_DrawSelf", false) end)
+        -- v94: esconder o corpo nao esconde as pecas penduradas nele: some com elas tambem (senao fica uma copia parada)
+        pcall(function()
+            local f, n = velho:call("get_Transform"):call("get_Child"), 0
+            while f and n < 60 do
+                n = n + 1
+                f:call("get_GameObject"):call("set_DrawSelf", false)
+                local g, m = f:call("get_Child"), 0 -- pecas dentro da arma
+                while g and m < 30 do m = m + 1; g:call("get_GameObject"):call("set_DrawSelf", false); g = g:call("get_Next") end
+                f = f:call("get_Next")
+            end
+        end)
         pcall(function() velho:call("set_Name", "coop_apagado") end)
     end
 end
 
+-- v94: nomes das juntas do corpo do parceiro (chave jk -> { nome -> posicao na lista dele }) e a chave usada no mapa atual
+local nomes_dele, jk_mapa = {}, nil
+local function guardar_nomes(jk, jn)
+    if nomes_dele[jk] then return end
+    local t, i = {}, 0
+    for nome in (jn .. "|"):gmatch("([^|]*)|") do i = i + 1; if not t[nome] then t[nome] = i end end
+    nomes_dele[jk] = t
+end
 local function mapear()
     local fj = tr_fonte:call("get_Joints"); local dj = raiz_tr:call("get_Joints")
     if not fj or not dj then return end
+    local jk = pose_remota and pose_remota.jk
+    local dele = jk and jk ~= coop_meu_jk and nomes_dele[jk] or nil
+    if jk and jk ~= coop_meu_jk and not dele then return end -- corpo diferente do seu: espera os nomes (chegam em ate 1 s)
     local por_nome = {}
     for i, j in ipairs(fj:get_elements()) do por_nome[j:call("get_Name")] = { j, i } end
     pares = {}
     for _, j in ipairs(dj:get_elements()) do
-        local s = por_nome[j:call("get_Name")]
-        if s then table.insert(pares, { s[1], j, s[2] }) end
+        local nome = j:call("get_Name")
+        local s = por_nome[nome]
+        if dele then
+            if dele[nome] then table.insert(pares, { s and s[1] or nil, j, dele[nome] }) end
+        elseif s then table.insert(pares, { s[1], j, s[2] }) end
     end
+    jk_mapa = jk
 end
 
 -- monta o segundo Leon aos poucos: o esqueleto fica, so as pecas que mudaram sao trocadas
@@ -134,6 +160,7 @@ local criadas = {}      -- criadas[chave] = { go, tr, visto }
 local raiz_c, teste_visual = nil, nil
 local base_atual = nil
 local pasta_montagem = nil
+local estado = {} -- a pose suavizada (veja la embaixo)
 
 local function apagar(go)
     pcall(function() go:call("set_DrawSelf", false) end)
@@ -165,7 +192,7 @@ local function montar_raiz(base)
     criadas, pares = {}, {}
     raiz_go = criar("coop_parceiro")
     raiz_tr = raiz_go:call("get_Transform")
-    raiz_c = { go = raiz_go, mesh = por_mesh(raiz_go, base) or nil, criado = frame, n = base.n, m = base.m }
+    raiz_c = { go = raiz_go, mesh = por_mesh(raiz_go, base) or nil, criado_t = os.clock(), n = base.n, m = base.m }
     local mot = tenta(raiz_go, "createComponent(System.Type)", sdk.typeof("via.motion.Motion"))
     if mot then
         mot = mot:add_ref(); mot:call(".ctor()")
@@ -255,28 +282,38 @@ end
 
 -- v84: peca montada antes de o jogo ler o arquivo fica presa e nunca aparece (o parceiro trocava de personagem e ficava
 -- invisivel aqui). Montar de novo com o arquivo ja lido funciona na hora: tenta ate 6 vezes, a cada 15 quadros.
+-- v94: tudo isto conta por tempo. Contava por quadros (a 144 FPS desistia em 1 s), e num disco lento a roupa do parceiro
+-- virava a sua. Peca que demorou demais tambem ganha outras chances depois (reconferir_falhas).
 local tentativas = {}
+local ESPERA_PECA = 3
 local function presa(c)
-    if c.pronta or not c.mesh or not c.criado then return false end
+    if c.pronta or not c.mesh or not c.criado_t then return false end
     local ok, v = pcall(function() return c.mesh:call("get_MeshReady") end)
-    if not ok or v ~= false then c.pronta = true; tentativas[c.n .. "|" .. c.m] = nil; return false end
-    local k = c.n .. "|" .. c.m
-    if frame - c.criado < 15 or (tentativas[k] or 0) >= 6 then return false end
-    tentativas[k] = (tentativas[k] or 0) + 1
-    L("peca ainda nao estava pronta, montando de novo: " .. c.n .. " (" .. tentativas[k] .. ")")
+    local k, agora = c.n .. "|" .. c.m, os.clock()
+    if not ok or v ~= false then c.pronta = true; tentativas[k] = nil; return false end
+    local t = tentativas[k]
+    if not t then t = { n = 0, desde = c.criado_t }; tentativas[k] = t end
+    if agora - c.criado_t < 0.25 * (1 + t.n / 3) or agora - t.desde > ESPERA_PECA then return false end
+    t.n = t.n + 1
+    L("peca ainda nao estava pronta, montando de novo: " .. c.n .. " (" .. t.n .. ")")
     return true
 end
 -- v57: 3 s depois de criar, confere se a malha realmente entrou; se nao, marca como falha (entra a sua no lugar)
-local function conferir_carregou(c)
-    if c.conferido or not c.criado or frame - c.criado < 60 then return end
+local reconferir = {} -- chave -> { p = peca, n = vezes, em = proxima hora }
+local function conferir_carregou(c, p)
+    if c.conferido or not c.criado_t then return end
+    local k, agora = c.n .. "|" .. c.m, os.clock()
+    if agora - (tentativas[k] and tentativas[k].desde or c.criado_t) < ESPERA_PECA or agora - c.criado_t < 0.25 then return end
     c.conferido = true
+    tentativas[k] = nil
     -- v59: arquivo que nao existe no seu jogo (ex.: arma de DLC que voce nao tem) fica com 0 materiais
     -- e nunca fica pronto; um arquivo que existe fica pronto em menos de meio segundo (diag 20/12)
     local ok, mm = pcall(function()
         return c.mesh and ((c.mesh:call("get_MaterialNum") or 0) > 0 or c.mesh:call("get_MaterialReady") == true)
     end)
     if not (ok and mm) and c.n and c.m then
-        falhou[c.n .. "|" .. c.m] = true
+        falhou[k] = true
+        if p and not reconferir[k] then reconferir[k] = { p = p, n = 0, em = agora + 10 } end
         pcall(function() c.go:call("set_DrawSelf", false) end)
         L("peca nao apareceu, usando a sua no lugar: " .. c.n)
     end
@@ -297,14 +334,34 @@ local function roupa_lida(v)
     end
     return tudo
 end
+-- v94: peca que nao ficou pronta a tempo: olha de novo 10, 30 e 70 s depois. Se o arquivo ja foi lido, ela volta a ser usada
+local function reconferir_falhas()
+    local agora = os.clock()
+    for k, r in pairs(reconferir) do
+        if agora >= r.em then
+            if not falhou[k] then reconferir[k] = nil; return end
+            r.n = r.n + 1
+            r.em = agora + 10 * 2 ^ r.n
+            local go = criar("coop_apagado")
+            local m = go and por_mesh(go, r.p)
+            if go then apagar(go) end
+            local ok, pronta = pcall(function() return m:call("get_MeshReady") == true and (m:call("get_MaterialNum") or 0) > 0 end)
+            if ok and pronta then
+                falhou[k], reconferir[k], criadas[k] = nil, nil, nil
+                L("peca ficou pronta depois: " .. r.p.n)
+            elseif r.n >= 3 then reconferir[k] = nil end
+            return -- uma por vez
+        end
+    end
+end
 local function corpo_de(v) for _, p in ipairs(v) do if p.n == "body" then return p.m end end end
 local function segurar_antigo(v)
     local m = corpo_de(v)
     if not (m and raiz_tr and visual_antes and base_atual and m ~= base_atual) then espera = nil; visual_antes = v; return v end
-    if not espera or espera.m ~= m then espera = { m = m, desde = frame, em = -100 } end
-    if frame - espera.desde < 120 then
-        if frame - espera.em < 15 then return visual_antes end
-        espera.em = frame
+    if not espera or espera.m ~= m then espera = { m = m, desde = os.clock(), em = -100 } end
+    if os.clock() - espera.desde < 2 then
+        if os.clock() - espera.em < 0.25 then return visual_antes end
+        espera.em = os.clock()
         if not roupa_lida(v) then return visual_antes end
     end
     espera, visual_antes = nil, v
@@ -318,7 +375,7 @@ local function sincronizar(v)
     if not base then status = "clone: sem corpo na lista"; return end
     -- (teste do corpo de verdade desligado: o jogo deixa esse corpo congelado numa pasta inativa)
     if base.m ~= base_atual or not raiz_tr or (raiz_c and presa(raiz_c)) then montar_raiz(base) end
-    if raiz_c then aplicar_bits(raiz_c, base); conferir_carregou(raiz_c) end
+    if raiz_c then aplicar_bits(raiz_c, base); conferir_carregou(raiz_c, base) end
     local por_n = {}
     for _, p in ipairs(v) do
         if p ~= base and not falhou[p.n .. "|" .. p.m] then
@@ -332,7 +389,7 @@ local function sincronizar(v)
                     local tr = go:call("get_Transform")
                     tenta(tr, "set_Parent", raiz_tr)
                     if p.s then tenta(tr, "set_SameJointsConstraint", true) end
-                    c = { go = go, tr = tr, mesh = mesh, criado = frame, n = p.n, m = p.m }
+                    c = { go = go, tr = tr, mesh = mesh, criado_t = os.clock(), n = p.n, m = p.m }
                     criadas[chave] = c
                     L("peca nova " .. p.n)
                 end
@@ -341,7 +398,7 @@ local function sincronizar(v)
                 -- v57: peca de dentro da arma (mira laser etc.) fica presa na copia da arma
                 local pai_tr = p.pai and por_n[p.pai] and por_n[p.pai].tr or raiz_tr
                 if c.pai_tr ~= pai_tr then tenta(c.tr, "set_Parent", pai_tr); c.pai_tr = pai_tr; c.pos_chave = nil end
-                c.visto = frame; posicionar(c.tr, p, c); aplicar_bits(c, p); conferir_carregou(c)
+                c.visto = frame; posicionar(c.tr, p, c); aplicar_bits(c, p); conferir_carregou(c, p)
                 por_n[p.n] = c
             end
         end
@@ -357,6 +414,10 @@ local function sincronizar(v)
         end
     end
     status = "clone: " .. n .. " pecas"
+end
+-- v92: peca do boneco que esta na tela agora (a arma na mao dele), para o clarao do tiro
+function coop_boneco_peca(nome)
+    for _, c in pairs(criadas) do if c.n == nome and not c.escondida and c.go then return c.go end end
 end
 local f11_antes = false
 re.on_frame(function()
@@ -378,7 +439,12 @@ re.on_frame(function()
         local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
         local ctx = cm and cm:call("getPlayerContextRef")
         local corpo = ctx and ctx:call("get_BodyGameObject")
-        if not corpo then return end
+        if not corpo then
+            -- carregando: o jogo apaga o boneco junto com a area. Esquece as juntas ja, para a pose nao escrever em objeto apagado
+            raiz_go, raiz_tr, pares, criadas, base_atual, raiz_c, tr_fonte = nil, nil, {}, {}, nil, nil, nil
+            visual_antes, espera = nil, nil
+            return
+        end
         tr_fonte = corpo:call("get_Transform")
         pasta = corpo:call("get_Folder")
         -- mudou de area: o jogo pode ter apagado a copia junto com a area antiga, entao esquece tudo
@@ -408,7 +474,11 @@ re.on_frame(function()
                     vel = { x = 0, y = 0, z = 0 }
                 end
                 alvo, alvo_t, alvo_chegou = novo, type(r.t) == "number" and r.t or nil, coop_remoto_chegou or os.clock()
-                if r.jr and r.jp then pose_remota = r end
+                if type(r.jn) == "string" and type(r.jk) == "string" then guardar_nomes(r.jk, r.jn) end
+                if r.jr and r.jp then
+                    pose_remota = r
+                    if r.jk ~= jk_mapa and #pares > 0 then pares, estado = {}, {}; mapear() end -- ele trocou de corpo: a ordem das juntas e outra
+                end
                 if r.v and #r.v > 0 then visual_remoto = r.v end
                 if r.t and r.t ~= ultimo_t_clone then ultimo_t_clone, visto_clone = r.t, os.clock() end
             end
@@ -496,6 +566,7 @@ re.on_frame(function()
                 v = mix
             end
             if v then sincronizar(v) end
+            reconferir_falhas()
         end
         if not raiz_tr then return end
         if #pares == 0 and frame % 30 == 0 then mapear() end
@@ -515,7 +586,7 @@ end)
 
 -- A pose fica guardada aqui (o jogo zera as juntas da copia todo quadro,
 -- por isso a suavizacao parte do que guardamos, nao do que esta na junta).
-local estado = {}   -- estado[k] = {x,y,z,w, px,py,pz}
+-- estado[k] = {x,y,z,w, px,py,pz}
 local ultimo_quadro_pose = -1
 local q_tmp, v_tmp = nil, nil
 -- v70: guarda os metodos da junta uma vez so. Chamar pelo nome ("set_LocalRotation") faz o
@@ -567,15 +638,17 @@ local function copiar_pose_rapido()
             J_setRot:call(j, q)
             v.x, v.y, v.z = s.px, s.py, s.pz
             J_setPos:call(j, v)
-        else
+        elseif p[1] then
             J_setRot:call(j, J_getRot:call(p[1]))
             J_setPos:call(j, J_getPos:call(p[1]))
         end
     end
 end
 
+local function objeto_vivo(o) local ok, v = pcall(function() return o:read_qword(0x10) ~= 0 end); return ok and v end
 local function copiar_pose()
     if #pares == 0 then return end
+    if not (raiz_go and objeto_vivo(raiz_go)) then pares = {}; return end -- a area foi embora neste quadro
     pcall(function()
         if pose_remota and ultimo_quadro_pose ~= frame then
             ultimo_quadro_pose = frame
@@ -599,7 +672,7 @@ local function copiar_pose()
                 p[2]:call("set_LocalRotation", q)
                 v.x, v.y, v.z = s.px, s.py, s.pz
                 p[2]:call("set_LocalPosition", v)
-            else
+            elseif p[1] then
                 p[2]:call("set_LocalRotation", p[1]:call("get_LocalRotation"))
                 p[2]:call("set_LocalPosition", p[1]:call("get_LocalPosition"))
             end
@@ -615,5 +688,5 @@ coop_ao_carregar = coop_ao_carregar or {}
 coop_ao_carregar[#coop_ao_carregar + 1] = function()
     suave, vel, alvo, alvo_t, alvo_chegou, seq_clone = nil, nil, nil, nil, nil, nil
     estado, ultimo_quadro_pose, falhou = {}, -1, {}
-    tentativas, espera, visual_antes = {}, nil, nil
+    tentativas, espera, visual_antes, reconferir = {}, nil, nil, {}
 end

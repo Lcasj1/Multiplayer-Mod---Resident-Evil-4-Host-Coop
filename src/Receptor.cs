@@ -23,6 +23,42 @@ static class Receptor
     public static long PingPicos;       // v57: quantos pings passaram de 80 ms (mostrado na janela)
     public static double PingMaior = -1;
 
+    // Hospedando: so vira parceiro quem devolve, no PONG, o numero que mandamos no PING para o endereco dele. Assim um pacote
+    // solto da internet (ou com endereco falso) nao toma a sessao nem faz este PC mandar dados para um desconhecido.
+    // O convidado de qualquer versao ja devolve o PONG. O numero sai do endereco + um segredo desta abertura do programa.
+    static readonly System.Security.Cryptography.HMACSHA256 segredo = new System.Security.Cryptography.HMACSHA256(); // chave sorteada
+    static long ultimoDele = -100000;
+    static byte[] Numero(IPEndPoint de) { return segredo.ComputeHash(System.Text.Encoding.ASCII.GetBytes(de.ToString())); }
+
+    // true = este pacote e do parceiro e pode ser tratado
+    static bool Aceitar(byte[] p, IPEndPoint de)
+    {
+        IPEndPoint d = destino;
+        if (!Hospedando) return d != null && d.Address.Equals(de.Address);
+        long agora = relogio.ElapsedMilliseconds;
+        bool atual = d != null && d.Equals(de);
+        // ja ha um parceiro ativo; so ele pode trocar de porta (abriu o programa de novo)
+        if (!atual && d != null && !d.Address.Equals(de.Address) && agora - ultimoDele < 5000) return false;
+        if (Comeca(p, "PONG") && p.Length >= 12)
+        {
+            byte[] n = Numero(de);
+            bool certo = true;
+            for (int i = 0; i < 8; i++) if (p[4 + i] != n[i]) certo = false;
+            if (certo)
+            {
+                if (!atual) { ultimoRec = -1; ping = -1; pingMedio = -1; ultimoDele = agora; destino = new IPEndPoint(de.Address, de.Port); }
+                return false; // este PONG e so o aperto de mao, nao mede o ping
+            }
+        }
+        if (atual) { ultimoDele = agora; return true; }
+        if (p.Length < 12) return false; // a resposta nunca e maior do que o que chegou
+        byte[] c = new byte[12];
+        c[0] = (byte)'P'; c[1] = (byte)'I'; c[2] = (byte)'N'; c[3] = (byte)'G';
+        Array.Copy(Numero(de), 0, c, 4, 8);
+        udp.Send(c, c.Length, de);
+        return false;
+    }
+
     static byte[] pendente;             // ultimo pacote do parceiro ainda nao gravado
     static readonly object trava = new object();
     static readonly AutoResetEvent chegou = new AutoResetEvent(false);
@@ -55,8 +91,7 @@ static class Receptor
             try
             {
                 byte[] p = udp.Receive(ref de);
-                if (Hospedando && (destino == null || !destino.Equals(de))) destino = new IPEndPoint(de.Address, de.Port);
-                if (destino == null) continue;
+                if (!Aceitar(p, de)) continue;
                 if (Comeca(p, "PING"))
                 {
                     p[1] = (byte)'O'; // devolve como PONG, com o mesmo tempo

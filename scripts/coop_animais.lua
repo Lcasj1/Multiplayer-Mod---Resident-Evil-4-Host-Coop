@@ -28,7 +28,7 @@ local quadro = 0
 local seq = os.time() * 10
 local saida = {}            -- eventos seus { n, id, t }
 local anterior = {}         -- id -> true (morto) / false (vivo)
-local visto_vivo = {}       -- id -> quadro em que foi visto vivo pela primeira vez (so manda morte depois de 5 s vivo)
+local visto_vivo = {}       -- id -> hora em que foi visto vivo pela primeira vez (so manda morte depois de 5 s vivo)
 local aplicado = {}         -- id -> os.clock() de quando aplicamos uma morte do parceiro (nao reenviar)
 local pendentes = {}        -- id -> { x, z, t }: mortes do parceiro ainda nao aplicadas
 local conferir = {}         -- mortes aplicadas: se em 1 s o animal ainda nao conta como morto, esconde de novo
@@ -47,7 +47,7 @@ local ROTINA = {
 function coop_animais_ligado(v) if v ~= nil then ligado = v end; return ligado end
 
 -- v4: modelo de golpe. Copia (na hora) o DamageInfo de um tiro de verdade: primeiro de um bicho, senao de qualquer coisa.
-local modelo, modelo_de = nil, nil
+local modelo, modelo_de, modelo_area = nil, nil, nil
 local function guardar_modelo(ptr, de)
     local info = sdk.to_managed_object(ptr)
     if not info then return end
@@ -56,21 +56,23 @@ local function guardar_modelo(ptr, de)
     novo = novo:add_ref()
     novo:call("copy(chainsaw.HitController.DamageInfo)", info)
     if (novo:call("get_Damage") or 0) <= 0 then return end
-    modelo, modelo_de = novo, de
+    modelo, modelo_de, modelo_area = novo, de, coop_area_n
 end
+-- v94: tiro guardado em outra area aponta para objetos que ja sumiram: nao serve mais
+local function modelo_velho() return modelo ~= nil and modelo_area ~= coop_area_n end
 function coop_animais_esquecer_modelo() modelo, modelo_de = nil, nil end -- para teste
 function coop_animais_modelo() return modelo_de end
 pcall(function()
     local m = sdk.find_type_definition("chainsaw.GmAnimal"):get_method("onHitDamage(chainsaw.HitController.DamageInfo)")
     sdk.hook(m, function(args)
-        if modelo_de == "bicho" then return end
+        if modelo_de == "bicho" and not modelo_velho() then return end
         pcall(guardar_modelo, args[3], "bicho")
     end, function(r) return r end)
 end)
 pcall(function()
     local m = sdk.find_type_definition("chainsaw.HitController"):get_method("callbackDamageHit(chainsaw.HitController.DamageInfo)")
     sdk.hook(m, function(args)
-        if modelo then return end
+        if modelo and not modelo_velho() then return end
         pcall(guardar_modelo, args[3], "outro")
     end, function(r) return r end)
 end)
@@ -186,10 +188,12 @@ end
 
 -- golpe igual a um tiro: o bicho morre pelo proprio jogo (queda, som, item sorteado)
 local function golpear(a)
+    if modelo_velho() then modelo, modelo_de = nil, nil end
     if not modelo then return false end
     return pcall(function()
         local info = sdk.create_instance("chainsaw.HitController.DamageInfo"):add_ref()
         info:call("copy(chainsaw.HitController.DamageInfo)", modelo)
+        if coop_tiro_conferir then coop_tiro_conferir(info) end
         pcall(function() info:call("set_Damage", math.max(info:call("get_Damage") or 0, 999)) end)
         pcall(function() info:call("set_IsKill", true) end)
         pcall(function() info:set_field("<DamageGameObject>k__BackingField", a.o:call("get_GameObject")) end)
@@ -237,11 +241,11 @@ local function olhar()
         local ok, m = pcall(morto, a)
         if ok then
             local antes = anterior[a.id]
-            if m == false and not visto_vivo[a.id] then visto_vivo[a.id] = quadro end
+            if m == false and not visto_vivo[a.id] then visto_vivo[a.id] = agora end
             -- v3: ao carregar a area o jogo mostra o animal "vivo" por um instante antes de ler a marca de morto;
             -- so conta como morte nova se ele ficou vivo pelo menos 5 s
             if antes == false and m == true and not (aplicado[a.id] and agora - aplicado[a.id] < 5)
-                and visto_vivo[a.id] and quadro - visto_vivo[a.id] > 300 then
+                and visto_vivo[a.id] and agora - visto_vivo[a.id] > 5 then -- v95: pelo relogio (a 144 fps eram 2 s)
                 mandar(a)
             end
             anterior[a.id] = m
@@ -330,5 +334,6 @@ L("script carregado")
 coop_ao_carregar = coop_ao_carregar or {}
 coop_ao_carregar[#coop_ao_carregar + 1] = function()
     anterior, visto_vivo, aplicado, pendentes, conferir = {}, {}, {}, {}, {}
+    modelo, modelo_de = nil, nil -- o tiro guardado aponta para objetos da partida anterior
     cache, cache_q = {}, -9999
 end
