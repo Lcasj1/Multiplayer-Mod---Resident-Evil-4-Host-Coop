@@ -19,7 +19,15 @@ end
 local quadro = 0
 local anterior = {}    -- nome -> trancada no ultimo olhar
 local minhas = {}      -- portas que destrancaram aqui (vao no pacote)
-local abertas = {}     -- nome -> true: portas para manter abertas (minhas e do parceiro)
+local abertas = {}     -- nome -> true: portas que o PARCEIRO destrancou (as minhas o proprio jogo guarda; ate a v87 elas entravam aqui)
+-- v88: a historia as vezes destranca uma porta numa cena e tranca de novo depois. Antes o mod reabria (ate jogando sozinho, porque
+-- a porta que voce mesmo destrancou tambem entrava na lista). Agora: destrancada e trancada de novo neste jogo = fica trancada.
+local fechadas = {}    -- nome -> true: a historia trancou de novo aqui (fica na lista da campanha)
+local retrancadas = {} -- as que eu tinha mandado e a historia trancou de novo (vao no pacote, campo ptf): o parceiro tira da lista dele
+local de_cena = {}     -- as minhas que destrancaram numa cena, sem chave (vao no pacote, campo ptc)
+local nossa = {}       -- nome -> quando o script abriu esta porta: enquanto isso, destrancada/trancada nao e a historia
+local tranca_desde = {} -- nome -> ha quantos olhares esta trancada depois de ter ficado destrancada
+local cena_em = -100   -- ultima vez que havia uma cena
 local ligado = true
 -- v2: abre no jogo do outro quando um passa (ver a parte v2 no fim). Desligado = tudo como era ate a v83.
 local passar = true
@@ -39,7 +47,7 @@ local function conjunto(l) local t = {}; for _, n in ipairs(l or {}) do if type(
 pcall(function()
     local s = json.load_file("coop/portas.json")
     if not s then return end
-    for g, x in pairs(s.listas or {}) do if type(x) == "table" then listas[g] = { abertas = x.abertas or {}, ignoradas = x.ignoradas or {}, em = x.em or "" } end end
+    for g, x in pairs(s.listas or {}) do if type(x) == "table" then listas[g] = { abertas = x.abertas or {}, ignoradas = x.ignoradas or {}, fechadas = x.fechadas or {}, em = x.em or "" } end end
     if s.listas == nil then heranca = s.abertas elseif s.heranca then heranca = s.heranca end
     if type(heranca) ~= "table" or #heranca == 0 then heranca = nil end
 end)
@@ -48,7 +56,7 @@ pcall(function()
     if s and s.passar ~= nil then passar = s.passar == true end
 end)
 local function salvar()
-    if campanha then listas[campanha] = { abertas = nomes(abertas), ignoradas = nomes(ignoradas), em = os.date("%Y-%m-%d %H:%M") } end
+    if campanha then listas[campanha] = { abertas = nomes(abertas), ignoradas = nomes(ignoradas), fechadas = nomes(fechadas), em = os.date("%Y-%m-%d %H:%M") } end
     local g = nomes(listas)
     if #g > 40 then
         table.sort(g, function(a, b) return listas[a].em > listas[b].em end)
@@ -70,7 +78,10 @@ end
 
 function coop_lista_portas() return minhas end
 function coop_portas_ligado(v) if v ~= nil then ligado = v end; return ligado end
-function coop_portas_limpar() abertas = {}; minhas = {}; ignoradas = {}; ignorar_as_do_parceiro(); salvar(); L("lista limpa") end
+local function tirar(l, n) for i = #l, 1, -1 do if l[i] == n then table.remove(l, i) end end end
+local function por(l, n) tirar(l, n); l[#l + 1] = n; if #l > 30 then table.remove(l, 1) end end
+local function esquecer() minhas, retrancadas, de_cena, nossa, tranca_desde = {}, {}, {}, {}, {} end
+function coop_portas_limpar() abertas = {}; minhas = {}; de_cena = {}; ignoradas = {}; fechadas = {}; ignorar_as_do_parceiro(); salvar(); L("lista limpa") end
 function coop_portas_qtd() local n = 0; for _ in pairs(abertas) do n = n + 1 end; return n end
 
 -- chamada com o Leon na tela: se a campanha aberta mudou, troca de lista
@@ -81,11 +92,11 @@ local function conferir_campanha()
     end)
     if not ok or type(g) ~= "string" or g == campanha or g:find("^0+%-") then return end
     local trocou = campanha ~= nil -- trocou de jogo com o mod aberto: o parceiro ainda pode estar mandando as portas do outro
-    if trocou then minhas = {} end
-    campanha, anterior = g, {}
+    if trocou then esquecer() end
+    campanha, anterior, fechadas = g, {}, {}
     local x = listas[g]
     if x then
-        abertas, ignoradas = conjunto(x.abertas), conjunto(x.ignoradas)
+        abertas, ignoradas, fechadas = conjunto(x.abertas), conjunto(x.ignoradas), conjunto(x.fechadas)
         if trocou then ignorar_as_do_parceiro() end
         L("campanha " .. g:sub(1, 8) .. ": " .. coop_portas_qtd() .. " porta(s) na lista dela")
         return
@@ -102,6 +113,31 @@ local function conferir_campanha()
     salvar()
 end
 
+-- v88: o parceiro manda a porta, e a historia ja trancou ela aqui. So vale se ele destrancou com a chave (nao numa cena).
+local function recusada(n, r)
+    if not fechadas[n] then return false end
+    if type(r.ptc) ~= "table" then return true end -- parceiro numa versao antiga: nao da para saber
+    for _, x in ipairs(r.ptc) do if x == n then return true end end
+    return false
+end
+-- o jogo daqui destrancou (voce usou a chave, abriu por dentro ou foi uma cena)
+local function destrancou_aqui(nome)
+    tranca_desde[nome] = nil
+    tirar(retrancadas, nome)
+    if fechadas[nome] then fechadas[nome] = nil; salvar() end
+    if abertas[nome] then return end
+    por(minhas, nome)
+    local cena = os.clock() - cena_em < 4
+    if cena then por(de_cena, nome) else tirar(de_cena, nome) end
+    L("voce destrancou " .. nome .. (cena and " (numa cena)" or ""))
+end
+-- estava destrancada e o jogo daqui trancou de novo
+local function trancou_aqui(nome)
+    tirar(minhas, nome); tirar(de_cena, nome); por(retrancadas, nome)
+    abertas[nome], fechadas[nome] = nil, true
+    salvar()
+    L("a historia trancou de novo, fica trancada: " .. nome)
+end
 local function r0(v) return math.floor(v + 0.5) end
 -- guarda a porta para olhar a cada quadro (so contas simples; o resto da busca continua 1 vez por segundo)
 local function registrar(lista, d, go, nome, grande)
@@ -127,7 +163,7 @@ re.on_frame(function()
     if (quadro + 30) % 60 ~= 0 then return end -- v53: desencontrado das outras tarefas periodicas
     local ok, e = pcall(function()
         local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
-        if not (cm and cm:call("getPlayerContextRef")) then anterior = {}; return end
+        if not (cm and cm:call("getPlayerContextRef")) then anterior, tranca_desde = {}, {}; return end
         conferir_campanha()
         -- o que o parceiro destrancou
         local r = pacote_vivo()
@@ -138,8 +174,13 @@ re.on_frame(function()
         end
         if ligado and r and r.pt then
             for _, n in ipairs(r.pt) do
-                if type(n) == "string" and not abertas[n] and not ignoradas[n] then abertas[n] = true; salvar(); L("parceiro destrancou " .. n) end
+                if type(n) == "string" and not abertas[n] and not ignoradas[n] and not recusada(n, r) then
+                    abertas[n], fechadas[n] = true, nil; salvar(); L("parceiro destrancou " .. n)
+                end
             end
+        end
+        if r and type(r.ptf) == "table" then -- a historia trancou de novo no jogo dele: deixa de abrir aqui
+            for _, n in ipairs(r.ptf) do if abertas[n] then abertas[n] = nil; salvar(); L("trancada de novo no jogo do parceiro: " .. n) end end
         end
         local scene = sdk.call_native_func(sdk.get_native_singleton("via.SceneManager"), sdk.find_type_definition("via.SceneManager"), "get_CurrentScene()")
         local comps = scene:call("findComponents(System.Type)", sdk.typeof("chainsaw.GmDoor"))
@@ -159,12 +200,21 @@ re.on_frame(function()
             if nome and tr ~= nil then
                 vistas = vistas + 1
                 if tr then trancadas = trancadas + 1 end
-                -- destrancou aqui agora (voce usou a chave): avisa o parceiro
-                if anterior[nome] == true and tr == false and not abertas[nome] then
-                    abertas[nome] = true; salvar()
-                    minhas[#minhas + 1] = nome
-                    if #minhas > 30 then table.remove(minhas, 1) end
-                    L("voce destrancou " .. nome)
+                -- aberta pelo script ha pouco: o que a tranca mostrar agora e coisa nossa. Se 10 s depois ela esta fechada e
+                -- destrancada, foi o jogo.
+                local sq = nossa[nome]
+                if sq and sq > 0 and os.clock() - sq > 10 and d:call("get_IsOpen") ~= true then nossa[nome], sq = nil, nil end
+                if not sq then
+                    -- destrancou aqui agora: avisa o parceiro
+                    if anterior[nome] == true and tr == false then destrancou_aqui(nome) end
+                    if tr == false then tranca_desde[nome] = nil
+                    elseif anterior[nome] == false or tranca_desde[nome] then
+                        -- trancada depois de ter ficado destrancada: 5 olhares seguidos (5 s), para nao confundir com a area recarregando
+                        local k = (tranca_desde[nome] or 0) + 1
+                        tranca_desde[nome] = k
+                        if d:call("get_HasInitialized") ~= true or d:call("get_IsLocked") ~= true then tranca_desde[nome] = 1
+                        elseif k >= 5 then tranca_desde[nome] = nil; trancou_aqui(nome) end
+                    end
                 end
                 -- trancada aqui, mas destrancada pelo parceiro (ou antes de carregar o save): abre
                 -- v2: com "abrir ao passar" ligado, ela abre quando um dos dois chega e fecha pelo timer (parte v2)
@@ -174,10 +224,11 @@ re.on_frame(function()
                     pcall(function() d:call("onUnlockUseKey(chainsaw.GmGateBase.DoorSide)", 0) end)
                     local okm, em = pcall(function() return d:call("makeOpened()") end)
                     pcall(function() d:set_field("_WasLocked", false) end)
+                    nossa[nome] = -1 -- a marca de destrancada e do script, para sempre
                     L("abrindo " .. nome .. ": " .. (okm and "ok" or ("erro " .. tostring(em))))
                     tr = false
                 end
-                anterior[nome] = tr
+                anterior[nome] = tr or nossa[nome] ~= nil -- aberta pelo script conta como trancada
             end
         end
         if passar then
@@ -232,7 +283,9 @@ end
 coop_extras = coop_extras or {}
 coop_extras.po = function() return passar and po_agora or nil end
 coop_ao_carregar = coop_ao_carregar or {}
-coop_ao_carregar[#coop_ao_carregar + 1] = function() st, po_agora, portas_perto = {}, nil, {} end
+coop_ao_carregar[#coop_ao_carregar + 1] = function() st, po_agora, portas_perto, anterior, tranca_desde, nossa = {}, nil, {}, {}, {}, {} end
+coop_extras.ptf = function() return #retrancadas > 0 and retrancadas or nil end
+coop_extras.ptc = function() return #de_cena > 0 and de_cena or { "" } end -- lista vazia viraria null no JSON (parece versao antiga)
 
 local function estado(nome) local s = st[nome]; if not s then s = {}; st[nome] = s end; return s end
 local function viva(o) return o.d:read_qword(0x10) ~= 0 end   -- a porta ainda existe no jogo (area nao descarregou)
@@ -242,6 +295,7 @@ local function avisar_uma(s, chave, t) if s[chave] then return end; s[chave] = t
 local function abrir_comum(o, s, lado, forte, agora)
     if s.pedi and agora - s.pedi < 0.5 then return end
     s.pedi = agora
+    if nossa[o.nome] ~= -1 then nossa[o.nome] = agora end
     M_abrir:call(o.d, lado, forte)
 end
 
@@ -288,7 +342,7 @@ end
 local function pode_trancada(nome, r)
     if not ligado then return false end
     if abertas[nome] then return true end
-    if ignoradas[nome] then return false end
+    if ignoradas[nome] or recusada(nome, r) then return false end
     for _, n in ipairs(r.pt or {}) do if n == nome then return true end end
     return false
 end
@@ -357,6 +411,12 @@ local function chave_do_parceiro(o, s, ctx, dist, agora)
     abrir_comum(o, s, M_lado:call(nil, d:call("get_GameObject"), ctx), true, agora)
     L("abrindo para voce (o parceiro destrancou): " .. o.nome)
 end
+
+re.on_frame(function() -- v88: houve cena agora ha pouco? (o que destranca numa cena nao foi chave)
+    if quadro % 10 ~= 0 then return end
+    local ok, v = pcall(function() return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") end)
+    if ok and v == true then cena_em = os.clock() end
+end)
 
 local erros = 0
 re.on_frame(function()

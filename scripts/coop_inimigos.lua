@@ -366,6 +366,11 @@ function coop_inimigos_parceiro() return do_parceiro, mortos end
 local function vezes(id) local m = mortos[id]; return m and m.g or 0 end
 local function anotar_morte(id, g) mortos[id] = { g = math.max(vezes(id) + 1, g or 0), t = os.clock() } end
 
+-- v88: quanto tempo sem noticia de um inimigo quer dizer que o parceiro parou de contar dele. Parado ou longe ele vem
+-- menos vezes (ate a cada 0,3 s): espera 6 vezes o intervalo com que ele vem vindo, entre 1 e 2,5 s. Com 0,8 s fixo,
+-- dois pacotes perdidos bastavam, e na internet ruim o inimigo parado trocava de dono dezenas de vezes por minuto.
+local function silencio(s) return math.max(1.0, math.min(6 * (s.vao or 0.3), 2.5)) end
+
 -- guarda a amostra de lugar e animacao de quem manda
 local function guardar(s, it, tp, agora)
     local b = s.b
@@ -376,7 +381,8 @@ local function guardar(s, it, tp, agora)
     local n = { t = tp, x = it.x, y = it.y, z = it.z, q = it.q, b = m and m[1], m = m and m[2], f = m and m[3] or 0 }
     if u then
         local dt = tp - u.t
-        if dt > 1.0 then b = {}; s.b = b; s.segue = false; u = nil
+        s.vao = math.max(dt, (s.vao or 0) * 0.7)
+        if dt > 2.5 then b = {}; s.b = b; s.segue = false; u = nil
         else
             -- estava parado (ia menos vezes) e comecou a andar agora: a espera nao vira passo lento
             if it.p and dt > 0.05 then
@@ -410,7 +416,7 @@ local function amostra(s, T, frente)
         local d = 0.1 * (1 - math.exp(-e / 0.1))
         vx, vy, vz = u.vx or 0, u.vy or 0, u.vz or 0
         x, y, z, q = u.x + vx * d, u.y, u.z + vz * d, u.q
-        an, f = u, u.f + math.min(e, 0.3) * (s.ritmo or 60)
+        an, f = u, u.f + math.min(e, (s.vao or 0) > 0.15 and silencio(s) or 0.3) * (s.ritmo or 60) -- parado: a animacao de espera continua
         if e > 0.25 then vx, vz = 0, 0 end
     else
         local i = n - 1
@@ -631,7 +637,7 @@ local function montar_lista()
             if not env then env = { ate = 0, n = -100 }; s.env = env end
             local perto = not s.dist_dele or s.dist_dele < 45
             local quieto = agora > env.ate
-            local cada = perto and (quieto and 6 or 1) or (quieto and 12 or 4)
+            local cada = perto and (quieto and 6 or 1) or (quieto and 8 or 4)
             -- parado: olha a cada 2 pacotes se voltou a andar
             if n_env - env.n >= cada or (quieto and perto and vez % 2 == 0) or s.mudou == agora then
                 local pe, q = ler_pos(c), ler_rot(c)
@@ -758,7 +764,7 @@ local function decidir_dono(id, s, pe, agora)
     local ativo = parceiro_ativo(agora)
     if not ativo then definir(s, "eu", agora); return end
     local d = do_parceiro[id]
-    local tem = d ~= nil and agora - d.t < 1.5 and (d.hp or 0) > 0
+    local tem = d ~= nil and agora - d.t < math.max(1.5, silencio(s)) and (d.hp or 0) > 0
     local dl = math.sqrt(longe2(pe, eu_pos[1], eu_pos[2], eu_pos[3]))
     local dr = parceiro_pos and math.sqrt(longe2(pe, parceiro_pos[1], parceiro_pos[2], parceiro_pos[3])) or 1e9
     s.dist, s.dist_dele = dl, dr
@@ -769,7 +775,7 @@ local function decidir_dono(id, s, pe, agora)
     if minha_pausa or minha_cena then return end
     if s.dono == "ele" then
         -- ele parou, esta em cena, nao tem este inimigo ou parou de contar dele: eu assumo
-        if rede.pausa or not tem or agora - math.max(s.b_em or 0, s.dono_t) > 0.8 then tomar(s, agora)
+        if rede.pausa or not tem or agora - math.max(s.b_em or 0, s.dono_t) > silencio(s) then tomar(s, agora)
         elseif s.preso and s.h_dele ~= 2 then tomar(s, agora)
         elseif s.chefao and rede.proto and sou_host() and s.h_dele ~= 2 and agora - s.dono_t > 1 then tomar(s, agora) end
         return
@@ -956,7 +962,7 @@ end)
 -- o instante do parceiro que a tela daqui mostra agora
 local function instante(agora) return rede.off and agora - rede.off - rede.atraso or nil end
 local function pode_seguir(id, s, agora, c)
-    return s.dono == "ele" and s.b and s.b_em and agora - s.b_em < 0.9 and not s.morto_em and not s.preso and not s.chefe and not repetidos[id]
+    return s.dono == "ele" and s.b and s.b_em and agora - s.b_em < silencio(s) and not s.morto_em and not s.preso and not s.chefe and not repetidos[id]
         and not em_cima(c)
 end
 

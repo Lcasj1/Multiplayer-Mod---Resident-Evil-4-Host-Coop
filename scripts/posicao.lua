@@ -70,8 +70,8 @@ local function contador_mudou()
     return false
 end
 local function ler_arquivo_remoto()
-    -- sem parceiro e sem contador do exe: olha 20 vezes por segundo, nao todo quadro
-    if not parceiro_vivo and remoto_lido_em and os.clock() < n_desligado_ate and os.clock() - remoto_lido_em < 0.05 then return nil end
+    -- sem parceiro e sem contador do exe: olha 4 vezes por segundo (v88: era 20 e cada uma enchia o log)
+    if not parceiro_vivo and remoto_lido_em and os.clock() < n_desligado_ate and os.clock() - remoto_lido_em < 0.25 then return nil end
     local mudou, n_novo = contador_mudou()
     if remoto_lido_em and not mudou then remoto_lido_em = os.clock(); conferir_pacote(nil); return coop_remoto end
     local r = json.load_file("coop/remote.json")

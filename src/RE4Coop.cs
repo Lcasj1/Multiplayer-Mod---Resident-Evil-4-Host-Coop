@@ -13,9 +13,9 @@ using System.Collections.Generic;
 [assembly: AssemblyProduct("RE4 Coop (Multiplayer Mod - Resident Evil 4)")]
 [assembly: AssemblyCompany("Kovacs")]
 [assembly: AssemblyCopyright("Mod by Kovacs. Includes REFramework by praydog (MIT License).")]
-[assembly: AssemblyVersion("87.0.0.0")]
-[assembly: AssemblyFileVersion("87.0.0.0")]
-[assembly: AssemblyInformationalVersion("v87")]
+[assembly: AssemblyVersion("88.0.0.0")]
+[assembly: AssemblyFileVersion("88.0.0.0")]
+[assembly: AssemblyInformationalVersion("v88")]
 
 class RE4Coop
 {
@@ -43,7 +43,7 @@ class RE4Coop
     static void Main(string[] args)
     {
         Console.Title = "RE4 Coop";
-        Console.WriteLine("=== RE4 Coop (v87: inimigos iguais nos dois jogos, queda da Ashley e fogo amigo melhor / better enemy sync, Ashley's fall and better friendly fire) ===\n");
+        Console.WriteLine("=== RE4 Coop (v88: corrige os inimigos aleatorios que trocavam sem parar / fixes random enemies being swapped over and over) ===\n");
         try
         {
             string jogo = AcharJogo();

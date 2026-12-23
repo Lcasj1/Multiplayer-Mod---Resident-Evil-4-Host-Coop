@@ -283,6 +283,14 @@ local avisado = {}          -- guid -> true: ja avisei que este jogo ficou de fo
 local aviso, aviso_ate, aviso_cor, aviso_seg = nil, 0, 0xFF66DD66, nil
 local conta = { trocados = 0, minis = 0, normais = 0, falhas = 0 }
 local fila, segura, n_segura, nossos, novo_de = {}, {}, 0, {}, {}
+-- v88: uma troca por inimigo, sem volta. Na v87 o componente novo se cadastrava DENTRO do createComponent, antes de o script
+-- anotar que ele era nosso: entrava na fila como se fosse mais um inimigo do jogo e era trocado de novo, sem parar (14501
+-- trocas em 2 minutos, ate o jogo recusar). Agora sao tres travas, e cada uma sozinha ja para o laco:
+local criando = false       -- 1) o que se cadastra enquanto o script cria um componente e nosso
+local criados = {}          -- 1) endereco -> true de todo componente que o script criou (ele fica preso com add_ref: o endereco nao se repete)
+local feito = {}            -- 2) numero do inimigo -> ficha que ja saiu do sorteio (so vale outra vez se a area foi embora e voltou)
+local vezes = {}            -- 3) objeto do nascedouro -> { inicio, trocas }: no maximo 3 em 30 s (area recarregada = objeto novo)
+local ritmo, LIMITE = { em = -100, n = 0 }, 1200 -- 3) no maximo 1200 componentes criados por minuto, somando todos (a area mais cheia tem uns 100)
 local difere_desde, difere_avisado = nil, false
 coop_aleatorio_difere = false -- true: os dois estao com sorteios diferentes (o coop_inimigos nao copia as acoes)
 
@@ -373,7 +381,7 @@ local function conferir_campanha()
         local s = dados.saves[g]
         ativo = s and s.s > 0 and s.s or nil
         conta_v = ativo and (tonumber(s.v) or 1) or VERSAO
-        mantidos, trocou, tipos_diferem, parados = {}, {}, false, {}
+        mantidos, trocou, tipos_diferem, parados, feito = {}, {}, false, {}, {}
         conta = { trocados = 0, minis = 0, normais = 0, falhas = 0 }
         if ativo then L("campanha " .. g:sub(1, 8) .. " aberta, semente " .. ativo); varrer() end
     end
@@ -612,6 +620,8 @@ local function avaliar(p)
     local ctx = p:call("get_ContextID")
     if not ctx then return nil, "sem numero" end
     if not mesma(cadastrado(ctx), p) then return nil, "numero repetido" end
+    local ja = feito[ctx:call("ToString()")]
+    if criados[p:get_address()] or (ja and existe(ja)) then return nil, "ja sorteado" end
     if p:call("checkDropKeyItem()") == true then return nil, "item importante" end
     local ok, tem = pcall(function() return fam == "Ch1c0" and p:get_field("_isHaveItem") end)
     if ok and tem then return nil, "carrega item" end
@@ -660,12 +670,37 @@ local function largar(x)
     if ok and nb and nb ~= prefixo(x.p:get_type_definition():get_full_name()) then L("sem nascer: guardado como " .. nb); return end
     soltar(x.a)
 end
+-- v88: as duas contas que param qualquer laco, mesmo que apareca outra causa. true = pode criar mais um componente
+local function pode_criar(id, go)
+    local agora = os.clock()
+    local a = go:get_address()
+    local v = vezes[a]
+    if not v or agora - v.em > 30 then v = { em = agora, n = 0 }; vezes[a] = v end
+    if v.n >= 3 then
+        if v.n == 3 then v.n = 4; L("limite: " .. id .. " ja foi trocado 3 vezes em 30 s, fica como esta") end
+        return false
+    end
+    if agora - ritmo.em > 60 then ritmo.em, ritmo.n = agora, 0 end
+    if ritmo.n >= LIMITE then
+        if not pausado then
+            pausado = true
+            L("limite: " .. ritmo.n .. " trocas em um minuto, parei de trocar nesta sessao")
+            avisar(TR("Inimigos aleatórios pausados: trocas demais ao mesmo tempo", "Random enemies paused: too many swaps at once"), 10, 0xFF5A5AE6)
+        end
+        return false
+    end
+    v.n, ritmo.n = v.n + 1, ritmo.n + 1
+    return true
+end
 local function contar(r) seguidas = 0; conta.trocados = conta.trocados + 1; if r.mini then conta.minis = conta.minis + 1 end end
 
 local motivos = {} -- por que ficaram como no jogo (vai no registro)
 local function comecar(x)
     local r, motivo
     if pausado then motivo = "pausado" else r, motivo = avaliar(x.p) end
+    local meu = r and x.p:get_type_definition():get_full_name()
+    local mesmo = r and (meu == r.t or (r.t == ALDEAO and meu == "chainsaw.Ch1c0z0SpawnParam"))
+    if r and not mesmo and not pode_criar(r.id, r.go) then r, motivo = nil, "limite" end
     if not r then
         conta.normais = conta.normais + 1
         motivos[motivo] = (motivos[motivo] or 0) + 1
@@ -676,18 +711,20 @@ local function comecar(x)
         largar(x)
         return
     end
-    local meu = x.p:get_type_definition():get_full_name()
-    local mesmo = meu == r.t or (r.t == ALDEAO and meu == "chainsaw.Ch1c0z0SpawnParam")
     if mesmo then
+        feito[r.id] = x.p
         aplicar(x.p, r, false)
         contar(r); x.fim = true; soltar(x.a)
         if r.onda then conta.ondas = (conta.ondas or 0) + 1 end
         return
     end
     if PROIBIDO[r.t] then error("chefe sorteado: " .. r.t) end -- nao acontece; garantia
-    local n = r.go:call("createComponent(System.Type)", sdk.typeof(r.t))
-    if not n then error("createComponent " .. r.t) end
+    criando = true
+    local okc, n = pcall(function() return r.go:call("createComponent(System.Type)", sdk.typeof(r.t)) end)
+    criando = false
+    if not okc or not n then error("createComponent " .. r.t) end
     n = n:add_ref()
+    criados[n:get_address()] = true
     x.n, x.r, x.q = n, r, quadro
     nossos[n:get_address()] = true
     if n:get_field("StatusMutex") == nil then n:call(".ctor()") end
@@ -733,6 +770,7 @@ local function terminar(x)
         p:set_field("_ContextID", nil) -- senao, ao sumir, ele tiraria o novo do cadastro
         n:call("set_StatusFlag", n:call("get_StatusFlag") | fl)
         contar(x.r)
+        feito[x.r.id] = n
         trocou[x.r.id] = { c = x.r.c, onda = x.r.onda }
         if x.r.onda then conta.ondas = (conta.ondas or 0) + 1 end
         L(x.r.id .. " " .. p:get_type_definition():get_name() .. " > " .. x.r.t:match("chainsaw%.(.*)") .. " (" .. x.r.c .. ") vida " .. x.r.hp .. (x.r.onda and " onda" or ""))
@@ -862,7 +900,7 @@ local function trabalhar()
 end
 local function enfileirar(p, a)
     local tn = p:get_type_definition():get_full_name()
-    if nossos[a] or PROIBIDO[tn] or not ORIGINAL[tn] or not existe(p) then return end
+    if criando or criados[a] or nossos[a] or PROIBIDO[tn] or not ORIGINAL[tn] or not existe(p) then return end
     prender(a)
     fila[#fila + 1] = { p = p:add_ref(), a = a }
 end
@@ -889,6 +927,7 @@ local function por_ganchos()
         local tp = sdk.find_type_definition("chainsaw.CharacterSpawnParam")
         sdk.hook(sdk.find_type_definition("chainsaw.CharacterManager"):get_method("registerSpawnParam"), function(args)
             local a = sdk.to_int64(args[3])
+            if criando or criados[a] then nossos[a] = nil; return end -- v88: um componente nosso, em qualquer momento
             if segura[a] and not nossos[a] then soltar(a) end
             pcall(conferir_campanha)
             if nossos[a] then nossos[a] = nil; return end -- o componente novo se cadastrando
@@ -1037,6 +1076,7 @@ local IDI = {
     ["This game had already started, but you can still shuffle it."] = { "Esta partida ya había empezado, pero aún se puede sortear.", "Cette partie avait déjà commencé, mais on peut encore la mélanger.", "Dieses Spiel lief schon, kann aber noch gemischt werden.", "Questa partita era già iniziata, ma si può ancora mescolare.", "Эта игра уже началась, но её ещё можно перемешать." },
     ["Shuffle this game too"] = { "Sortear también en esta partida", "Mélanger aussi cette partie", "Auch dieses Spiel mischen", "Mescola anche questa partita", "Перемешать и эту игру" },
     ["This game keeps its regular enemies. The shuffle applies to your next new game."] = { "Esta partida sigue con los enemigos normales. El sorteo vale en la próxima partida nueva.", "Cette partie garde ses ennemis normaux. Le mélange vaudra pour la prochaine nouvelle partie.", "Dieses Spiel behält die normalen Gegner. Gemischt wird im nächsten neuen Spiel.", "Questa partita mantiene i nemici normali. Il mix vale nella prossima nuova partita.", "В этой игре враги обычные. Перемешивание сработает в следующей новой игре." },
+    ["Random enemies paused: too many swaps at once"] = { "Enemigos aleatorios en pausa: demasiados cambios a la vez", "Ennemis aléatoires en pause : trop d'échanges à la fois", "Zufällige Gegner pausiert: zu viele Wechsel auf einmal", "Nemici casuali in pausa: troppi scambi insieme", "Случайные враги на паузе: слишком много замен сразу" },
     ["Random enemies paused: the game refused the swaps"] = { "Enemigos aleatorios en pausa: el juego rechazó los cambios", "Ennemis aléatoires en pause : le jeu a refusé les échanges", "Zufällige Gegner pausiert: Das Spiel hat den Tausch abgelehnt", "Nemici casuali in pausa: il gioco ha rifiutato gli scambi", "Случайные враги на паузе: игра отклонила замены" },
     ["You two have different enemies. See F10 > Enemies."] = { "Ustedes tienen enemigos diferentes. Mira F10 > Enemigos.", "Vous avez des ennemis différents. Voir F10 > Ennemis.", "Ihr habt unterschiedliche Gegner. Siehe F10 > Gegner.", "Avete nemici diversi. Vedi F10 > Nemici.", "У вас разные враги. Смотрите F10 > Враги." },
     ["Random enemies"] = { "Enemigos aleatorios", "Ennemis aléatoires", "Zufällige Gegner", "Nemici casuali", "Случайные враги" },

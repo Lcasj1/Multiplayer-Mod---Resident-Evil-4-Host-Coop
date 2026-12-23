@@ -4,10 +4,14 @@ Two-player online co-op for Resident Evil 4 (2023, Steam), made with REFramework
 and a small Windows console program (`RE4Coop.exe`) that installs the scripts and sends the
 game data between the two PCs.
 
-Author: Kovacs. This is the source code of `RE4Coop-v87.exe` (version 1.1.6). Version 1.0 on
+Author: Kovacs. This is the source code of `RE4Coop-v88.exe` (version 1.1.7). Version 1.0 on
 Nexus Mods is `RE4Coop-v73.exe`; see "Changes" below for what is different.
 
 ## Changes
+
+- v88 (1.1.7): fixes random enemies being swapped over and over in a new game until the game refused (v87). Each enemy is now
+  swapped once. A door that the story locks again now stays locked. Enemies that stand still far from both players no longer
+  change sides on a bad connection. Both players need this version. Checked in simulations, not seen in the real game yet.
 
 - v87 (1.1.6): enemies stay the same in both games: one game controls each enemy at a time, position and animation follow
   one timeline, and health and deaths are matched. Going down now uses Ashley's animation; only one-hit kills (chainsaw,
@@ -150,7 +154,7 @@ Requirements: Windows 10 or 11 with .NET Framework 4.x (it comes with Windows; t
    powershell -ExecutionPolicy Bypass -File .\build.ps1
    ```
 
-4. The exe is written to `dist/RE4Coop-v87.exe`.
+4. The exe is written to `dist/RE4Coop-v88.exe`.
 
 Compared with the 1.0 release (`RE4Coop-v71.exe`), the embedded files changed as listed in "Changes" above.
 
@@ -158,7 +162,7 @@ Compared with the 1.0 release (`RE4Coop-v71.exe`), the embedded files changed as
 `dinput8.dll` as resources. The same command by hand:
 
 ```
-csc /nologo /optimize+ /out:dist\RE4Coop-v87.exe /r:System.Windows.Forms.dll /win32manifest:src\app.manifest src\RE4Coop.cs src\Receptor.cs ^
+csc /nologo /optimize+ /out:dist\RE4Coop-v88.exe /r:System.Windows.Forms.dll /win32manifest:src\app.manifest src\RE4Coop.cs src\Receptor.cs ^
   /resource:third_party\REFramework\dinput8.dll,dinput8.dll /resource:scripts\posicao.lua,posicao.lua ^
   /resource:scripts\coop_clone3.lua,coop_clone3.lua ... (one /resource for each file in scripts\)
 ```
