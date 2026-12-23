@@ -106,7 +106,7 @@ end)
 -- valendo (inimigos morriam sozinhos no jogo do parceiro). A campanha nova tem outro CampaignUniqueGuid.
 local campanha_vista = nil
 -- v92: numero da versao no pacote (campo vm), para avisar quando os dois jogadores estao em versoes diferentes
-coop_versao = 95
+coop_versao = 96
 coop_versao_dele = nil     -- numero da versao do parceiro; 0 = v91 ou mais antiga (nao manda); nil = sem parceiro
 local versao_desde, versao_avisada, versao_aviso_ate = nil, false, 0
 coop_extras = coop_extras or {}

@@ -13,14 +13,14 @@ using System.Collections.Generic;
 [assembly: AssemblyProduct("RE4 Coop (Multiplayer Mod - Resident Evil 4)")]
 [assembly: AssemblyCompany("Kovacs")]
 [assembly: AssemblyCopyright("Mod by Kovacs. Includes REFramework by praydog (MIT License).")]
-[assembly: AssemblyVersion("95.0.0.0")]
-[assembly: AssemblyFileVersion("95.0.0.0")]
-[assembly: AssemblyInformationalVersion("v95")]
+[assembly: AssemblyVersion("96.0.0.0")]
+[assembly: AssemblyFileVersion("96.0.0.0")]
+[assembly: AssemblyInformationalVersion("v96")]
 
 class RE4Coop
 {
     const int Porta = 27400;
-    const int Versao = 95; // a mesma do coop_versao no posicao.lua
+    const int Versao = 96; // a mesma do coop_versao no posicao.lua
     // v74: relogio do Windows em 1 ms (sem isso o Sleep do laco dormia ~15 ms e o pacote saia ate 15 ms atrasado)
     [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
     // Clicar dentro da janela preta (selecao rapida do Windows) parava o Console.WriteLine e, com ele, a conexao inteira.
@@ -58,7 +58,7 @@ class RE4Coop
     static void Main(string[] args)
     {
         Console.Title = "RE4 Coop";
-        Console.WriteLine("=== RE4 Coop (v" + Versao + ": corrida da Ashley e do Luis e correcoes / Ashley's and Luis's own run, and fixes) ===\n");
+        Console.WriteLine("=== RE4 Coop (v" + Versao + ": correcoes / fixes) ===\n");
         try
         {
             // v92: abre a porta antes de instalar. Com outro RE4Coop aberto, avisa e nao troca os scripts por baixo dele
@@ -181,6 +181,8 @@ class RE4Coop
         // v74: sobras da versao de 4 a 8 jogadores (RE4Coop-Multi). Paradas aqui, mas rodando a toa todo quadro.
         // O RE4Coop-Multi poe de novo quando for aberto.
         try { foreach (string f in Directory.GetFiles(auto, "coop_clone_j*.lua")) File.Delete(f); } catch { }
+        // v96: a corrida propria (v94 e v95) saiu do mod; sem apagar, ela continuaria rodando
+        try { File.Delete(Path.Combine(auto, "coop_corrida.lua")); } catch { }
         File.WriteAllBytes(Path.Combine(auto, "posicao.lua"), Recurso("posicao.lua"));
         File.WriteAllBytes(Path.Combine(auto, "coop_clone3.lua"), Recurso("coop_clone3.lua"));
         File.WriteAllBytes(Path.Combine(auto, "coop_inimigos.lua"), Recurso("coop_inimigos.lua"));
@@ -201,7 +203,6 @@ class RE4Coop
         File.WriteAllBytes(Path.Combine(auto, "coop_animais.lua"), Recurso("coop_animais.lua"));
         // v63: troca de personagem no meio do jogo
         File.WriteAllBytes(Path.Combine(auto, "coop_troca.lua"), Recurso("coop_troca.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_corrida.lua"), Recurso("coop_corrida.lua"));
         // v68: voo para sair do limbo (so funciona no host)
         File.WriteAllBytes(Path.Combine(auto, "coop_voo.lua"), Recurso("coop_voo.lua"));
         // v81: voltar sozinho do limbo, cutscenes em dupla e os textos em outros idiomas

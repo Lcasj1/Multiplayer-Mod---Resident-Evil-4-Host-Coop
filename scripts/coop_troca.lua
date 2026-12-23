@@ -301,7 +301,6 @@ pcall(function()
         if a.braco_leon ~= nil then troca_op.braco_leon = a.braco_leon and true or false end
         if type(a.abrir) == "table" then troca_op.abrir = a.abrir end
         if a.apoio ~= nil then troca_op.apoio = a.apoio and true or false end
-        if a.corrida ~= nil then troca_op.corrida = a.corrida and true or false end
     end
 end)
 local function salvar_troca_op() pcall(json.dump_file, "coop/troca_opcoes.json", troca_op) end
@@ -846,7 +845,7 @@ local function maos_na_arma(abriu, corpo)
     if perto then
         if baixinho then subir_ate_a_arma(corpo) end
         levar_mao("R", jpos(rh[1]), giro_da_mao(rh))
-    elseif abriu or (coop_corrida_mao and coop_corrida_mao()) then
+    elseif abriu then
         virar_mao(rh, pn["R_Forearm"], giro_da_mao(rh))
     end
     if troca_op.apoio == false then return end
@@ -855,7 +854,6 @@ local function maos_na_arma(abriu, corpo)
     local dist = vlen(vsub(ll, lr))
     local preso = preso_na_arma(corpo)
     local peso = math.max(preso, math.min(1, (0.7 - dist) / 0.2))
-    if coop_corrida_solto then peso = peso * (1 - coop_corrida_solto()) end
     if peso <= 0 then return end
     local T = vadd(ll, vsub(jpos(rh[2]), lr)) -- a arma andou o mesmo que a mao direita
     if not perto and coop_troca_mover_itens ~= false and pn["R_Wep"] and montado_para then
@@ -900,11 +898,6 @@ local function copiar_pose(com_itens)
                 p[2]:call("set_LocalPosition", v)
             end
         end
-        -- corrida propria do personagem (coop_corrida.lua): so mexe no corpo novo, e so no passo do trote ou da corrida
-        if coop_corrida_aplicar and montado_para then
-            coop_corrida_ligada = troca_op.corrida ~= false and not perto
-            coop_corrida_aplicar(corpo_novo, montado_para, corpo, frame)
-        end
         local ab = montado_para and tonumber(troca_op.abrir[montado_para]) or 0
         local abriu = math.abs(ab) > 0.05
         camera_perto()
@@ -943,8 +936,6 @@ local function jp_novo()
             local v = j:call("get_LocalPosition")
             x, y, z = v.x, v.y, v.z
             if par then x, y, z = x * k, y * k, z * k end
-            local H = par and par[14] -- corrida propria: lugar do quadril
-            if H then x, y, z = H[1], H[2], H[3] end
         end
         jp[#jp + 1] = r3(x); jp[#jp + 1] = r3(y); jp[#jp + 1] = r3(z)
     end
@@ -961,8 +952,6 @@ local function jr_novo()
         local x, y, z, w = q.x, q.y, q.z, q.w
         if par then
             x, y, z, w = rot_novo(par, q)
-            local G = par[13] -- corrida propria
-            if G then x, y, z, w = G[1], G[2], G[3], G[4] end
             local D = par[11]
             if D then x, y, z, w = qmul(x, y, z, w, D[1], D[2], D[3], D[4]) end
             local F = par[12] -- v78/v81: bracos dobrados para as maos irem para a arma
@@ -1227,12 +1216,7 @@ function coop_troca_menu(U)
         for i, p in ipairs(PERS) do l[i] = { p.id, p.nome .. (falhou[p.id] and " (x)" or ""), escolhido == p.id and "marcado" or nil } end
         local c = U.botoes(l, 3, 38)
         if c then coop_troca_escolher(c) end
-        if montado_para and coop_corrida_tem and coop_corrida_tem(montado_para) then
-            local mc, vc = U.chave("corrida", TR("Corrida do personagem", "Character's own run"), TR("Só o jeito de correr muda. O resto é igual ao Leon.", "Only the run changes. Everything else is like Leon."), troca_op.corrida ~= false)
-            if mc then troca_op.corrida = vc; salvar_troca_op() end
-        else
-            U.info(TR("Só a aparência muda. Você se mexe como o Leon.", "Only the look changes. You still move like Leon."))
-        end
+        U.info(TR("Só a aparência muda. Você se mexe como o Leon.", "Only the look changes. You still move like Leon."))
         if msg then U.info(msg, U.VERMELHO) end
         if not montado_para then return end
         if U.botoes({ { "abrir_aj", ajustes_abertos and TR("Esconder os ajustes da arma", "Hide weapon adjustments") or TR("Ajustar a arma e os braços", "Adjust weapon and arms") } }, 1, 30) then

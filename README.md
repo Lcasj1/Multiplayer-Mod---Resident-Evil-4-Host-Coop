@@ -4,17 +4,21 @@ Two-player online co-op for Resident Evil 4 (2023, Steam), made with REFramework
 and a small Windows console program (`RE4Coop.exe`) that installs the scripts and sends the
 game data between the two PCs.
 
-Author: Kovacs. This is the source code of `RE4Coop-v95.exe` (version 1.1.13). Version 1.0 on
+Author: Kovacs. This is the source code of `RE4Coop-v96.exe` (version 1.1.14). Version 1.0 on
 Nexus Mods is `RE4Coop-v73.exe`; see "Changes" below for what is different.
 
 ## Changes
+
+- v96 (1.1.14): the separate run for Ashley and Luis, added in v94, was taken out. Swapped characters move with Leon's
+  animations again. The program also deletes the script that v94 and v95 left in the game folder. Nothing else changed.
+  Both players need this version.
 
 - v95 (1.1.13): waits that were counted in frames now follow the clock, so they last the same at 30 or 144 FPS: the fall of a
   killed enemy, removing it afterwards, the check that an animal really died, asking for a missing enemy, the partner's
   scope and the retries of a character swap. Your partner's muzzle flash copies the exact place the game uses on your own
   weapon of the same model. Checked in simulations, not yet in the real game with two players. Both players need this version.
 
-- v94 (1.1.12): Ashley and Luis run their own way when you play as them (F10 > You turns it off). A stored shot is no longer
+- v94 (1.1.12): Ashley and Luis run their own way when you play as them (taken out in v96). A stored shot is no longer
   reused after the area changes. Your partner's outfit waits for slow disks instead of turning into yours. The game sends
   30 packets per second at any frame rate. The partner's pose is matched by joint name when the two bodies are different, as
   in Ashley's part. A swapped character no longer misses its arm and height fit right after loading. Boss mode works for
@@ -152,8 +156,8 @@ Nexus Mods is `RE4Coop-v73.exe`; see "Changes" below for what is different.
 - Shares keys your partner picks up, doors they unlock, traps (bear traps, laser bombs) and animals.
 - Revive: whoever runs out of health goes down and the partner can pick them up (on by default, the host can change it).
 - Optional and experimental, off by default, host only: random enemies on a new game, and friendly fire.
-- Character look swap: play as Ashley, Luis, Ada, Krauser, HUNK, Wesker or Salazar. Ashley and Luis also have their own run
-  (`coop_corrida.lua`, numbers measured from the game's own run cycles; F10 > You turns it off).
+- Character look swap: play as Ashley, Luis, Ada, Krauser, HUNK, Wesker or Salazar, with Leon's
+  animations.
 - In-game menu (F10) with Host / Join, partner name tag, "Pull partner" (F5) when someone gets stuck,
   fly mode for the host (F3) and language selection (7 languages: English, Portuguese, Spanish, French, German,
   Italian, Russian).
@@ -191,15 +195,15 @@ Requirements: Windows 10 or 11 with .NET Framework 4.x (it comes with Windows; t
    powershell -ExecutionPolicy Bypass -File .\build.ps1
    ```
 
-4. The exe is written to `dist/RE4Coop-v95.exe`.
+4. The exe is written to `dist/RE4Coop-v96.exe`.
 
 Compared with the 1.0 release (`RE4Coop-v71.exe`), the embedded files changed as listed in "Changes" above.
 
-`build.ps1` only calls `csc.exe` with the two C# files and embeds the 23 Lua scripts and
+`build.ps1` only calls `csc.exe` with the two C# files and embeds the 22 Lua scripts and
 `dinput8.dll` as resources. The same command by hand:
 
 ```
-csc /nologo /optimize+ /out:dist\RE4Coop-v95.exe /r:System.Windows.Forms.dll /win32manifest:src\app.manifest src\RE4Coop.cs src\Receptor.cs ^
+csc /nologo /optimize+ /out:dist\RE4Coop-v96.exe /r:System.Windows.Forms.dll /win32manifest:src\app.manifest src\RE4Coop.cs src\Receptor.cs ^
   /resource:third_party\REFramework\dinput8.dll,dinput8.dll /resource:scripts\posicao.lua,posicao.lua ^
   /resource:scripts\coop_clone3.lua,coop_clone3.lua ... (one /resource for each file in scripts\)
 ```
