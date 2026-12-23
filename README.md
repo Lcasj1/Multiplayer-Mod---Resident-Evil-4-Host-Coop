@@ -4,10 +4,23 @@ Two-player online co-op for Resident Evil 4 (2023, Steam), made with REFramework
 and a small Windows console program (`RE4Coop.exe`) that installs the scripts and sends the
 game data between the two PCs.
 
-Author: Kovacs. This is the source code of `RE4Coop-v88.exe` (version 1.1.7). Version 1.0 on
+Author: Kovacs. This is the source code of `RE4Coop-v91.exe` (version 1.1.10). Version 1.0 on
 Nexus Mods is `RE4Coop-v73.exe`; see "Changes" below for what is different.
 
 ## Changes
+
+- v91 (1.1.10): random enemies: more mini-bosses, and regenerators can show up in every region, with less health in the
+  village and the castle. Games started on an older version keep their enemies; the new mix needs a new game. Both players
+  need this version. In a real game, only the first area was played, by one player; later chapters and two players on two
+  PCs were checked in simulations only.
+
+- v90 (1.1.9): Wesker and Salazar in the character swap (experimental). Salazar keeps his real size, so with long guns the
+  support hand can sit a little off the weapon. Both players need this version.
+
+- v89 (1.1.8): random enemies now cover every chapter, the village square included, and mini-bosses are swapped for other
+  mini-bosses. Bosses, enemies that act in a scene and a few others stay as they are. A swapped enemy counts as the original
+  one where the game counts kills by enemy type; before, the story could stop in those places. Both players need this
+  version, and the new mix needs a new game.
 
 - v88 (1.1.7): fixes random enemies being swapped over and over in a new game until the game refused (v87). Each enemy is now
   swapped once. A door that the story locks again now stays locked. Enemies that stand still far from both players no longer
@@ -118,7 +131,7 @@ Nexus Mods is `RE4Coop-v73.exe`; see "Changes" below for what is different.
 - Revive: whoever runs out of health goes down and the partner can pick them up (on by default, the host can change it).
 - Optional and experimental, off by default, host only: random enemies on a new game, and friendly fire.
 - In-game menu (F10) with Host / Join, partner name tag, "Pull partner" (F5) when someone gets stuck,
-  fly mode for the host (F3), character look swap (Ashley, Luis, Ada, Krauser, HUNK) and
+  fly mode for the host (F3), character look swap (Ashley, Luis, Ada, Krauser, HUNK, Wesker, Salazar) and
   language selection (7 languages: English, Portuguese, Spanish, French, German, Italian, Russian).
 
 Each player runs their own story; the mod syncs what happens around both players.
@@ -154,7 +167,7 @@ Requirements: Windows 10 or 11 with .NET Framework 4.x (it comes with Windows; t
    powershell -ExecutionPolicy Bypass -File .\build.ps1
    ```
 
-4. The exe is written to `dist/RE4Coop-v88.exe`.
+4. The exe is written to `dist/RE4Coop-v91.exe`.
 
 Compared with the 1.0 release (`RE4Coop-v71.exe`), the embedded files changed as listed in "Changes" above.
 
@@ -162,7 +175,7 @@ Compared with the 1.0 release (`RE4Coop-v71.exe`), the embedded files changed as
 `dinput8.dll` as resources. The same command by hand:
 
 ```
-csc /nologo /optimize+ /out:dist\RE4Coop-v88.exe /r:System.Windows.Forms.dll /win32manifest:src\app.manifest src\RE4Coop.cs src\Receptor.cs ^
+csc /nologo /optimize+ /out:dist\RE4Coop-v91.exe /r:System.Windows.Forms.dll /win32manifest:src\app.manifest src\RE4Coop.cs src\Receptor.cs ^
   /resource:third_party\REFramework\dinput8.dll,dinput8.dll /resource:scripts\posicao.lua,posicao.lua ^
   /resource:scripts\coop_clone3.lua,coop_clone3.lua ... (one /resource for each file in scripts\)
 ```

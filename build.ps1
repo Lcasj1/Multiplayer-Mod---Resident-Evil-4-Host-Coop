@@ -1,10 +1,10 @@
-# Builds RE4Coop-v88.exe (Multiplayer Mod - Resident Evil 4, version 1.1.7) from this folder.
+# Builds RE4Coop-v91.exe (Multiplayer Mod - Resident Evil 4, version 1.1.10) from this folder.
 # Needs only Windows with .NET Framework 4.x (csc.exe ships with Windows) and REFramework's dinput8.dll
 # in third_party\REFramework\ (see README.md).
 #
 # Usage (PowerShell, in this folder):
 #   powershell -ExecutionPolicy Bypass -File .\build.ps1
-param([string]$Out = "dist\RE4Coop-v88.exe")
+param([string]$Out = "dist\RE4Coop-v91.exe")
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot

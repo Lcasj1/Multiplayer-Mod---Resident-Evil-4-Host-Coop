@@ -10,7 +10,11 @@ local PERS = {
     { id = "ada", nome = "Ada", raiz = "_Mercenaries", g = "cha8", b = "cha800", p = { "00", "10", "20" } },
     { id = "krauser", nome = "Krauser", raiz = "_Mercenaries", g = "chi2", b = "chi200", p = { "00", "10", "21" }, fora = { "l_arm_mat", "r_arm_mat", "body00_mat", "film2_mat", "film_mat" } },
     { id = "hunk", nome = "HUNK", raiz = "_Mercenaries", g = "chi3", b = "chi300", p = { "00", "10" } },
-    -- Wesker (chi500) ficou de fora: a roupa existe, mas a malha nao esta neste caminho
+    -- v90: a roupa do Wesker no Mercenarios (prefabs chi500) usa as malhas da pasta chj0 (feitas para o Separate Ways).
+    -- A cabeca tem dois oculos: o grupo 1 e o normal; o grupo 2, de lente vermelha, ficaria por cima dele.
+    { id = "wesker", nome = "Wesker", raiz = "_Mercenaries", g = "chj0", b = "chj000", p = { "00", "10", "20" }, partes_fora = { head = { 2 } } },
+    -- v90: Salazar humano (o do chefe e outro, chf6). E bem mais baixo que o Leon (cabeca a 1,26 m, a do Leon a 1,64 m).
+    { id = "salazar", nome = "Salazar", raiz = "_Chainsaw", g = "chb6", b = "chb600", p = { "00", "01", "10", "20" }, baixinho = true },
 }
 local POR_ID = {}
 for _, p in ipairs(PERS) do POR_ID[p.id] = p end
@@ -217,6 +221,20 @@ local function limpar_materiais(m, base, fora)
     L("materiais " .. base .. " partes=" .. tostring(partes) .. " : " .. table.concat(nomes, ", "))
 end
 
+-- v90: esconde grupos inteiros da malha (setPartsEnable usa o numero do grupo) e volta "110..." para o parceiro fazer igual
+local function tirar_partes(m, lista)
+    if not lista then return nil end
+    local t, maior = {}, 0
+    for _, i in ipairs(lista) do
+        t[i] = true
+        if i > maior then maior = i end
+        pcall(function() m:call("setPartsEnable", i, false) end)
+    end
+    local s = {}
+    for i = 0, maior do s[#s + 1] = t[i] and "0" or "1" end
+    return table.concat(s)
+end
+
 local erro_maos = false
 local corpo_novo = nil   -- { tr, end_go } do corpo do personagem novo (a pose dele e copiada do Leon)
 local function montar(pers, corpo, pasta)
@@ -256,6 +274,7 @@ local function montar(pers, corpo, pasta)
                 criadas[#criadas + 1] = { end_go = go:get_address(), mesh = m, n = nome, m = base, mt = mt and (base .. ".mdf2"), criado = frame }
                 L("peca " .. nome .. " material=" .. tostring(mt ~= nil) .. " " .. ler_malha(m))
                 limpar_materiais(m, base, nome == "body" and pers.fora or nil)
+                criadas[#criadas].pe = tirar_partes(m, pers.partes_fora and pers.partes_fora[nome])
             end)
             if not ok then L("peca " .. base .. " falhou: " .. tostring(e)) end
         end
@@ -771,13 +790,51 @@ local function preso_na_arma(corpo)
     end)
     return ok and w or 0
 end
+-- v90: personagem bem mais baixo (Salazar). Mirando de perto (mira de ferro ou luneta) a arma fica na altura do Leon e os
+-- bracos dele nao chegam la. So na sua tela, e so enquanto mira de perto: o corpo sobe o minimo para as duas maos
+-- alcancarem a arma, e a cabeca e o cabelo somem para nao tampar a camera. O parceiro continua vendo ele no chao.
+local function subir_ate_a_arma(corpo)
+    local pn, d, lados = corpo_novo.por_nome, { 0, 0, 0 }, {}
+    for _, l in pairs(JUNTAS_BRACO) do
+        local A, B, C = jpos(pn[l[2]][2]), jpos(pn[l[3]][2]), jpos(pn[l[4]][2])
+        lados[#lados + 1] = { A = A, T = jpos(pn[l[4]][1]), r = vlen(vsub(B, A)) + vlen(vsub(C, B)) - 0.006 }
+    end
+    for _ = 1, 40 do
+        local mexeu = false
+        for _, x in ipairs(lados) do
+            local v = vsub(x.T, vadd(x.A, d))
+            local n = vlen(v)
+            if n > x.r + 0.0005 then
+                local f = 1 - x.r / n
+                d = { d[1] + v[1] * f, d[2] + v[2] * f, d[3] + v[3] * f }
+                mexeu = true
+            end
+        end
+        if not mexeu then break end
+    end
+    if vlen(d) < 0.001 or vlen(d) > 0.8 then return end
+    local x, y, z = girar_inverso(corpo:call("get_Transform"):call("get_Rotation"), d[1], d[2], d[3])
+    local lp = corpo_novo.tr:call("get_LocalPosition") -- a copiar_pose zera de novo no comeco de cada quadro
+    lp.x, lp.y, lp.z = x, y, z
+    corpo_novo.tr:call("set_LocalPosition", lp)
+end
+local function esconder_cabeca(sim)
+    for _, c in ipairs(criadas) do
+        if (c.n == "head" or c.n == "hair") and (c.oculta or false) ~= sim then
+            if pcall(function() c.mesh:call("get_GameObject"):call("set_DrawSelf", not sim) end) then c.oculta = sim end
+        end
+    end
+end
 local function maos_na_arma(abriu, corpo)
     local pn = corpo_novo.por_nome
     limpar_apoio()
+    local baixinho = montado_para and POR_ID[montado_para].baixinho
+    if baixinho then esconder_cabeca(perto and not (coop_caido and coop_caido()) and troca_v.ok) end
     if coop_caido and coop_caido() then return end
     for _, l in pairs(JUNTAS_BRACO) do for _, n in ipairs(l) do if not pn[n] then return end end end
     local rh, lh = pn["R_Hand"], pn["L_Hand"]
     if perto then
+        if baixinho then subir_ate_a_arma(corpo) end
         levar_mao("R", jpos(rh[1]), giro_da_mao(rh))
     elseif abriu then
         virar_mao(rh, pn["R_Forearm"], giro_da_mao(rh))
@@ -914,7 +971,7 @@ meu_pv = function(tr)
         end
         for _, c in ipairs(criadas) do
             if c.n ~= "body" then
-                l[#l + 1] = { n = c.n, m = c.m .. ".mesh", mt = c.mt, s = true, pj = "", lp = { 0, 0, 0 }, lr = { 0, 0, 0, 1 } }
+                l[#l + 1] = { n = c.n, m = c.m .. ".mesh", mt = c.mt, pe = c.pe, s = true, pj = "", lp = { 0, 0, 0 }, lr = { 0, 0, 0, 1 } }
             end
         end
     end

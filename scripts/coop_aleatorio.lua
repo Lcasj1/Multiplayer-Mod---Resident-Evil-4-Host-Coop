@@ -3,9 +3,10 @@
 -- conta com a semente + o numero do nascedouro (ContextID), igual nos dois PCs, entao nenhuma lista precisa ser mandada.
 -- Trocar = por no mesmo objeto da cena o componente de nascer do outro tipo (ex.: Ch1c0z1SpawnParam), com o MESMO
 -- ContextID, antes de o inimigo nascer. O resto do co-op (vida, acoes, mortes) continua achando o mesmo numero.
--- So inimigos comuns e minichefes. Chefes, animais, quem carrega item importante, quem abre porta ao morrer e quem nao
--- esta na tabela ficam como no jogo. v87: as ondas (ex.: a praca da vila) entram no sorteio, com os tipos que nao travam a
--- conta de mortos dela; e a mistura e maior: em cada lugar 2 tipos de gente, 2 de bicho e 3 minichefes.
+-- So inimigos comuns e minichefes, nas duas direcoes. Chefes e animais ficam como no jogo. Em cada lugar: 2 tipos de gente,
+-- 2 de bicho e 3 minichefes. v89: a campanha inteira entra (lida dos arquivos do jogo, 139 areas): a praca da vila (que usa um
+-- CharacterSpawnPointController), quem avisa a historia ao morrer (o aviso vai junto) e os minichefes do proprio jogo. Ficam
+-- normais so os da tabela FICA: quem faz uma cena, anda com uma parasita presa, esta no teto, ou leva um item da historia.
 -- A semente fica presa a campanha (CampaignUniqueGuid, que vai no save) em coop/aleatorio.json: saves antigos nao mudam.
 --
 -- Tabela de nascedouros, aparencias e armas tirada do BioRand for RE4R (github.com/biorand/re4r):
@@ -19,25 +20,92 @@
 -- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
 -- HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 -- ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-local VERSAO = 3 -- muda quando a conta do sorteio mudar: os dois precisam ter a mesma. Um jogo sorteado antes da 3 continua com a conta antiga
+local VERSAO = 5 -- muda quando a conta do sorteio mudar: os dois precisam ter a mesma. Num jogo ja comecado, quem o save guarda continua do tipo guardado
 local ARQ, COPIA = "coop/aleatorio.json", "coop/aleatorio_copia.json"
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
 
--- classes permitidas = comeco do guid (6 letras) de cada nascedouro
+-- cada nascedouro da campanha (1335), pelo comeco do guid (6 letras). TABELA: grupo do inimigo que esta la _ classes que podem
+-- entrar no lugar. Onde o jogo usa um campo que so gente tem (ver o Leon, subir a escada, acender um aviso), so entra gente;
+-- quem avisa a historia ao morrer nao vira A, P nem I; onde ela espera quase todos morrerem, nao vira P nem I. FICA: os que continuam como no jogo, e por que.
 local TABELA = {
-    VWZYXSTUNABHKGJRMDLPI = "ccd952520610bacf67afc3537627dd284ded205c1b",
-    VWZYXSTUABHKGJM = "ed0cf073cde06bc0ceee0020adbd44a95334587357f04407bf82a9df9106999272886d0ea5316a59d8ade6a9afc06719306e64c50d4b9d93c24c763a980885d1c31248d14208f9d8509e2b1f964821113671208a316ed31b988bff5b7ac66eb399293cd3534afad13057eca614c8b68d7a4ae9a4f3de41d7b4613c558fb7c939378f84d2938b409e0688d4e9b9a82a47e755e4f498c2c8df8f44628c307dc59f4c03fc883ab0d651b3ff3fe0e5255e9f8fd4fe5f882bd2aa27b94744a1b56988dbec6518cd67d449375cbe1a152acd1252b809e1633a986c236aaaaf46367c2e2ef316786b04d3d3e9eeee18e3f2eab6fc91e6a935334618878d0f451a1f7f546af4dbf9e6be20f46b5ac6bfe0eb3fd1d886506fa919305e0637a95494",
-    VWZYXSTUNCABHKGJRMDLPI = "444f5dcba7d4cf0a0447a9c93c07560ed74be5ca76679fa46d4fd3759ce851aa21650760ab0fb4bbd00fbd7454a1d33fdb7a0407054d34d968110bf09412b23252afac7e38793c6ea2b4980889c6cbd32632bc7840fccfade943859957d7bb3c22dae469c8968cea3d28c14232678ba057440e88e11afe08cb4b8a27e34e363a70590f52ee1bd653f2b896cf4863f13d4df7c721a898cdc2735118b57423cc8522578e0fb6d2258fb677dad1af3610d148e1df0fe8bcf3ab2700413304ab1979715a80333f1602f2e177a510ebbf323fed9b2757ba80f4e6060673f64b6690fa123ddb21ab2eba0979db731331a1e608972300eb2f1cc4f1bc25988ad1e9e4fb4d05fd1fa6e7e9fb6ac6b752ac62c48021de81d7f2789ce525aa3cc1827c30f575bd74755e4e29cab877e20bdb4631f5e48b9579572dcc9ebc50cd94eaa4529000f00970fe94589db034dcbdcc0ef7a015c9e52df47e68ad3dda9b15fb5b19040159c04638789e4cd91ebe4aeea7c9d3023012cecdb4ecc291eade21fd7b5816440734e6d303ad6935d6765efa19b554188a92501dc52049daee74c47abe81506a1973e8f7aceccdd46dd007863c8f30d4a9fd4867bc89afb69f057c1644504b913d147c4503c47adbe8fc91e92a624b8e76c7e4f581aa8452219f2d2156e2ceb38a4efbefb43eefa93038faf81acb2d3bc3cc4b8bb35560a54403bfcc11f81038d6e0f8eb72317a10d83b839fba2a257be1cf89a873a2e9fd686bd9ff80491eeb27d6e3bcc56a12c55da1a354f99b83462de435d714fc777e4b7ba64febba520264dca5e57d9e1c8f52e5639977cfdcb7988fc42205705ffa67cc7c16e558b1d2d9bb191e25ece7c75bb4d9eb46cb13daa05f0ada4eb7d14ef4efed82969d8dc991dbc0fe0a086e684e296786206799ac687ee6de806a2ebb5b02f3904b39264110363ab450ff4364c6bb5e0f1b90ac671f61a1dc7621f06102a6b5900e46fc213d243117d9b1e18183f587cfe0ba205d08dd9ff2833c145851d14c6924b6d25df17ccc81488080f2cfffff28623271da75dcf497a38f93ae41f42e3615eb8f26fa70cc55c34947714f9e48e7be929bc0fc06cc1d5f003ac9bb172b564aa500dc03a1a4bbb59f6fe19be92e57131893c1d4a7f540aa9c7e8b344affcb249e5e155dbe7d890a87b3c86077039e58fed225e0ef8dbecb21fc72091dadf218f87100c720dbba0ee6bb16ab29426b8002991af1bede3dfb8dfd08024c369bd9dd4748164979afb7a68260bc743b20863e97416cedba267cdc32bd711b891f13037b7174ff79d765e63872c6122875022f7dddca49a265ff1906ad5ff69555833d5b70d3a7200c3c4891d4b354bd478db381ca87afe022ca1dbedd5e9949c672e6b75914113f045876def06b272253af0d083399a70e26ea11b5b78c9f68fdfe185308c2a272bf20d0a921e585c49dbe6c7d8b28278841e36ddb29b62428ad6d6aa431c69d90c3ced51bb146af1da52bec100f28119800582639414bc2ee937a48f2984735eb0c79fa65e5dabca5462853301932a9c7a3762792c00a7d7345139046060b12d5c237d619fb8608d0b269ddd12c5d6fe6941b0240da2a6fd9f6913b5098377644d87d940e49816d9513879c3422281a2bed18c9e6162277062081de6271971b0410a70681b16f3a629b32d58a7acf03786363bf5cd92d1309033f4c5c4a57a748815b74a420315839ef543f4135d8a5fd1b0b02219f64ea534998ebdc1f74789995a9fa67324e556ed571651a63b79bcaca7ad1bf62cff47a9bc88bdc39e416c475c444664f32fa6ace881f7d0bd4fa379e7920864e4f5eebf0669f45c7402a9bfc9193f77faced40346ceac61d068b496cc99af56ae9e4fc2181419954fe2f032d10266260dc887dad8249db71da6551bbf5e12a6074a9cffa8f021935f83f76b0c8cfcbf37a120e02bea865823cf586c401b0fb073b1ca8231a517788a17b859fe7806d81c0f3389032b2a3c4ab136abceeaf7f27cea839be209dad13c55a2d5b76f698af31ed5038246146093549648c30c99ca9e916db8e2625837c88020eb262d1354b05746d6149c1820de4db6a507aaa2bf7f7f8c294fd02be5b22008d29206d6c75eed277bb092c0f6b211df1a26fd5da7e881375f135a6e1112769dc3a8e049ca1886b5de870ce2cf117bb54b6ca59b8d107a4a9a9beb9ce0db79a1ddfcf1d2d2d5cf3b69aa480c3308667b070a900329b3e6f5b92327a9d77581df0411bb916d92d16a4e768fd359257f214985cbd",
-    VWZYXSTUNABHKGJRMDPI = "4ab9f0bbd85d5bf5d610ebbe61636230d11b04da2a749013c63ad606d97d12271c7e3144cad3bf5b7245bab5e1a2f5c85d850e8d24c2b4374c06f539a3a90471413d4adc14fb9eb2a28e8c93d176c88eeb8933af5cb0ab6a67f87fd858",
-    VWZYXSTUNCBHKGJRMLPI = "0c2ca04a59a266c6e4f078d7bb8793bb1e5c75a6857a5c62f449726bf6781034c35bc4bdc94c7f7da8fb53103457a10b4f094028e02b03625e2a93f2fc4dde6fdfe07508b4699a1b1c51f4a8eb7543e3d8d6a83d4d8b608dbc679fcd75de16a00840df01edcdacf12c7d099d58cb13bfce4fde0af8175a6a9f1e9d97acda6799ed6a6cff89a4bb67b008ca6f52c8e54b768080e0a7e336604e5c1adbb9e0895851ebb56acb62988fac786a3bdd00290ccfdd599a6580e77df6daf961f550cdba99ff3e45a8a1c61f1df004dd38d4cbe9452ae95ee1e06a538a2f074f82b27e8239",
-    BHKGJMDPI = "9509b3d8624cac4538",
-    VWZYXSTUNABHKGJRMPI = "ae8d0daf8fb49dde2b409a4a45a302e8eb5d26f0c07cb46cc6b59d3b66423ce0d4b6bc9fe2d7c4f8d33d2ff99ffda43c7c90bfd7d53e68a5a9d4f9e18e97821da838f5e193a3261c564630cd43b2320ce114f66122ce726f275f8cf43f66ae425bb5c48c7ed68838793e34747356b10657cd17544397db2622dbb065ac5aa07fbce39e4ddb0e652a9954c5330bfc80aea0e3c5a9e5cfcbeb154f4f43154a538e132b2ecfbf6bbcca96c264146a541b7d1069c59937731e86332eacafe79394b5f3cce06290b8d62e7565b9b6473ede10be62d8f161c24eb3afef1e642136886d2cd6af52c31986400c9648dbca9c42c602114619574288462554a066c6cfea6f400cef2feca9ba3b86dad90222c366d38c8c67550643ef351d7213c20ebf2bb33a209b87ba3c888612badf25bc25cb872edd7324c4490965a8df4bfaa7095eb597d56d829339dcdb439fc20288f0872664c2af147139c500d003e0fd693569495c61a85a33b090577a09125197f7103eb98f1a28442b768f4b2db2b7465c241eb8e913771885a92db35ad85f320e0e3a5e8dc7f91183c642648f1b0a4abd4e25c41a8ece931075aab3e78a6f622d8e34386b0f21ca4dc6f2eab5e886f4bb5e12599b09d4ddde197326e7389e3b136a717fb38e108a2825247862c09dc7d6a865fe52cf927d6113f1fd13eca94f70972d0b6612ba633be5afda4ec6461e5fd23c62cc6c219cc880f58511327c17f14e7d31b683608aa6a959236b4619d5700b59540fe3e04ff0339e847b3b1cc8e02552b0d8b13967291dc483f2c378307063ab8b36e5106571af6b9fe5c0f72084680bfa5e22f63f9cc82a45c6ac56f0f7a05d0a173e434d63e27ebdef4d930a417896e40f96a6ce11ec2d2113ba3dd00bd7841a9e169876913446d17f4346b08616db0cbbf07626a5ed928fbce2a795ed0fa540aedc936181b532f7487d51360284d38fa6e9a8e7ff5751982c4d0bd516ec50b787d95111aa48f1727a043307acf7bb8f15e3fa54f054849a04de1c509f47b69cd1eb67bd81e8153560fb745fcd8ef2a5215facea34d9b14936f4d4ff7b5af1651edef687a92bb1ca1c340e30236c18d05ce05ac7cd4d474680cac68878da0e8f94b8dadcfb1c68ce185b76d3a84230d34917bdf121e31d7ab6910808a321eb435f80326271833573728ac67d8861cfe6cdfee9a6f9a2dc4875ed898712e8fe70966d761d086d942fb746d18945bb0d5b9e160cdfa7314bc6a3eaaf6f1c1c07eb",
-    VWZYXSTUNBHKGJRMDPI = "58367a",
-    VWZYXSTUNCABHKGJRMLPI = "2863e786343f486bb31012b7",
-    VWZYXSTUNCABHKGJRDLPI = "f0862ca677b78b166024fb78d6725f",
-    VZYSUBHKJMPI = "3f5a6e408943e5cfb55e151d82f2aed21288733c2e2786585ef540e5391265542b5283e006787def8032",
-    VWZYXSTUNCABHKGJRMPI = "c7ea9214ed470ff687a6a5486b60c62ba7b0b91dd290077ed04e9f9ecacd4cbec0af2d691a99784d8052510d0bc73dae22c555f0091bf74e4fd4fa44f91055bde92de3599136c639c5a259a5a4817552e4585aa1273d6dc993773e54efd065eb160b77e2ba78a9973cf955025592d5",
-    X = "ef6119f6cfe7e2e060",
+    V_VWZYXSTUNABHKGJRMDLPI = "ccd952afc353",
+    V_VWZYXSTUNBHKGJRMDL = "520610",
+    V_VWZYXSTUHKG = "7627dded0cf0444f5d4a59a266c6e4878271f078d7bb8793bb1e5c75a6857a5c62cba7d4cf0a0447a9c93c07560ed74b6bf6781034c363af989cce7cee20a02cac26c50d4bbbd85d57a10b205c1b9ba72067b00877c7bc45a30226f0c04f094028e02b03625e2a93f2363a7030d11b7356b10657cd17544397db2622dbb065ac5aa07fbce39e4ddb0e652a9954c5330bfc80aea0e3c5a9e5cf1f06821b7d1069c59937731e86332eacafe765b9b6d8f161c7ea9214ed470ff687a6a5486b60c62ba7b0b91dd2510d0bc73daef0091b06ad5fc8df8f307dc59f4c03200c3cca1dbedd5e9949c672e6b759",
+    M_VWZYXSTUNCBHKGJRMDL = "da7346d47e2d",
+    V_VWZYXSTUNCABHKGJRMDLPI = "beeac7e5ca76679fa46d4fd3759ce851aa21650760ab0fb4bbd00fbd7454a1d33fdb7a0407054d34d968110bf09412b23252afac7e38793c6ea2b4980889c6cbd32632bc7840fccfade943859957d7bb3c22dae469c8968cea3d28c14232678ba057440e88e11afe08cb4b8a27e34e8522578e0fb6d2258fb677dad1af3610d148ab2700413304ab1979715a80333f1602f2e177a510ebbf323fed9b3cc1827c30f575bd74755e4e3ddb21ab2eba0979db731331a1e608972300eb2f1cc4f1bc25988ad1e9e4fb4d05fd1fa6e7e9fb6ac6b752ac62c48021590f52ee1bd653f2b896cf4863f13d4df7c721a898cdc2735118b514113f045876def06b",
+    V_VWZYXSTUNCABHKGJRMDL = "80f4e60606732f7dddf69555833d5b70d3a74891d4b354bd478db381ca87afe022",
+    V_VWZYXSTUABHKGJM = "73cde06bc0ceee0020adbd44a95334587357f04407bf82a9df9106999272886d0ea5316a59d8ade6a9afc06719306e649d93c24c763a980885d1c31248d14208f9d8509e2b1f964821113671208a316ed31b988bff5b7ac66eb399293cd3534afad13057eca6e755e4f498c244628c",
+    V_BHKGJMDPI = "9509b3d8624cac4538",
+    V_VWZYXSTUNABHKGJRMPI = "ae8d0daf8fb49dde2b409a4a555d55e8eb5d7cb46cc6b59d3b66423ce0d4b6bc9fe2d7c4f8d33d2ff99ffda43c7c90bfd7d53e68a5a9d4f9e18e97821da838f5e193a3261c564630eb0115cd43b2320ce114f66122ce726f275f8cf43f66ae425bb5c48c7ed68838793e3474cbeb154f4f43154a538e132b2ecfbf6bbcca96c264146a549394b5f3cce06290b8d62e75473ede10be62",
+    V_VWZYXSTUNCBHKGJRMLPI = "5bc4bdc94c7f5310348dbc679fcd75de16a00840df01edcdacf12c7d099d58cb13bfce4fde0af8175a6a9f1e9d97acda6799ed6a6cff89a4bbca6f52c8e54b768080e0a7e336604e5c1adbb9e089fc4dde6fdfe07508b4699a1b1c51f4a8eb7543e3d8d6a83d4d8b60",
+    V_WXT = "7da8fb",
+    V_VWZYXSTUNABHKGJRMDPI = "5bf5d610ebbe61636212271c7e3144",
+    V_VWZYXSTUNBHKGJRMDPI = "58367a",
+    M_BHKGJMDPI = "f00699",
+    V_VWZYXSTUNCABHKGJRMLPI = "2863e786343f486bb31012b7",
+    C_VWZYXSTUNABHKGJRMDPI = "04da2a749013c63ad606d97dcad3bf5b7245bab5e1a2f5c85d850e85c773",
+    C_VWZYXSTUNCABHKGJRMDLPI = "e1df0fe8bcf3",
+    V_VWZYXSTUNCBHKGJRMDL = "de81d7f2789ce525aaf64b66ca49a265ff19",
+    B_VWZYXSTUNABHKGJRMPI = "467d8c9d6cb9723a0c896032",
+    C_CL = "95c858",
+    V_VZYSUHK = "c4894ae5cfb55e151d82f2ae4da6ebd2128866e4ac733c2e27865890ac93499f80593a2ef4781e5ef540e539122bf1398cd95944b15c44b0b5b99b5d4f369465542b5283e0d3604806787d79598aef80323f5a6e0f2dc7b09cc673bc72408943b2afc4",
+    V_VZYSUBHKJMPI = "3b1ddc7260016d22268f47ef",
+    Z_VWZYXSTUNABHKGJRMPI = "c24eb3afef1e642136886d2cd6af52c31986400c9648dbca9c42c6351d7213c20ebf2bb33a209bbc25cb872edd7324c4490965a8df4bf0872664c2af147139c500d003e0fda85a33b090573be5af106571af6b9fe5c0f72084680bfa5e22f63f9cc82a45c6ac56f0f7",
+    Z_VWZYXSTUNABHKGJRM = "a92db35ad85f3a5e8d0a4abd4e25c41a8ece931075f14e7d31b683608aa6a959236b461959540fe3e04ff0339e847b3b1cc8e02552b0",
+    Z_VWZYXSTUHKG = "02114619574288462554a0660222c366d38c8c67550643ef87ba3c888612badf25faa7095eb597d56d829339dcdb439f14c8b68d7a4a8f4b2db2b7465c241eb8e913771885320e0ec7f91183c642648f1b29cab852676b77e20bdb4631319951d3b7d778e3c3322b94f5e48b9579572dcc9ebc50cd94eaa4529000f00970fe94589db034dcbdcc0ef7a015c9e52df47ec520493c8f30d4a9fd4867bcfe52cf13f1fd13eca99cc8803271da97a38fc9bb17a500dccb249ebe7d892428ad6580e76d6aa47df6da31c69dd51bb150cdba99ff3e582639d8b13967291dc483f2c378307063ab8b36e5dbe8fcfbefb4f81acba05d0a173e434d63e27ebdef4d930a",
+    D_CBHKGJD = "1b9bc5",
+    Z_VWZYXSTUNBHKGJRM = "c20288693569495c61",
+    Z_VWZYXSTUABHKGJM = "e9a4f3de41d7b4613c558fb7c939378f84d29e0688d4e9b9a82a47",
+    Z_VWZYXSTUNCABHKGJRMDL = "fb5b19c04638789e4c414bc2ee937a48f2984735eb",
+    Z_VWZYXSTUNCABHKGJRMDLPI = "44073454188adaee74c47abe81506a1973e8f7aceccdd46dd0078689afb693ae41f42e3615eb8f4947714f9e489bc0fc03a1a4bbb59f131893c1d4a79c7e8b0a87b3c86077039e58fc72091dadf2dbba0e90c3ce46af1d1198000c79fa65e5dabca5461644504b913d147c4503c47a91e92a624b8e76c7e4f581aa8452219f2d2156e2ceb38a4e3eefa93038fa",
+    Z_WXT = "d91ebe4aeea7c9d3022853301932a9c7a376",
+    A_VWZYXSTUNCABHKGJRMDLPI = "cdb4ece416c475c444",
+    Z_VWZYXSTUNCBHKGJRMDL = "d6765efa19b5a52bec7b7174ff79d7",
+    C_VWZYXSTUNABHKGJRMPI = "21ca4dc6f2eab5e886f4bb5e12599b26e7389e3b136a717fb38e108a2825247862c09dc7d6a8654f70972d0b6612ba6354849a04de1c",
+    C_VWZYXSTUNBHKGJRM = "09d4ddde1973",
+    N_VWZYXSTUNCBHKGJRMDL = "f81038ebba52de806a",
+    N_VWZYXSTUNCABHKGJRMDL = "d6e0f87a10d83b839fba2a257be1cfa2e9fd686bd9ff80491eeb27d6e3bcc55da1a354f99b83462de435d714fc0264dc9e1c8f52e5639977cfdcb7988fc42205705f7c16e558b1d2d9bb191e25ece7c75bb4d9eb46cb13daa05f0ada4eb7d14ef4efed82969d8dc991dbc0fe0a086e684e296786202ebb5b4b39264110363ab450ff4364c6bb5e0f1b907621f06102a6b5900e46fc213d243117d9b1e18183f587cfe0ba205d08dd9ff2833c14586924b6d25df17ccc81488080f2cfffff2862",
+    N_VWZYXSTUNCABHKGJRMDLPI = "c56a1251d14c991af1bede3d08024c369bd9dd4748164979afb7a68260bc743b20863e97416cedba267cdc32bd711b89af0d083399a70e26ea11b5b78c9f68fdfe185308c2a272bf20d0a921e5856c7d8b28278841e36dd92d16a4e768fd359257f214",
+    N_VWZYXSTUNCBHKGJRML = "5851eb",
+    N_VWZYXSTUNCBHKGJRMLPI = "b56acb3bdd00290ccf",
+    N_VWZYXSTUNCABHKGJRDL = "24fb78",
+    N_VWZYXSTUNCABHKGJRDLPI = "d6725f",
+    D_BHKGJMDL = "3ead6edc7c61",
+    Z_VWZYXSTUNCBHKGJRMLPI = "f961f545a8a1c61f1df004dd38d4cb",
+    R_VWZYXSTUNCABHKGJRMDLPI = "e29f0c2792c0f7096d773c619f057ced5422",
+    V_VWZYXSTUNCABHKGJRMPI = "90077ed04e9f9ecacd4cbec0af2d691a99784d805222c555f74e4fd4fa44f91055bde92de3599136c639c5a259a5a4817552e4585aa1273d6dc993773e54efd065eb160b77e2ba78a9973c5592d5",
+    R_VWZYXSTUNCABHKGJRDLPI = "c945e8a677b772f26e",
+    R_VWZYXSTUNABHKGJRMPI = "aab3e78a6f622d8e34386b0f417896e40f96a6ce11ec2d2113ba3dd00bd7841a9e169876913446d17f4318d2a46f9821acdc9e1e05ca",
+    R_VWZYXSTUNBHKGJRM = "38dfcf",
+    Z_VWZYXSTUNCBHKGJRML = "62988f",
+    A_VWZYXSTUNCBHKGJRML = "ac786a",
+    A_VWZYXSTUNCBHKGJRMDL = "72c612287502",
+    M_VWZYXSTUNCABHKGJRMDL = "138280",
+    M_VWZYXSTUABHKGJM = "aa55e6",
+    S_VWZYXSTUNABHKGJRMPI = "6d942fb746d18945bb0d5b9e160cdfa7314bc6a3eaaf6f1c1c07eb46b08616db0cbbf07626a5ed928fbced0fa53560fb745fcd8ef2a5215facea34d9b14936f4d4ff651ede08a321eb435fc67d88f687a92bb1ca1c340e30236c18d05ce05ac7cd4d474680cac68878da0e8f",
+    S_VWZYXSTUHKG = "e9452ae95ee1e06a534f82b27e8239ddd12c5d6fe6941b0232d58a7acf03baf0172031583f4135d8a5fd1b0b02219f64e2a795936181b532f7487d51360284d38fa6e9a8e7ff5751982c4d043307acf7bb8f15e3fa54f0f0669f45c7402a9bfc9193f77faced40346ceac61d",
+    S_VWZYXSTUNCABHKGJRMDLPI = "0a7d7345139046060b12d5c237d619fb8608d0b26940da2a6fd9f6913b50983776940e49816d9513879c3422281a2bed18c9e6162277062081de6271971b0410a70681b16f3a629b786363bf5cd92d1309033f4c5c4a57a748815b74a439ef54ea534998ebdc1f74789995a9fa67324e556ed571651a63b79bcaca881f7d0bd4fa20864e7ad1bf62cff4068b496cc99af56ae9e4fc2181419954fe2f032d10266260dc887dad8249db71da6551bbf5e12a6074a9cffa8ff9db6e88ef7142aa08f272cc390a270a5d5d91bd64a01a92b11dd540e5002038c0e5f2527fb36ec48d317a1ce5021935f83f76b0c8cfcbf37a120e0286c401b0fb073b1ca8231a517788a17b859fe7806d81c0f3389032b2a3c4ab136a7f27cea839bef698af31ed5038246146093549648c30c99ca9e916db8e2625837c88020eb262d1354b05746d6149c1820de4db6a507aaa2bf794fd02008d29206d6c75eed277bb09a26fd51375f1112769886b5dca59b8d107a4f5c8419781eba1475e4458a291cfc82fadca12179ddda5268a8d7f",
+    P_VWZYXSTUNCABHKGJRMDLPI = "ec73c269cfa579ca4b16e55d55569d121a662d5ee376bd568ff228f581ddb99b7a5983fb8023c68c5de4290c3ebe2807",
+    P_VWZYXSTUNCBHKGJRMDL = "1e97a1",
+    S_VWZYXSTUABHKGJM = "d4fe5f882bd2aa27b9dbec6518cd67d449375cbe1a1252b83a986c236aaaaf46367c2e2ef31678fc883ab0d651e0e525",
+    S_VWZYXSTUBHKGJM = "a0933d152acd5e9f8f",
+    B_VWZYXSTUBHKGJM = "c0a36b",
+    A_VWZYXSTUBHKGJM = "6b04d3d3e9eeee18e3f2eab6fc91e6a93533",
+    A_VWZYXSTUABHKGJM = "4618878d0f451a1f7f546af4",
+    A_VWZYXSTUNABHKGJRMPI = "0bd516ec50b7",
+    P_VWZYXSTUNBHKGJRM = "133982",
+    S_WXT = "bea865823cf513c55a2d5b7635a6e1049ca1bb54b67b5af1",
+    B_VWZYXSTUNCABHKGJRMDLPI = "ef1dcbfcad2728d03186dd7d985cbd",
+    N_VWZYXSTUNABHKGJRMPI = "94b8da68ce18a84230d34917bdf121e31d7ab69108ed898712e8fe70966d",
+}
+local FICA = {
+    ["faz parte de uma cena"] = "c6cfea6f400cef2feca9ba3b86dad917d48b69982bd0b4f431a937174e2d012274a4f658a341fa265cdb1a384e438eab6e9c147709a49c46d0470d9b8f329f0003dd092b7792fe90e2da885f0ddf8d24c2b4374c06f539a3a90471413d4adc14fb9eb2a28e8c93d176c88eeb8933af5cb0ab6a67f87fd8580556d8f93c4ef302fd1c4b25531541bd77f228e7495ebef84410ac74d3be52503a818f4cdb29b6a1b65d40c1f45a10a0af5121c7ce02a483728f2451a086a23f92c270b7c3b7f86014232eaaeee139dea5109fc3699d9d328d3609186f35a9baf130e4a2a5a2113142287ab025c6e2e805ffe968549e0f231c020ac97346c8e80d1b20caf9e7dbbd5a34",
+    ["tem um papel so dele"] = "bacf674ab9f0284dedf0862cce5ca847abbd4bae7eedc2927a09125197f7103eb98f1a28442b762076e2da9b1592501d927d6126bd30d23c62938b40d5700b100f2813e5401f86ec493e2b2757ba90fa12858506cd744acc9144f955022722538a2f0744d87df9113b",
+    ["carrega um objeto"] = "0c2ca0f44972",
+    ["aciona algo de outro jeito"] = "626b3e8b16602d3bc3cc4b8bb35560",
+    ["nasce no teto ou entra voando"] = "a54403bfcc11eb723189a873777e4b7ba64fa5e57dfa67cc6799ac687ee602f390ac671f61a1dcfb8dfddd599ac49dbedcfb1c5b76d3dc4875761d08",
+    ["o lugar so aceita este tipo"] = "ef6119aa4358a65288eb148db8572c2a2521f6cfe71fdefa0464cdc85d1c2b90a52b53e791488762f0c0dd78a8d3cff81a6353d103b7e2e0609217e63bbc91266c5c26f2ba6f4a9b4d5cacf8eadaea3155dcd1d0fc84fbcacb60",
+    ["ligado a uma parasita"] = "68ad3d0401593012cec291eade21fd7b5816e6d303ad6935cc6c21f58511327c17da4ec6461e5f75dcf426fa70cc55c3e7be9206cc1d5f003a2b564a6fe19be92e57f540aa344aff5e155dfed225e0ef8dbecb2118f87100c720e6bb16ab29426b80021f130365e638dbf9e6be20f4664f32fa6ace6b5ac6bfe0eb3fd1d886506fa919305e0637a95494379e794f5eeb4744a1b5698809e163b3ff3f7a9bc88bdc3940aedc87d95111aa48f1727afe4b87509f47b69cd1eb67bd81e815bceeaf209dadf7f8c2be5b222c0f6b211df1da7e88dc3a8ee870ce2cf117a9a9beb9ce0db79a1ddfcf1d2d2d5cf3b69aa480c3308667b070a900329b3e6f5b92327a9d77581df0411bb91680326271833573728a61cfe6cdfee9a6f9a2",
 }
 local M_ALDEAO = { 1017464743, 1480734989, 1973329980, 2240595251, 2253052265, 244681229, 2655811582, 2877752045, 2915949180, 3218068109, 3377551140, 3510933723, 3722087590, 3980194655, 412031697, 720240351, 852951712, 897984333 }
 local M_ZELOTE = { 1002902302, 1017464743, 1018592117, 1062154600, 1344021415, 1356451679, 1480734989, 1579850443, 1609598768, 1652389416, 1790819418, 1795353310, 1835549671, 1835752926, 1874208518, 1973329980, 2126434953, 2133529107, 2185290760, 2193359846, 2240595251, 2253052265, 2348057730, 2353979389, 2363529758, 2366387651, 244681229, 2496141582, 2530473261, 2543973566, 2550630687, 2655811582, 2686445109, 272648290, 2847517058, 2877752045, 2915949180, 3013601816, 308095703, 3218068109, 3377551140, 346319577, 3510933723, 3654826922, 3722087590, 381442320, 381516727, 3818312488, 3825917684, 3916455954, 3980194655, 4010527508, 4077528276, 4104682830, 4119352667, 412031697, 4121631600, 4160361988, 4191550041, 711204927, 720240351, 72376362, 784358110, 852951712, 897984333, 904993397 }
@@ -57,7 +125,7 @@ local CLASSE = {
     U = { g = "S", p = 1, t = SOLDADO, m = "_Ch1c0z2MontageID", a = M_SOLDADO, w = { { 5801, 5813 } }, v = { 800, 1100, 1500 } },
     N = { g = "N", p = 3, t = "chainsaw.Ch1d3z0SpawnParam", v = { 500, 700, 900 }, c = { _RolePatternHash = { 1850100208, P0 }, _PreFirstForceMovePatternHash = { PF }, _InitialMode = { 0, 1 } }, f = { _RoleMoveSpeed = 3, _RoleMoveRate = 1 } },
     C = { g = "C", p = 3, t = "chainsaw.Ch1d2z0SpawnParam", m = "_MontageID", a = { 1106175613 }, v = { 500, 700, 900 }, c = { _RolePatternHash = { 2676630377 }, _PreFirstForceMovePatternHash = { PF }, _FormRestriction = { 0, 1, 2 } } },
-    A = { g = "A", p = 2, t = "chainsaw.Ch1e0z0SpawnParam", m = "_MontageID", a = { 1106175613 }, v = { 500, 700, 900 } },
+    A = { g = "A", p = 2, t = "chainsaw.Ch1e0z0SpawnParam", m = "_MontageID", a = { 1106175613 }, v = { 500, 700, 900 }, c = { _PreFirstForceMovePatternHash = { PF }, _EnableGannardParent = { 0 } } },
     -- minichefes
     B = { g = "B", mini = true, p = 2, t = "chainsaw.Ch1c8z0SpawnParam", m = "_MontageID", a = { 1225801474, 4017450965 }, v = { 3000, 4500, 6000 }, c = { _RolePatternHash = { 3727710285 }, _PreFirstForceMovePatternHash = { PF } } },
     H = { g = "B", mini = true, p = 2, t = ALDEAO, m = "_MontageID", a = { 2366387651 }, w = { { 5810 } }, v = { 3000, 4500, 6000 } },
@@ -68,14 +136,24 @@ local CLASSE = {
     M = { g = "M", mini = true, p = 2, t = "chainsaw.Ch1d1z1SpawnParam", m = "_MontageID", a = { 1106175613, 3313117636, 2693883502, 148554940 }, v = { 5000, 7000, 9000 }, c = { _RolePatternHash = { P0 }, _PreFirstForceMovePatternHash = { PF } } },
     D = { g = "D", mini = true, p = 2, t = "chainsaw.Ch1d0z0SpawnParam", v = { 4500, 6000, 8000 }, c = { _IdentifyType = { 0, 1 }, _RolePatternHash = { P0 }, _PreFirstForceMovePatternHash = { PF } } },
     L = { g = "L", mini = true, p = 2, t = "chainsaw.Ch1d2z0SpawnParam", m = "_MontageID", a = { 842441658 }, v = { 3000, 4000, 5500 }, c = { _RolePatternHash = { 2676630377 }, _PreFirstForceMovePatternHash = { PF } } },
-    P = { g = "P", mini = true, p = 2, de = 3, t = "chainsaw.Ch1d4z0SpawnParam", m = "_MontageID", a = { 1948795948 }, v = { 9000, 9000, 9000 }, c = { _TransformType = { 2 }, _RolePatternHash = { P0 }, _PreFirstForceMovePatternHash = { PF } } },
+    P = { g = "P", mini = true, p = 2, t = "chainsaw.Ch1d4z0SpawnParam", m = "_MontageID", a = { 1948795948 }, v = { 1800, 3500, 9000 }, c = { _TransformType = { 2 }, _RolePatternHash = { P0 }, _PreFirstForceMovePatternHash = { PF } } },
+    -- v91: o regenerador (P) sai em todo o jogo, com menos vida na vila e no castelo: quebrar cada parasita tira uma parte da
+    -- vida, e com a vida no zero ele morre de vez. O que se transforma (I) fica na ilha: ao se transformar ganha a vida cheia do jogo
     I = { g = "P", mini = true, p = 1, de = 3, t = "chainsaw.Ch1d4z0SpawnParam", m = "_MontageID", a = { 1948795948 }, v = { 10000, 10000, 10000 }, c = { _TransformType = { 0 }, _RolePatternHash = { P0 }, _PreFirstForceMovePatternHash = { PF } } },
 }
-local COMUNS, MINIS = { "V", "Z", "S", "N", "C", "A" }, { "B", "R", "M", "D", "L", "P" }
-local CHANCE_MINI = 5 -- por cento, por inimigo
--- so estes sao trocados (os outros componentes sao de chefe, animal, personagem ou de um minichefe do proprio jogo)
-local ORIGINAL = { ["chainsaw.Ch1c0SpawnParamCommon"] = "Ch1c0", ["chainsaw.Ch1c0z0SpawnParam"] = "Ch1c0", ["chainsaw.Ch1c0z1SpawnParam"] = "Ch1c0",
-    ["chainsaw.Ch1c0z2SpawnParam"] = "Ch1c0", ["chainsaw.Ch1d2z0SpawnParam"] = "Ch1d2", ["chainsaw.Ch1d3z0SpawnParam"] = "Ch1d3" }
+-- so estes sao trocados (os outros componentes sao de chefe, animal ou personagem). g = grupo do sorteio, k = numero do tipo
+-- no jogo (CharacterKindID), f = familia
+local ORIGINAL = {
+    ["chainsaw.Ch1c0SpawnParamCommon"] = { g = "V", k = 200000, f = "Ch1c0" }, ["chainsaw.Ch1c0z0SpawnParam"] = { g = "V", k = 200000, f = "Ch1c0" },
+    ["chainsaw.Ch1c0z1SpawnParam"] = { g = "Z", k = 200001, f = "Ch1c0" }, ["chainsaw.Ch1c0z2SpawnParam"] = { g = "S", k = 200002, f = "Ch1c0" },
+    ["chainsaw.Ch1d1z1SpawnParam"] = { g = "M", k = 200003 }, ["chainsaw.Ch1d2z0SpawnParam"] = { g = "C", k = 200004 },
+    ["chainsaw.Ch1d3z0SpawnParam"] = { g = "N", k = 200005 }, ["chainsaw.Ch1d0z0SpawnParam"] = { g = "D", k = 200008 },
+    ["chainsaw.Ch1e0z0SpawnParam"] = { g = "A", k = 200009 }, ["chainsaw.Ch1c8z0SpawnParam"] = { g = "B", k = 200010 },
+    ["chainsaw.Ch1d4z0SpawnParam"] = { g = "P", k = 200012 }, ["chainsaw.Ch1d6z0SpawnParam"] = { g = "R", k = 200016 },
+}
+local KIND = {}
+for _, o in pairs(ORIGINAL) do KIND[o.g] = o.k end
+local function familia(tipo) return ORIGINAL[tipo] and ORIGINAL[tipo].f end
 
 -- chefes proibidos pelo numero (CharacterKindID) e pelo componente: nunca sao sorteados e nunca sao trocados. Para o jogo
 -- eles sao EnemySpawnParam como qualquer inimigo comum, entao a lista e explicita (conferida no jogo em 22/12/2026).
@@ -111,57 +189,13 @@ local function com_peso(lista, ...)
     for _, c in ipairs(lista) do x = x - CLASSE[c].p; if x <= 0 then return c end end
 end
 local function regiao(estagio) return estagio < 50000 and 1 or estagio < 60000 and 2 or 3 end
--- poucos tipos por lugar, para o jogo nao carregar todos os modelos de uma vez: 4 comuns (pelo menos uma pessoa) e 2 minichefes
-local paletas = {}
-local function paleta(semente, estagio)
-    local lugar = estagio // 1000
-    local ch = semente .. ":" .. lugar
-    if paletas[ch] then return paletas[ch] end
-    local p, reg = {}, regiao(estagio)
-    local function tirar(de, n, sal)
-        local l = {}
-        for _, g in ipairs(de) do if g ~= "P" or reg == 3 then l[#l + 1] = g end end
-        for i = 1, n do p[table.remove(l, dado(#l, semente, lugar, sal, i))] = true end
-        return l
-    end
-    local primeiro = ({ "V", "Z", "S" })[dado(3, semente, lugar, "pessoa")]
-    p[primeiro] = true
-    local resto = {}
-    for _, g in ipairs(COMUNS) do if g ~= primeiro then resto[#resto + 1] = g end end
-    tirar(resto, 3, "comum")
-    tirar(MINIS, 2, "mini")
-    paletas[ch] = p
-    return p
-end
--- volta { c = letra, t = componente, hp =, u32 = { campo = valor }, f32 = { campo = valor } } ou nil (fica como no jogo)
-local function sortear(semente, id, estagio, permitidas)
-    semente, estagio = math.floor(semente), math.floor(estagio)
-    local pal, reg = paleta(semente, estagio), regiao(estagio)
-    local comuns, minis = {}, {}
-    for c in permitidas:gmatch(".") do
-        local k = CLASSE[c]
-        if k and pal[k.g] and reg >= (k.de or 1) then if k.mini then minis[#minis + 1] = c else comuns[#comuns + 1] = c end end
-    end
-    local lista = comuns
-    if #minis > 0 and dado(100, semente, id, "mini") <= CHANCE_MINI then lista = minis end
-    if #lista == 0 then return nil end
-    local c = com_peso(lista, semente, id, "classe")
-    local k = CLASSE[c]
-    local r = { c = c, t = k.t, mini = k.mini, u32 = {}, f32 = {} }
-    r.hp = math.floor(k.v[reg] * (80 + dado(41, semente, id, "vida") - 1) / 100)
-    if k.m then r.u32[k.m] = k.a[dado(#k.a, semente, id, "aparencia")] end
-    if k.w then
-        local w = k.w[dado(#k.w, semente, id, "arma")]
-        r.u32._EquipWeapon, r.u32._SubWeapon = w[1] or 0, w[2] or 0
-    end
-    for campo, l in pairs(k.c or {}) do r.u32[campo] = l[dado(#l, semente, id, campo)] end
-    for campo, v in pairs(k.f or {}) do r.f32[campo] = v end
-    return r
-end
--- ===== v87: a conta nova. Um jogo comecado antes continua com a de cima (o save guarda os tipos que ja nasceram) =====
 local GRUPO = { V = { "V", "W" }, Z = { "Z", "Y", "X" }, S = { "S", "T", "U" }, N = { "N" }, C = { "C" }, A = { "A" },
     B = { "B", "H", "K", "G", "J" }, R = { "R" }, M = { "M" }, D = { "D" }, L = { "L" }, P = { "P", "I" } }
-local CHANCE3, CHANCE3_ONDA = 8, 4 -- minichefe por inimigo, em cada cem
+local CHANCE3, CHANCE3_ONDA = 8, 4 -- minichefe por inimigo, em cada cem (jogos comecados ate a v90)
+-- v91: vila, castelo, ilha. Nos primeiros inimigos do jogo (4050 a 4059: quase sem bala) continua 8
+local CHANCE5, CHANCE5_ONDA = { 14, 16, 18 }, { 7, 8, 9 }
+local function comeco(estagio) return estagio // 100 == 405 end
+local ORDEM = "VWZYXSTUNCABHKGJRMDLPI"
 local ROUPAS = 5                   -- aparencias diferentes de cada tipo em um lugar: menos modelos para carregar no meio do jogo
 local function tirar3(de, n, ...) -- n grupos diferentes, igual nos dois PCs
     local l = { table.unpack(de) }
@@ -170,9 +204,9 @@ local function tirar3(de, n, ...) -- n grupos diferentes, igual nos dois PCs
     return r
 end
 local paletas3 = {}
-local function paleta3(semente, estagio)
+local function paleta3(semente, estagio, conta)
     local lugar, reg = estagio // 1000, regiao(estagio)
-    local ch = semente .. ":" .. lugar
+    local ch = semente .. ":" .. lugar .. ":" .. (conta < 5 and 4 or 5)
     if paletas3[ch] then return paletas3[ch] end
     -- gente: o tipo que ja e do lugar (aldeao na vila, zelote no castelo, soldado na ilha) sai menos
     local nativo = ({ "V", "Z", "S" })[reg]
@@ -184,50 +218,27 @@ local function paleta3(semente, estagio)
     local g2 = outra[dado(#outra, semente, lugar, "gente2")]
     local b = tirar3({ "N", "C", "A" }, 2, semente, lugar, "bicho")
     local pool = reg == 3 and { "B", "R", "M", "D", "L", "P" } or { "B", "R", "M", "D", "L" }
-    paletas3[ch] = { comuns = { { g1, 5 }, { g2, 5 }, { b[1], 5 }, { b[2], 4 } }, minis = tirar3(pool, 3, semente, lugar, "mini3") }
+    local minis = nil
+    if conta < 5 then minis = tirar3(pool, 3, semente, lugar, "mini3")
+    else -- v91: novistador e cachorro em 4 de cada 5 lugares, a aranha em 2; o regenerador em 13 de cada 20, em todo o jogo
+        local d = dado(5, semente, lugar, "bicho5")
+        b = d <= 3 and { "N", "C" } or d == 4 and { "N", "A" } or { "C", "A" }
+        if dado(2, semente, lugar, "bicho5 ordem") == 2 then b[1], b[2] = b[2], b[1] end
+        local outros = { "B", "R", "M", "D", "L" }
+        if dado(100, semente, lugar, "regenerador") <= 65 then minis = tirar3(outros, 2, semente, lugar, "mini5"); minis[3] = "P"
+        else minis = tirar3(outros, 3, semente, lugar, "mini5") end
+    end
+    paletas3[ch] = { comuns = { { g1, 5 }, { g2, 5 }, { b[1], 5 }, { b[2], 4 } }, minis = minis }
     return paletas3[ch]
 end
 -- ondas: a parasita que anda sozinha pode sumir sem "morrer", e o garrador e a armadura podem ficar parados longe: a onda nunca acabaria
 local FORA_DA_ONDA = { A = true, R = true, D = true, P = true, I = true }
--- escada, muro, janela: o caminho de entrada escolhido pelo jogo so serve para quem tem o corpo e os movimentos de gente
+-- quem tem o corpo e os movimentos de gente (onde o jogo pede isso, a TABELA ja so permite estes)
 local SO_GENTE = { V = true, W = true, Z = true, Y = true, X = true, S = true, T = true, U = true, H = true, K = true, G = true }
 local COMUNS3 = { "V", "Z", "S", "N", "C", "A" }
--- original = grupo do inimigo que esta la ("V", "Z", "S", "C", "N"); onda e caminho = regras acima
-local function sortear3(semente, id, estagio, permitidas, original, onda, caminho)
-    semente, estagio = math.floor(semente), math.floor(estagio)
-    local pal, reg, lugar = paleta3(semente, estagio), regiao(estagio), estagio // 1000
-    local function classes(g) -- as classes do grupo que podem aqui
-        local l = {}
-        for _, c in ipairs(GRUPO[g]) do
-            local k = CLASSE[c]
-            if k and permitidas:find(c, 1, true) and reg >= (k.de or 1) and not (onda and FORA_DA_ONDA[c]) and not (caminho and not SO_GENTE[c]) then l[#l + 1] = c end
-        end
-        return #l > 0 and l or nil
-    end
-    local l, cs = {}, nil
-    if dado(100, semente, id, "mini3") <= (onda and CHANCE3_ONDA or CHANCE3) then
-        for _, g in ipairs(pal.minis) do local x = classes(g); if x then l[#l + 1] = x end end
-        if #l > 0 then cs = l[dado(#l, semente, id, "qual mini")] end
-    end
-    if not cs then
-        local total = 0
-        for _, g in ipairs(pal.comuns) do
-            local x = classes(g[1])
-            if x then l[#l + 1] = { g[1], g[2], x }; total = total + g[2] end
-        end
-        if #l == 0 then -- nenhum dos tipos deste lugar serve neste ponto: vale qualquer comum permitido
-            for _, g in ipairs(COMUNS3) do local x = classes(g); if x then l[#l + 1] = { g, 1, x }; total = total + 1 end end
-        end
-        if #l == 0 then return nil end
-        for vez = 1, 2 do -- saiu o mesmo tipo que ja estava ali: sorteia mais uma vez
-            local x = dado(total, semente, id, "grupo", vez)
-            for _, g in ipairs(l) do x = x - g[2]; if x <= 0 then cs = g; break end end
-            if cs[1] ~= original then break end
-        end
-        cs = cs[3]
-    end
-    local c = com_peso(cs, semente, id, "classe3")
-    local k = CLASSE[c]
+local MINIS3 = { "B", "R", "M", "D", "L", "P" }
+local function ficha3(c, semente, id, estagio) -- a classe escolhida vira { c = letra, t = componente, hp =, u32 =, f32 = }
+    local k, reg, lugar = CLASSE[c], regiao(estagio), estagio // 1000
     local r = { c = c, t = k.t, mini = k.mini, u32 = {}, f32 = {} }
     r.hp = math.floor(k.v[reg] * (80 + dado(41, semente, id, "vida") - 1) / 100)
     if k.m then r.u32[k.m] = k.a[dado(#k.a, semente, lugar, k.g, k.t, "roupa", dado(ROUPAS, semente, id, "aparencia"))] end
@@ -239,13 +250,91 @@ local function sortear3(semente, id, estagio, permitidas, original, onda, caminh
     for campo, v in pairs(k.f or {}) do r.f32[campo] = v end
     return r
 end
-local permitidas_de = nil
-local function permitidas(guid)
-    if not permitidas_de then
-        permitidas_de = {}
-        for cs, l in pairs(TABELA) do for g in l:gmatch("%x%x%x%x%x%x") do permitidas_de[g] = cs end end
+-- original = grupo do inimigo que esta la; onda = regra acima ("grupo" = o que so vai repondo gente, como a praca da vila: la o
+-- regenerador pode, porque nada espera todos morrerem); conta = a versao em que esta campanha comecou. Volta nil se nenhum outro tipo serve (fica como no jogo)
+local function sortear3(semente, id, estagio, permitidas, original, onda, conta)
+    semente, estagio = math.floor(semente), math.floor(estagio)
+    local pal, reg = paleta3(semente, estagio, conta), regiao(estagio)
+    local nova = conta >= 5
+    local function classes(g) -- as classes do grupo que podem aqui
+        local l = {}
+        for _, c in ipairs(GRUPO[g]) do
+            local k = CLASSE[c]
+            local pode = k and permitidas:find(c, 1, true) and reg >= (k.de or 1) and not (onda and FORA_DA_ONDA[c])
+            if c == "P" and reg < 3 then pode = nova and permitidas:find("P", 1, true) and not comeco(estagio) and (not onda or onda == "grupo" and reg == 1) end
+            if pode then l[#l + 1] = c end
+        end
+        return #l > 0 and l or nil
     end
-    return permitidas_de[guid:lower():gsub("-", ""):sub(1, 6)]
+    local function dos(grupos, sem) -- as classes de cada um destes grupos, fora o grupo que ja esta ali
+        local l = {}
+        for _, g in ipairs(grupos) do local x = g ~= sem and classes(g); if x then l[#l + 1] = x end end
+        return l
+    end
+    local era_mini = false
+    for _, g in ipairs(MINIS3) do if g == original then era_mini = true end end
+    local l, cs = nil, nil
+    -- um minichefe do jogo da lugar a outro minichefe; um inimigo comum vira minichefe de vez em quando
+    local chance = onda and CHANCE3_ONDA or CHANCE3
+    if nova and not comeco(estagio) then chance = (onda and CHANCE5_ONDA or CHANCE5)[reg] end
+    if era_mini or dado(100, semente, id, "mini3") <= chance then
+        l = dos(pal.minis, era_mini and original or nil)
+        if #l == 0 and era_mini then l = dos(MINIS3, original) end
+        if #l > 0 then cs = l[dado(#l, semente, id, "qual mini")] end
+    end
+    if not cs then
+        local total = 0
+        l = {}
+        for _, g in ipairs(pal.comuns) do
+            local x = classes(g[1])
+            if x then l[#l + 1] = { g[1], g[2], x }; total = total + g[2] end
+        end
+        if #l == 0 or (#l == 1 and l[1][1] == original) then -- nenhum outro tipo deste lugar serve neste ponto: vale qualquer comum permitido
+            l, total = {}, 0
+            for _, g in ipairs(COMUNS3) do local x = g ~= original and classes(g); if x then l[#l + 1] = { g, 1, x }; total = total + 1 end end
+        end
+        if #l > 0 then
+            for vez = 1, 2 do -- saiu o mesmo tipo que ja estava ali: sorteia mais uma vez
+                local x = dado(total, semente, id, "grupo", vez)
+                for _, g in ipairs(l) do x = x - g[2]; if x <= 0 then cs = g; break end end
+                if cs[1] ~= original then break end
+            end
+            cs = cs[3]
+        else
+            l = dos(MINIS3, original)
+            if #l == 0 then return nil end
+            cs = l[dado(#l, semente, id, "qual mini")]
+        end
+    end
+    return ficha3(com_peso(cs, semente, id, "classe3"), semente, id, estagio)
+end
+-- o save guarda este inimigo como outro tipo (ex.: "Ch1d3z0"): ele continua sendo esse tipo, mesmo que a conta tenha mudado
+local function do_save(semente, id, estagio, tipo)
+    semente, estagio = math.floor(semente), math.floor(estagio)
+    for vez = 1, 2 do
+        local l = {}
+        for c in ORDEM:gmatch(".") do
+            local k = CLASSE[c]
+            if k and (k.mini == true) == (vez == 2) and regiao(estagio) >= (k.de or 1) and (k.t == ALDEAO and "Ch1c0z0" or k.t:match("chainsaw%.(Ch%w-)SpawnParam")) == tipo then l[#l + 1] = c end
+        end
+        if #l > 0 then return ficha3(com_peso(l, semente, id, "classe3"), semente, id, estagio) end
+    end
+end
+local ficha_de = nil
+-- { grupo do original, letras permitidas } ou nil e o motivo de ficar como no jogo
+local function permitidas(guid)
+    if not ficha_de then
+        ficha_de = {}
+        for ch, l in pairs(TABELA) do
+            local o, cs = ch:match("^(%a)_(%a+)$")
+            local f = { o, cs }
+            for g in l:gmatch("%x%x%x%x%x%x") do ficha_de[g] = f end
+        end
+        for motivo, l in pairs(FICA) do for g in l:gmatch("%x%x%x%x%x%x") do ficha_de[g] = motivo end end
+    end
+    local f = ficha_de[guid:lower():gsub("-", ""):sub(1, 6)]
+    if type(f) == "table" then return f end
+    return nil, f or "fora da tabela"
 end
 
 -- ===== o que esta ligado, e a semente de cada campanha =====
@@ -269,7 +358,7 @@ end
 local quadro = 0
 local pausado = false       -- o jogo recusou as trocas: nada mais e trocado nesta sessao
 local ativo = nil           -- semente da campanha aberta, ou nil (inimigos normais)
-local conta_v = VERSAO      -- conta do sorteio desta campanha (a versao em que ela comecou)
+local conta_v = VERSAO      -- conta do sorteio desta campanha (a versao em que ela comecou; 4 = ate a v90)
 local campanha = nil        -- guid da campanha aberta
 -- v85: como o jogo funciona (lido no re4.exe): todo jogo novo passa por CampaignManager.initializeForStartingCampaign, que
 -- cria um CampaignUniqueGuid novo. Carregar um save tambem passa por ela, mas de DENTRO do onApplyLoadedGameSaveData, e em
@@ -314,7 +403,7 @@ local function dele()
     -- o primeiro pacote depois de abrir o mod e o que ficou no disco da ultima sessao: so vale a partir do segundo
     if not r or not coop_remoto_chegou or (coop_remoto_seq or 2) < 2 or os.clock() - coop_remoto_chegou > 3 then return nil end
     if type(r.al) ~= "table" then return false end
-    return { v = r.al[1], l = r.al[2] == 1, s = math.floor(tonumber(r.al[3]) or 0), f = r.al[4] == 1, k = type(r.al[5]) == "table" and r.al[5] or nil, c = tonumber(r.al[6]) or tonumber(r.al[1]) or 0 }
+    return { v = r.al[1], l = r.al[2] == 1, s = math.floor(tonumber(r.al[3]) or 0), f = r.al[4] == 1, k = type(r.al[5]) == "table" and r.al[5] or nil, c = tonumber(r.al[6]) }
 end
 coop_extras = coop_extras or {}
 local function minha() return not pausado and ativo or 0 end
@@ -496,7 +585,7 @@ local function aplicar(p, r, veio_de_fora)
     for campo, v in pairs(r.u32) do escrever(p, campo, v) end
     for campo, v in pairs(r.f32) do escrever(p, campo, v, true) end
     for _, campo in ipairs({ "_RandamizeMontageID", "_RandomMontageID", "_FixedVoiceID", "_ParasiteSetting", "_ForceParasiteAppearance", "_ParasiteAppearanceProbability", "_IsUseNoDamageCtrlFlag" }) do escrever(p, campo, 0) end
-    if ORIGINAL[r.t] == "Ch1c0" then
+    if familia(r.t) == "Ch1c0" then
         local papel = campo_de(p, "_RolePatternHash")
         -- papel de outro bicho nao serve para gente; e o 3243946825 deixava o zelote invencivel (visto no BioRand)
         if veio_de_fora then
@@ -564,98 +653,53 @@ end
 local function cadastrado(ctx) return gerente("CharacterManager"):call("getSpawnParamRef", ctx) end
 local function mesma(a, b) return a ~= nil and b ~= nil and a:get_address() == b:get_address() end
 local function existe(o) return o:read_qword(0x10) ~= 0 end -- falso quando a area foi embora e levou o componente
-local function tem_guid(p, nome)
-    local c = campo_de(p, nome)
-    if not c then return false end
-    for i = 0, 12, 4 do if p:read_dword(c[1] + i) ~= 0 then return true end end
-    return false
-end
-local function cheia(l) return l ~= nil and l:get_size() > 0 end
--- alvos de parasitas da area: o jogo ja prendeu um ao outro
-local alvos, alvos_em = {}, -1
-local function alvo_de_parasita(go)
-    if alvos_em == 1 then return alvos[go:get_address()] end -- volta a -1 quando outro inimigo entra no cadastro
-    alvos, alvos_em = {}, 1
-    for _, it in ipairs(gerente("CharacterManager"):call("get_CharacterSpawnParamDB"):get_field("_entries"):get_elements()) do
-        local o = it:get_field("value")
-        if o and existe(o) and o:get_type_definition():get_full_name() == "chainsaw.Ch1e0z0SpawnParam" then
-            local alvo = o:call("get_TargetSpawnParamGameObject")
-            if alvo then alvos[alvo:get_address()] = true end
-        end
-    end
-    return alvos[go:get_address()]
-end
--- volta o motivo, ou nil. Regra e nao lista de numeros: vale para qualquer area
-local function amarrado(p, go, fam)
-    if alvo_de_parasita(go) then return "ligado a outro" end
-    if fam ~= "Ch1c0" then
-        if fam == "Ch1d2" and tem_guid(p, "_DeathNotifyFlag_Ch1d2z0") then return "a morte dele aciona algo" end
-        if fam == "Ch1d3" and (tem_guid(p, "_DeathEraseNotifyFlag") or tem_guid(p, "_KillZoneNotifyFlag") or p:read_qword(campo_de(p, "_Ch1d3z0BattleController")[1]) ~= 0) then return "ligado a outro" end
-        return nil
-    end
-    if p:read_qword(campo_de(p, "_ParasiteTypeCSpawnParamObj")[1]) ~= 0 or cheia(p:get_field("_ParasiteTypeCSpawnParamObjArray")) then return "ligado a outro" end
-    local cerco = p:get_field("_SiegeEntryPoint")
-    if cerco and cerco:call("ToString()") ~= "FFFFFFFF" then return "ligado a outro" end
-    if p:get_field("_SpTypeSetting") ~= 0 or p:get_field("_IsUseFixedTurretRange") == true then return "tem roteiro proprio" end
-    local acao, ataque = campo_de(p, "_FlagActionHash"), campo_de(p, "_ForceFirstAttackActionHash")
-    if p:read_dword(acao[1]) ~= P0 or p:read_dword(ataque[1]) ~= P0 then return "tem roteiro proprio" end
-    if cheia(p:get_field("_FlagOnInfoArray")) or cheia(p:get_field("_UniqueVoiceSettings")) then return "tem roteiro proprio" end
-    return nil
-end
--- pode trocar este? volta o sorteio, ou nil e o motivo
-local GRUPO_DE = { ["chainsaw.Ch1c0SpawnParamCommon"] = "V", ["chainsaw.Ch1c0z0SpawnParam"] = "V", ["chainsaw.Ch1c0z1SpawnParam"] = "Z",
-    ["chainsaw.Ch1c0z2SpawnParam"] = "S", ["chainsaw.Ch1d2z0SpawnParam"] = "C", ["chainsaw.Ch1d3z0SpawnParam"] = "N" }
+-- pode trocar este? volta o sorteio, ou nil e o motivo. As regras de quem pode virar o que sao da TABELA e da FICA
 local function avaliar(p)
     -- sobra de uma area que ja foi embora (ficha ainda no cadastro, componente morto): qualquer leitura nele da erro
     if not existe(p) then return nil, "ja foi embora" end
     local go = p:call("get_GameObject")
     if not go then return nil, "sumiu" end
-    local fam = ORIGINAL[p:get_type_definition():get_full_name()]
-    if not fam then return nil, "tipo" end
-    if PROIBIDO[p:get_type_definition():get_full_name()] or CHEFE[p:call("get_CharacterKindID")] then return nil, "chefe" end
+    local tn = p:get_type_definition():get_full_name()
+    local eu = ORIGINAL[tn]
+    if not eu then return nil, "tipo" end
+    if PROIBIDO[tn] or CHEFE[p:call("get_CharacterKindID")] then return nil, "chefe" end
     -- so o "pronto" (RequestedReady) nao conta: ele so diz que a area esta perto, e nada foi criado ainda
     if p:get_field("RequestedSpawn") or p:get_field("CreateBodyRequestID") ~= -1 or p:get_field("CreateHeadRequestID") ~= -1 then return nil, "ja nasceu" end
-    local cs = permitidas(tostring(go:call("ToString()")):match("@([%x%-]+)%]") or "")
-    if not cs then return nil, "fora da tabela" end
     local ctx = p:call("get_ContextID")
     if not ctx then return nil, "sem numero" end
     if not mesma(cadastrado(ctx), p) then return nil, "numero repetido" end
-    local ja = feito[ctx:call("ToString()")]
+    local id = ctx:call("ToString()")
+    local ja = feito[id]
     if criados[p:get_address()] or (ja and existe(ja)) then return nil, "ja sorteado" end
-    if p:call("checkDropKeyItem()") == true then return nil, "item importante" end
-    local ok, tem = pcall(function() return fam == "Ch1c0" and p:get_field("_isHaveItem") end)
-    if ok and tem then return nil, "carrega item" end
-    if p:call("get_DeathNotifyFlag"):call("ToString()"):find("[1-9a-f]") then return nil, "a morte dele aciona algo" end
-    if fam == "Ch1d3" then -- novistador de parede ou teto: outro bicho nasceria torto
-        local q = go:call("get_Transform"):call("get_Rotation")
-        if 1 - 2 * (q.x * q.x + q.z * q.z) < 0.9 then return nil, "na parede" end
-    end
     local ctl = nascedouro(go)
-    if not ctl then return nil, "sem controlador" end
-    local tc = ctl:get_type_definition():get_full_name()
-    local onda = tc == "chainsaw.CharacterSpawnWaveController"
-    if tc ~= "chainsaw.CharacterSpawnController" and (not onda or conta_v < 3) then return nil, "onda" end
-    local r
-    if conta_v < 3 then r = sortear(ativo, ctx:call("ToString()"), p:get_field("_StageID"), cs)
-    else
-        local pre = campo_de(p, "_PreFirstForceMovePatternHash")
-        local caminho = pre ~= nil and p:read_dword(pre[1]) ~= PF and p:read_dword(pre[1]) ~= 0
-        if caminho and fam ~= "Ch1c0" then return nil, "entrada propria" end
-        r = sortear3(ativo, ctx:call("ToString()"), p:get_field("_StageID"), cs, GRUPO_DE[p:get_type_definition():get_full_name()], onda, caminho)
+    local tc = ctl and ctl:get_type_definition():get_full_name()
+    -- na onda e no grupo que vai repondo gente (CharacterSpawnPointController), o proximo so vem quando um destes morre
+    local onda = ctl ~= nil and tc ~= "chainsaw.CharacterSpawnController" and (tc == "chainsaw.CharacterSpawnPointController" and "grupo" or true)
+    local f, motivo = permitidas(tostring(go:call("ToString()")):match("@([%x%-]+)%]") or "")
+    -- o script foi recarregado com o jogo aberto: este aqui ja e o trocado
+    if f and f[1] ~= eu.g then
+        feito[id] = p
+        if not trocou[id] then
+            local r = sortear3(ativo, id, p:get_field("_StageID"), f[2], f[1], onda, conta_v)
+            if not (r and prefixo(r.t) == prefixo(tn)) then r = do_save(ativo, id, p:get_field("_StageID"), prefixo(tn)) end
+            trocou[id] = { c = r and r.c or eu.g, onda = onda, k = KIND[f[1]] }
+        end
+        return nil, "ja trocado"
     end
-    if not r then return nil, "nada combina" end
-    r.onda = onda
-    -- o save guarda a vida de cada inimigo num formato do tipo dele: se ja existe um guardado de OUTRO tipo, nao mexe
-    local nb = guardado(p)
-    local pm = prefixo(p:get_type_definition():get_full_name())
-    if nb and nb == pm and nb ~= prefixo(r.t) then return nil, "guardado como o original" end
-    if nb and nb ~= pm and nb ~= prefixo(r.t) then return nil, "guardado como outro tipo" end
-    -- save que a v85 ja sorteou: ele esta guardado como o tipo novo, entao continua trocado
-    if not (nb and nb ~= pm and nb == prefixo(r.t)) then
-        local preso = amarrado(p, go, fam)
-        if preso then return nil, preso end
+    local r = f and sortear3(ativo, id, p:get_field("_StageID"), f[2], f[1], onda, conta_v)
+    -- o save guarda a vida de cada inimigo num formato do tipo dele: quem ja esta guardado continua do tipo guardado
+    local nb, pm = guardado(p), prefixo(tn)
+    if nb and not (r and prefixo(r.t) == nb) then
+        if nb == pm then return nil, "guardado como o original" end
+        r = do_save(ativo, id, p:get_field("_StageID"), nb)
+        if not r then return nil, "guardado como outro tipo" end
+    elseif not nb then
+        if not f then return nil, motivo end
+        if p:call("checkDropKeyItem()") == true then return nil, "item da historia" end
+        if not ctl then return nil, "sem controlador" end
+        if not r then return nil, "nada combina" end
     end
-    r.ctl, r.go, r.fam, r.id = ctl, go, fam, ctx:call("ToString()")
+    r.onda, r.ctl, r.go, r.fam, r.id, r.k = onda, ctl, go, eu.f, id, eu.k
     return r
 end
 local function soltar(a) if segura[a] then segura[a] = nil; n_segura = n_segura - 1 end end
@@ -700,10 +744,13 @@ local function comecar(x)
     if pausado then motivo = "pausado" else r, motivo = avaliar(x.p) end
     local meu = r and x.p:get_type_definition():get_full_name()
     local mesmo = r and (meu == r.t or (r.t == ALDEAO and meu == "chainsaw.Ch1c0z0SpawnParam"))
+    if r and not mesmo and not r.ctl then r, motivo = nil, "sem controlador" end
     if r and not mesmo and not pode_criar(r.id, r.go) then r, motivo = nil, "limite" end
     if not r then
         conta.normais = conta.normais + 1
-        motivos[motivo] = (motivos[motivo] or 0) + 1
+        local okc, tc = pcall(function() local c = nascedouro(x.p:call("get_GameObject")); return c and c:get_type_definition():get_name() end)
+        local ch = motivo .. " [" .. (okc and tc or "sem controlador") .. "]"
+        motivos[ch] = (motivos[ch] or 0) + 1
         if (motivo == "ja nasceu" or motivo == "guardado como o original") and #mantidos < 80 then
             local okm, id = pcall(function() return x.p:call("get_ContextID"):call("ToString()") end)
             if okm and type(id) == "string" then mantidos[#mantidos + 1] = id end
@@ -722,7 +769,13 @@ local function comecar(x)
     criando = true
     local okc, n = pcall(function() return r.go:call("createComponent(System.Type)", sdk.typeof(r.t)) end)
     criando = false
-    if not okc or not n then error("createComponent " .. r.t) end
+    if not okc or not n then -- o jogo as vezes nao tem um componente livre desse tipo na hora: tenta de novo daqui a pouco
+        x.vezes = (x.vezes or 0) + 1
+        vezes[r.go:get_address()].n = vezes[r.go:get_address()].n - 1
+        if x.vezes < 4 then x.espera = os.clock() + 1.5; return end
+        if #mantidos < 80 then mantidos[#mantidos + 1] = r.id end
+        error("createComponent " .. r.t .. ", 4 tentativas")
+    end
     n = n:add_ref()
     criados[n:get_address()] = true
     x.n, x.r, x.q = n, r, quadro
@@ -730,8 +783,9 @@ local function comecar(x)
     if n:get_field("StatusMutex") == nil then n:call(".ctor()") end
     copiar(x.p, n, "chainsaw.CharacterSpawnParam")
     copiar(x.p, n, "chainsaw.EnemySpawnParam")
-    if r.fam == "Ch1c0" and ORIGINAL[r.t] == "Ch1c0" then copiar(x.p, n, ALDEAO) end
-    completar(n, r.fam == "Ch1c0" and ORIGINAL[r.t] == "Ch1c0" and x.p or nil, 3)
+    local gente = r.fam == "Ch1c0" and familia(r.t) == "Ch1c0"
+    if gente then copiar(x.p, n, ALDEAO) end
+    completar(n, gente and x.p or nil, 3)
     aplicar(n, r, r.fam ~= "Ch1c0")
     -- v86: o cadastro do jogo recusa uma segunda ficha com o mesmo numero (Dictionary.Add), e o personagem nasce com a que
     -- estiver la. Na v85 ficava a do original: o colmillos nascia com a ficha de um aldeao e o jogo travava.
@@ -771,7 +825,7 @@ local function terminar(x)
         n:call("set_StatusFlag", n:call("get_StatusFlag") | fl)
         contar(x.r)
         feito[x.r.id] = n
-        trocou[x.r.id] = { c = x.r.c, onda = x.r.onda }
+        trocou[x.r.id] = { c = x.r.c, onda = x.r.onda, k = x.r.k }
         if x.r.onda then conta.ondas = (conta.ondas or 0) + 1 end
         L(x.r.id .. " " .. p:get_type_definition():get_name() .. " > " .. x.r.t:match("chainsaw%.(.*)") .. " (" .. x.r.c .. ") vida " .. x.r.hp .. (x.r.onda and " onda" or ""))
         x.passo = quadro
@@ -884,6 +938,7 @@ local function trabalhar()
             local feito, e = true, nil
             if x.n then feito, e = pcall(terminar, x)
             elseif not ativo then x.fim = true; soltar(x.a)
+            elseif x.espera and os.clock() < x.espera then -- ainda nao
             elseif novas == 0 or (novas < 12 and os.clock() - t0 < limite) then novas = novas + 1; feito, e = pcall(comecar, x) end
             if not feito then pcall(desistir, x, e) end
         end
@@ -920,6 +975,26 @@ end
 
 -- os ganchos so entram quando existe algum jogo com sorteio (ou a opcao esta ligada): sem isso, custo zero
 local ganchos = false
+local erro_conta = false
+local function numero_de(v) -- um enum pode vir como numero ou embrulhado
+    if type(v) == "number" then return v end
+    for _, n in ipairs({ "value__", "m_value", "mValue" }) do
+        local ok, x = pcall(v.get_field, v, n)
+        if ok and type(x) == "number" then return x end
+    end
+end
+local function conta_tipo(contador, tipo) -- o contador de mortos conta este tipo?
+    local l = contador:get_field("_CountTargetIDs")
+    if not l then return false end
+    local arr = l:get_type_definition():get_full_name():find("%[%]$") ~= nil
+    tipo = numero_de(tipo)
+    for i = 0, (arr and l:get_size() or l:call("get_Count")) - 1 do
+        local v = numero_de(arr and l:get_element(i) or l:call("get_Item", i))
+        if v == nil then error("tipo do contador ilegivel") end
+        if v == tipo then return true end
+    end
+    return false
+end
 local function por_ganchos()
     if ganchos then return end
     ganchos = true
@@ -932,7 +1007,6 @@ local function por_ganchos()
             pcall(conferir_campanha)
             if nossos[a] then nossos[a] = nil; return end -- o componente novo se cadastrando
             if not ativo then return end
-            alvos_em = -1
             pcall(function() enfileirar(sdk.to_managed_object(args[3]), a) end)
         end, function(r) return r end)
         -- enquanto a troca nao termina, o original espera (o jogo tenta de novo no quadro seguinte)
@@ -941,6 +1015,30 @@ local function por_ganchos()
                 if n_segura > 0 and segura[sdk.to_int64(args[2])] then return sdk.PreHookResult.SKIP_ORIGINAL end
             end, function(r) return r end)
         end
+        -- v89: varios lugares (a praca, a cabana, a ilha) contam os mortos pelo TIPO: "15 aldeoes". Um zelote no lugar de um
+        -- aldeao nao contava, e o reforco ou a porta nao vinha. O trocado conta como o inimigo que estava ali, e so como ele.
+        local soltou = nil
+        sdk.hook(sdk.find_type_definition("chainsaw.DeadEnemyCounter"):get_method("notifyDead"), function(args)
+            soltou = nil
+            if not next(trocou) then return end
+            local ok2, pula = pcall(function()
+                local c = sdk.to_managed_object(args[3])
+                local tr = trocou[c:call("get_SpawnerID"):call("ToString()")]
+                if not tr or not tr.k then return end
+                local este = sdk.to_managed_object(args[2])
+                if este:get_field("_HasCountTargetIDs") ~= true then return end
+                local era, agora = conta_tipo(este, tr.k), conta_tipo(este, c:call("get_KindID"))
+                if era == agora then return end
+                if not era then return true end
+                este:set_field("_HasCountTargetIDs", false)
+                soltou = este
+            end)
+            if not ok2 and not erro_conta then erro_conta = true; L("conta de mortos: " .. tostring(pula):sub(1, 200)) end
+            if ok2 and pula then return sdk.PreHookResult.SKIP_ORIGINAL end
+        end, function(r)
+            if soltou then local e = soltou; soltou = nil; pcall(e.set_field, e, "_HasCountTargetIDs", true) end
+            return r
+        end)
         local dono = nil
         sdk.hook(sdk.find_type_definition("chainsaw.CharacterSpawnController"):get_method("updateSpawnTargets"), function(args)
             dono = next(novo_de) and args[2] or nil
@@ -983,7 +1081,7 @@ re.on_frame(function()
             avisar(TR("Este jogo já tinha começado. Para sortear os inimigos nele: F10 > Inimigos", "This game had already started. To shuffle its enemies: F10 > Enemies"), 12, 0xFF66CCEE)
         end
         local d = dele()
-        local sementes = d ~= nil and ((d and d.s or 0) ~= minha() or (minha() > 0 and d and (d.c < 3) ~= (conta_v < 3))) and campanha ~= nil
+        local sementes = d ~= nil and ((d and d.s or 0) ~= minha() or (minha() > 0 and d and (d.v ~= VERSAO or ((d.c or 0) < 5) ~= (conta_v < 5)))) and campanha ~= nil
         tipos_diferem = false
         if d and d.k and ativo then
             local alvo = nil
@@ -1004,7 +1102,7 @@ re.on_frame(function()
             difere_desde = difere_desde or os.clock()
             if not difere_avisado and os.clock() - difere_desde > 5 then
                 difere_avisado = true
-                L("sorteios diferentes: meu " .. tostring(ativo) .. ", dele " .. tostring(d and d.s))
+                L("sorteios diferentes: meu " .. tostring(ativo) .. " (v" .. VERSAO .. "), dele " .. tostring(d and d.s) .. " (v" .. tostring(d and d.v) .. ")")
                 avisar(TR("Vocês estão com inimigos diferentes. Veja F10 > Inimigos.", "You two have different enemies. See F10 > Enemies."), 8, 0xFF66CCEE)
             end
         end
@@ -1040,7 +1138,7 @@ function coop_aleatorio_menu(U)
         end
         if ativo then
             U.info(TR("Este jogo está com inimigos aleatórios.", "This game has random enemies."), U.VERDE)
-            if conta_v < 3 then U.info(TR("Este jogo começou numa versão antiga do mod. A mistura nova vale no próximo jogo novo.", "This game started on an older version of the mod. The new mix applies to your next new game."), U.AMARELO) end
+            if conta_v < 5 then U.info(TR("Este jogo começou numa versão antiga do mod. A mistura nova vale no próximo jogo novo.", "This game started on an older version of the mod. The new mix applies to your next new game."), U.AMARELO) end
             if #mantidos > 0 then U.info(TR("Quem já apareceu fica como estava. A troca começa nos próximos.", "Anyone already on the map stays the same. The swaps start with the next ones.")) end
             U.info(TR("Abra este save sempre com o mod ligado.", "Always open this save with the mod on."), U.AMARELO)
         elseif esperando then
@@ -1057,7 +1155,7 @@ function coop_aleatorio_menu(U)
                 U.info(TR("Este jogo continua com os inimigos normais. O sorteio vale no próximo jogo novo.", "This game keeps its regular enemies. The shuffle applies to your next new game."), U.AMARELO)
             end
         end
-        if d == false and (ativo or dados.ligado) then
+        if (d == false or (d and d.v ~= VERSAO)) and (ativo or dados.ligado) then
             U.info(TR("Seu parceiro está numa versão antiga do mod e não recebe o sorteio.", "Your partner has an older version of the mod and can't get the shuffle."), U.VERMELHO)
         elseif difere_avisado then
             U.info(TR("Vocês estão em jogos com inimigos diferentes. Comecem um jogo novo juntos.", "You're in games with different enemies. Start a new game together."), U.VERMELHO)
@@ -1099,4 +1197,4 @@ re.on_frame(function()
     idi_feito = true
     for k, v in pairs(IDI) do if not coop_idiomas_txt[k] then coop_idiomas_txt[k] = v end end
 end)
-if coop_aleatorio_teste then coop_aleatorio_teste.sortear3, coop_aleatorio_teste.sortear, coop_aleatorio_teste.TABELA, coop_aleatorio_teste.CLASSE, coop_aleatorio_teste.CHEFE, coop_aleatorio_teste.estado = sortear3, sortear, TABELA, CLASSE, CHEFE, function() return { ativo = ativo, conta_v = conta_v, parados = parados, esperando = esperando, conta = conta, fila = #fila, segura = n_segura, campanha = campanha, dados = dados } end end
+if coop_aleatorio_teste then coop_aleatorio_teste.sortear3, coop_aleatorio_teste.FICA, coop_aleatorio_teste.TABELA, coop_aleatorio_teste.CLASSE, coop_aleatorio_teste.CHEFE, coop_aleatorio_teste.estado = sortear3, FICA, TABELA, CLASSE, CHEFE, function() return { ativo = ativo, trocou = trocou, conta_v = conta_v, parados = parados, esperando = esperando, conta = conta, fila = #fila, segura = n_segura, campanha = campanha, dados = dados } end end

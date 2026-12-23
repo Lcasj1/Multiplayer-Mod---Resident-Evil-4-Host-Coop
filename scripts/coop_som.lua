@@ -366,6 +366,18 @@ local ARQ_VOZ = {
     Luis = { "_Mercenaries" .. PASTA_VOZ .. "chi1.user", "_Chainsaw" .. PASTA_VOZ .. "cha3.user" },         -- reserva: o da campanha
     Krauser = { "_Mercenaries" .. PASTA_VOZ .. "chi2.user" },
     HUNK = { "_Mercenaries" .. PASTA_VOZ .. "chi3.user" },
+    Wesker = { "_Mercenaries" .. PASTA_VOZ .. "chi5.user" },
+    Salazar = { "_Chainsaw" .. PASTA_VOZ .. "chf6.user" },                                                  -- o da luta com ele
+}
+-- v90: o Salazar nao e jogavel, entao os gatilhos dele tem outros numeros. Aqui vao direto os eventos das falas curtas dele:
+-- gemido de menos de 1 s no dano leve e grito de 2 a 3 s no resto (as outras falas da luta passam de 5 s).
+local SLZ_GEMIDO, SLZ_GRITO = 439532877, 1062968888 -- play_chf6_vo_act_slzr_atk_s e play_chf6_vo_act_slzr_dmg_l
+local EVENTO_VOZ = {
+    Salazar = {
+        [419213464] = SLZ_GEMIDO, [312934744] = SLZ_GRITO, [712466065] = SLZ_GRITO, [3894467164] = SLZ_GRITO, [788245862] = SLZ_GRITO,
+        [1173674411] = SLZ_GRITO, [747765203] = SLZ_GRITO, [895965152] = SLZ_GRITO, [2793847304] = SLZ_GRITO, [988011787] = SLZ_GRITO,
+        [667389037] = SLZ_GRITO, [4083469745] = SLZ_GRITO, [1773445295] = SLZ_GRITO, [3136955154] = SLZ_GRITO,
+    },
 }
 -- o personagem nao tem essa voz: usa a mais parecida dele
 local VOZ_PARECIDA = {
@@ -396,6 +408,16 @@ local function voz_de(nome)
             for _, x in ipairs(v.ud:get_field("_UserDataList"):get_elements()) do
                 pcall(function()
                     for _, ti in ipairs(x:get_field("_TriggerInfoList"):get_field("_items"):get_elements()) do
+                        if ti and EVENTO_VOZ[nome] and cabeca_hash ~= 0 and not next(v.lista) then
+                            for id, e in pairs(EVENTO_VOZ[nome]) do
+                                local copia = ti:call("MemberwiseClone"):add_ref()
+                                copia:set_field("_TriggerId", id)
+                                copia:set_field("_EventId", e)
+                                copia:set_field("_OffsetJointHash", cabeca_hash)
+                                v.lista[id] = copia
+                                n = n + 1
+                            end
+                        end
                         local id = ti and ti:get_field("_TriggerId")
                         local e = id and VOZ_DANO[id] and ti:get_field("_EventId") or 0
                         if e ~= 0 and e ~= 4294967295 and not v.lista[id] then v.lista[id] = ti:add_ref(); n = n + 1 end

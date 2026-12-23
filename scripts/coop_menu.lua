@@ -869,7 +869,7 @@ local function janela(LW, LH)
     escrever("RE4", x + 22 * S, y + 17 * S, BRANCO, 27 * S, true)
     local tw = medir("RE4", 27 * S, true)
     escrever("CO-OP", x + 27 * S + tw, y + 17 * S, ac(1, 1.12), 27 * S, true)
-    escrever("v88", x + 23 * S, y + 47 * S, APAGADO, 13 * S)
+    escrever("v91", x + 23 * S, y + 47 * S, APAGADO, 13 * S)
 
     -- abas
     local ay = y + 82 * S
