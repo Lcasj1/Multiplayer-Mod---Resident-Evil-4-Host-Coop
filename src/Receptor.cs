@@ -13,8 +13,12 @@ using System.Threading;
 static class Receptor
 {
     static UdpClient udp;
-    public static IPEndPoint destino;   // null = ainda sem parceiro (hospedando, esperando)
-    public static bool Hospedando;      // hospedar: o parceiro e quem mandar pacote primeiro
+    // correcao auditoria: volatile - destino/Hospedando sao escritos pelas duas threads (ponte e receptora)
+    public static volatile IPEndPoint destino;   // null = ainda sem parceiro (hospedando, esperando)
+    public static volatile bool Hospedando;      // hospedar: o parceiro e quem mandar pacote primeiro
+    public static long Ignorados;                // pacotes de terceiros descartados com o parceiro ativo
+    public static string IgnoradosDe = "";       // endereco do ultimo terceiro descartado
+    public static long GravFalhas;               // pacotes que o disco nao gravou (mostrado na janela)
     static string remote;
     static readonly Stopwatch relogio = Stopwatch.StartNew();
     static double ping = -1, pingMedio = -1;
@@ -22,6 +26,16 @@ static class Receptor
     public static long Rec;
     public static long PingPicos;       // v57: quantos pings passaram de 80 ms (mostrado na janela)
     public static double PingMaior = -1;
+    static int ultLogRede;
+
+    // correcao auditoria: erro de rede visivel, no maximo 1 a cada 5 s (antes o catch engolia tudo)
+    public static void LogRede(string onde, string msg)
+    {
+        int ag = Environment.TickCount;
+        if (ag - ultLogRede < 5000) return;
+        ultLogRede = ag;
+        Console.WriteLine("[rede] " + onde + ": " + msg);
+    }
 
     // Hospedando: so vira parceiro quem devolve, no PONG, o numero que mandamos no PING para o endereco dele. Assim um pacote
     // solto da internet (ou com endereco falso) nao toma a sessao nem faz este PC mandar dados para um desconhecido.
@@ -38,7 +52,12 @@ static class Receptor
         long agora = relogio.ElapsedMilliseconds;
         bool atual = d != null && d.Equals(de);
         // ja ha um parceiro ativo; so ele pode trocar de porta (abriu o programa de novo)
-        if (!atual && d != null && !d.Address.Equals(de.Address) && agora - ultimoDele < 5000) return false;
+        if (!atual && d != null && !d.Address.Equals(de.Address) && agora - ultimoDele < 5000)
+        {
+            // correcao auditoria: com o parceiro ativo, pacote de outro endereco = terceiro (contador no console)
+            Ignorados++; IgnoradosDe = de.Address.ToString();
+            return false;
+        }
         if (Comeca(p, "PONG") && p.Length >= 12)
         {
             byte[] n = Numero(de);
@@ -117,7 +136,11 @@ static class Receptor
                     ultimoRec = relogio.ElapsedMilliseconds;
                 }
             }
-            catch { Thread.Sleep(1); }
+            catch (Exception e)
+            {
+                LogRede("receber", e.Message);
+                Thread.Sleep(1);
+            }
         }
     }
 
@@ -128,7 +151,7 @@ static class Receptor
     static long contador;
 
     // grava inteiro num arquivo temporario e troca de nome por cima do certo. Se o jogo estiver lendo naquela hora
-    // (a troca falha enquanto o arquivo esta aberto), tenta de novo a cada 1 ms; depois de 15 tentativas grava direto.
+    // (a troca falha enquanto o arquivo esta aberto), tenta de novo a cada 1 ms; depois de 30 tentativas grava direto.
     public static bool GravarInteiro(string arq, byte[] p)
     {
         string tmp = arq + ".tmp";
@@ -172,11 +195,13 @@ static class Receptor
             byte[] p;
             lock (trava) { p = pendente; pendente = null; }
             if (p == null) continue;
+            // correcao auditoria: gravao falhou -> conta (antes o pacote sumia em silencio e o boneco congelava)
             if (GravarInteiro(remote, p))
             {
                 contador++;
-                GravarInteiro(arqN, System.Text.Encoding.ASCII.GetBytes("{\"n\":" + contador + "}"));
+                if (!GravarInteiro(arqN, System.Text.Encoding.ASCII.GetBytes("{\"n\":" + contador + "}"))) GravFalhas++;
             }
+            else GravFalhas++;
         }
     }
 
@@ -189,7 +214,7 @@ static class Receptor
             Array.Copy(BitConverter.GetBytes(relogio.ElapsedTicks), 0, pg, 4, 8);
             if (destino != null) udp.Send(pg, pg.Length, destino);
         }
-        catch { }
+        catch (Exception e) { LogRede("ping", e.Message); }
     }
 
     static bool Vivo()

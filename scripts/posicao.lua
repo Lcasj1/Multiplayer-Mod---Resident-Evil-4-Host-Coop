@@ -27,7 +27,8 @@ local function ler_juntas(elems, rapido)
 end
 
 -- v53: leitura unica do remote.json. Antes cada script abria o arquivo sozinho (um deles todo quadro).
--- Agora este script le a cada 2 quadros e os outros pegam o ultimo pacote com coop_ler_remoto().
+-- correcao auditoria: este script olha o pacote TODO quadro (v74; antes era a cada 2) e os outros pegam
+-- o ultimo pacote com coop_ler_remoto().
 -- coop_remoto_seq aumenta quando chega um pacote novo do parceiro (o campo t mudou).
 -- v85: o remote.json fica no disco de uma sessao para a outra, e contava como parceiro ate chegar um pacote novo (as
 -- portas de uma partida antiga voltavam para a lista). Agora so ha parceiro quando o relogio dele (campo t) anda: dois
@@ -39,7 +40,8 @@ local parceiro_vivo, andou_em = false, nil
 local function conferir_pacote(r)
     local agora = os.clock()
     if parceiro_vivo and agora - coop_remoto_chegou > 10 then parceiro_vivo, andou_em, coop_remoto = false, nil, nil end
-    if not r or r.t == nil or r.t == remoto_t then return end
+    -- correcao auditoria: so com t numerico (t invalido nao conta como pacote novo nem entra na comparacao de atraso)
+    if not r or type(r.t) ~= "number" or r.t == remoto_t then return end
     -- v87: pacote que chegou fora de ordem ja passou: nao puxa o parceiro para tras (o jogo dele reaberto volta o relogio muito mais)
     if remoto_t and r.t < remoto_t and remoto_t - r.t < 3 then return end
     local primeiro = remoto_t == nil -- o que ja estava no arquivo quando o script abriu
@@ -130,7 +132,11 @@ end
 local aviso_manual = false
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
 local function reset_automatico()
-    for _, f in ipairs(coop_ao_carregar) do pcall(f) end
+    for _, f in ipairs(coop_ao_carregar) do
+        -- correcao auditoria: mostra qual script falhou no reset (o pcall so engolia o erro)
+        local ok, e = pcall(f)
+        if not ok then log.info("[coop] reset falhou: " .. tostring(e)) end
+    end
     alvo, suave = nil, nil
     aviso_reset_ate = os.clock() + 4
     pcall(function() log.info("[coop] save carregado: estado do co-op reiniciado (" .. #coop_ao_carregar .. " scripts)") end)
@@ -311,7 +317,7 @@ re.on_frame(function()
             if coop_lista_inimigos then pacote.e = coop_lista_inimigos() end
             if coop_lista_flags then pacote.f = coop_lista_flags() end
             if coop_lista_itens then pacote.it = coop_lista_itens() end
-        if coop_lista_portas then pacote.pt = coop_lista_portas() end
+            if coop_lista_portas then pacote.pt = coop_lista_portas() end
             -- v53: campos extras de outros scripts (sn = sons do coop_som, gr = granadas do coop_granadas)
             if coop_extras then for k, f in pairs(coop_extras) do local okx, vx = pcall(f); if okx then pacote[k] = vx end end end
             if coop_meu_nome and #coop_meu_nome > 0 then pacote.nm = coop_meu_nome end
@@ -320,9 +326,11 @@ re.on_frame(function()
         -- v74: le o pacote do parceiro em todo quadro (antes a cada 2): o boneco recebe o movimento ate 1 quadro antes
         do
             local r = ler_arquivo_remoto()
-            if r and r.x then alvo = { x = r.x, y = r.y, z = r.z }
+            -- correcao auditoria: so usa posicao nova quando x, y e z sao todos numeros
+            if r and type(r.x) == "number" and type(r.y) == "number" and type(r.z) == "number" then alvo = { x = r.x, y = r.y, z = r.z }
             elseif not r then alvo, suave, parceiro_dist, parceiro_txt = nil, nil, nil, "parceiro: sem dados" end
-            if r and r.t and r.t ~= ultimo_t then ultimo_t, visto_em = r.t, os.clock() end
+            -- correcao auditoria: pacote novo so com t numerico (t invalido nao renova visto_em)
+            if r and type(r.t) == "number" and r.t ~= ultimo_t then ultimo_t, visto_em = r.t, os.clock() end
             conferir_versao(r, visto_em and os.clock() - visto_em < 3)
             if r and type(r.nm) == "string" and #r.nm > 0 then nome_parceiro = string.upper(coop_cortar and coop_cortar(r.nm, 16) or r.nm:sub(1, 16)) end
         end
@@ -332,6 +340,8 @@ re.on_frame(function()
         end
         if alvo then
             -- suavizacao: anda 20% do caminho ate o alvo a cada quadro
+            -- correcao auditoria: se suave ficou com valor invalido (pacote forjado), zera e recomeca do alvo
+            if suave and type(suave.x) ~= "number" then suave = nil end
             if not suave then suave = { x = alvo.x, y = alvo.y, z = alvo.z } end
             suave.x = suave.x + (alvo.x - suave.x) * 0.2
             suave.y = suave.y + (alvo.y - suave.y) * 0.2

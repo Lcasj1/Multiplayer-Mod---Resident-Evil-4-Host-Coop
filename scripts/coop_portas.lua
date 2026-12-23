@@ -172,12 +172,18 @@ re.on_frame(function()
             for n in pairs(ignoradas) do if not ainda[n] then ignoradas[n] = nil; mudou = true end end
             if mudou then salvar() end
         end
-        if ligado and r and r.pt then
-            for _, n in ipairs(r.pt) do
-                if type(n) == "string" and not abertas[n] and not ignoradas[n] and not recusada(n, r) then
-                    abertas[n], fechadas[n] = true, nil; salvar(); L("parceiro destrancou " .. n)
+        -- correcao auditoria: lista validada (tabela, nome texto de ate 128 letras), no maximo 512 entradas
+        -- lidas e 200 portas novas por tick; o salvar() sai do laco e roda uma vez so, se algo foi adicionado
+        if ligado and r and type(r.pt) == "table" then
+            local novas, n_pt = 0, math.min(#r.pt, 512)
+            for i = 1, n_pt do
+                local n = r.pt[i]
+                if novas < 200 and type(n) == "string" and #n <= 128 and not abertas[n] and not ignoradas[n] and not recusada(n, r) then
+                    abertas[n], fechadas[n] = true, nil; novas = novas + 1
+                    L("parceiro destrancou " .. n)
                 end
             end
+            if novas > 0 then salvar() end
         end
         if r and type(r.ptf) == "table" then -- a historia trancou de novo no jogo dele: deixa de abrir aqui
             for _, n in ipairs(r.ptf) do if abertas[n] then abertas[n] = nil; salvar(); L("trancada de novo no jogo do parceiro: " .. n) end end

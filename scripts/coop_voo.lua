@@ -74,7 +74,11 @@ end
 
 -- save carregado ou jogo novo: solta o voo (senao o Leon era levado para o ponto do voo da partida anterior)
 coop_ao_carregar = coop_ao_carregar or {}
-coop_ao_carregar[#coop_ao_carregar + 1] = function() if not coop_reset_manual then voo.on = false end end
+coop_ao_carregar[#coop_ao_carregar + 1] = function()
+    -- correcao auditoria: o aviso do F3 da partida anterior nao pode aparecer no save novo
+    aviso, aviso_ate = nil, 0
+    if not coop_reset_manual then voo.on = false end
+end
 re.on_frame(function()
     -- o corpo sumiu (carregando): solta ja, porque a limpeza de cima vem uns 2 s depois
     local ok, c = pcall(ctx)

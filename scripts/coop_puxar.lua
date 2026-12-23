@@ -134,7 +134,17 @@ coop_leon_ocupado = ocupado
 
 function coop_ir_ate_parceiro()
     local r = coop_ler_remoto and coop_ler_remoto()
-    if not (r and r.x) then avisar(TR("Ir até o parceiro: sem dados dele", "Go to partner: no data from your partner"), 3, 0xFF5A5AE6); return end
+    -- correcao auditoria: x/y/z precisam ser numeros (Vector3f.new estouraria dentro do pcall do teleportar)
+    if not (r and type(r.x) == "number" and type(r.y) == "number" and type(r.z) == "number") then
+        avisar(TR("Ir até o parceiro: sem dados dele", "Go to partner: no data from your partner"), 3, 0xFF5A5AE6); return
+    end
+    -- correcao auditoria (M5): visto_em so muda quando chega um pacote com t novo (posicao.lua);
+    -- remote.json congelado ha 3 s = exe ou parceiro parados, teleportar para posicao velha errado
+    if not (visto_em and os.clock() - visto_em < 3) then
+        if visto_em then L(string.format("ir ate o parceiro: sem pacote novo ha %.1f s", os.clock() - visto_em)) end
+        avisar(TR("Ir até o parceiro: sem dados novos do parceiro", "Go to partner: no fresh partner data"), 3, 0xFF5A5AE6)
+        return
+    end
     if ocupado() then avisar(TR("Espere a cena, porta ou escada terminar", "Wait for the scene, door or ladder to finish"), 3, 0xFF66CCEE); return end
     meu_estado = nil
     coop_teleportar(r.x, r.y, r.z, "fui ate o parceiro")
@@ -229,13 +239,20 @@ re.on_frame(function()
         if frame % 2 == 0 then
             local r = coop_ler_remoto and coop_ler_remoto()
             -- o parceiro pediu para puxar voce
-            if r and type(r.pu) == "table" and r.pu[1] and r.pu[1] ~= ultimo_recebido then
-                ultimo_recebido = r.pu[1]
-                local x, y, z = r.pu[2], r.pu[3], r.pu[4]
-                if p and x and dist2({ x = x, z = z }, p) < 2000 * 2000 then
-                    puxao = { n = r.pu[1], x = x, y = y, z = z, ate = os.clock() + 15, nome = r.nm }
+            if r and type(r.pu) == "table" and type(r.pu[1]) == "number" and r.pu[1] ~= ultimo_recebido then
+                -- pu = { n, x, y, z }; correcao auditoria: TODOS os campos conferidos (coordenadas, altura,
+                -- distancia e nome) antes de qualquer escrita de teleporte; pedido torto nao vira puxao
+                local n, x, y, z = r.pu[1], r.pu[2], r.pu[3], r.pu[4]
+                local nm = (type(r.nm) == "string" and r.nm:sub(1, 16)) or nil
+                -- altura: teto de sanidade alinhado ao alcance do v96 (puxar de outra area tem diferenca
+                -- de altura legitima; o antigo 30 m era do teleporte direto de 400 m)
+                local valido = type(x) == "number" and type(y) == "number" and type(z) == "number"
+                    and p and math.abs(y - p.y) < 2000 and dist2({ x = x, z = z }, p) < 2000 * 2000
+                ultimo_recebido = n -- numero ja conferido: marca o pedido como atendido (nao reprocessa)
+                if valido then
+                    puxao = { n = n, x = x, y = y, z = z, ate = os.clock() + 15, nome = nm }
                 else
-                    meu_estado = { r.pu[1], "x" }
+                    meu_estado = { n, "x" }
                     L("pedido de puxar ignorado (longe demais ou sem posicao)")
                 end
             end

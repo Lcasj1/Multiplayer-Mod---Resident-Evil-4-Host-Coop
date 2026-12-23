@@ -235,7 +235,27 @@ end
 -- objetos somem, e usar o tiro velho podia fechar o jogo. Agora ele e esquecido na troca de area, trocado por um mais novo a
 -- cada 20 s, e quem atirou e conferido antes de usar.
 local GRANDE = 5000
+-- correcao auditoria: devolve a referencia do REFramework (add_ref sem release vazava refs de
+-- corpos velhos em sessao longa). Se este build nao expuser release, avisa uma vez e segue sem.
+local solto_avisado = false
+local cena_end = nil -- endereco da cena atual (troca de cena limpa caches por endereco)
+local function soltar(o)
+    if not o then return end
+    local ok, e = pcall(function() o:release() end)
+    if not ok and not solto_avisado then
+        solto_avisado = true
+        log.info("[coop_inimigos] release() indisponivel neste build: " .. tostring(e))
+    end
+end
 local modelo_por_go, modelo_geral, geral_em = {}, nil, -100
+-- correcao auditoria: zera os modelos de dano devolvendo as refs (add_ref sem release vazava).
+-- O modelo geral pode ser o mesmo objeto de um inimigo grande no mapa: ele so e solto se nao estava la.
+local function limpar_modelos()
+    local geral_no_mapa = false
+    for _, m in pairs(modelo_por_go) do soltar(m); if m == modelo_geral then geral_no_mapa = true end end
+    if not geral_no_mapa then soltar(modelo_geral) end
+    modelo_por_go, modelo_geral, geral_em = {}, nil, -100
+end
 local function objeto_vivo(o) local ok, v = pcall(function() return o:read_qword(0x10) ~= 0 end); return ok and v end
 local area_corpo, area_pasta = nil, nil
 coop_area_n = coop_area_n or 0 -- sobe a cada troca de area ou de corpo (o coop_animais usa tambem)
@@ -245,7 +265,7 @@ local function conferir_area(ctxp)
     local c, p = corpo and corpo:get_address() or nil, pasta and pasta:get_address() or nil
     if c == area_corpo and p == area_pasta then return end
     area_corpo, area_pasta = c, p
-    modelo_por_go, modelo_geral, geral_em = {}, nil, -100
+    limpar_modelos() -- correcao auditoria: devolve as refs dos modelos antes de zerar
     coop_area_n = coop_area_n + 1
 end
 -- quem atirou ja nao existe (a bala some logo): no lugar entra o seu Leon, que e quem existe com certeza
@@ -338,7 +358,10 @@ local function golpear(s, c, hp)
     golpes_log[#golpes_log + 1] = string.format("%s %s golpe: %s  vida depois=%s", os.date("%H:%M:%S"), tostring(s.tipo_chefe),
         ok and "ok" or tostring(motivo), tostring(hp:call("get_CurrentHitPoint")))
     if #golpes_log > 50 then table.remove(golpes_log, 1) end
-    pcall(function() json.dump_file("coop/golpes_log.json", golpes_log) end)
+    -- correcao auditoria: gravado junto com os logs dos outros scripts (no maximo a cada 2 s, v79);
+    -- antes gravava 1 arquivo por golpe, varios por segundo em luta de chefe
+    if coop_log_gravar then coop_log_gravar("coop/golpes_log.json", golpes_log)
+    else pcall(function() json.dump_file("coop/golpes_log.json", golpes_log) end) end
     return ok
 end
 -- morte do parceiro: inimigo grande leva o golpe (ate 3 vezes, a cada 3 s, ate o jogo processar a morte);
@@ -390,7 +413,13 @@ local function camada(s, c)
     local addr = go and go:get_address()
     if not addr then return nil end
     if s.lay_addr ~= addr then
-        s.lay_addr, s.lay = addr, false
+        -- correcao auditoria: corpo novo: devolve as refs antigas e zera s.mot (ficava apontando
+        -- para o corpo anterior); falha no carregamento NAO trava mais: tenta de novo em 30 quadros
+        soltar(s.lay); soltar(s.mot)
+        s.lay_addr, s.lay, s.mot, s.lay_tenta = addr, false, nil, nil
+    end
+    if s.lay == false and (s.lay_tenta == nil or frame - s.lay_tenta >= 30) then
+        s.lay_tenta = frame
         pcall(function()
             local mot = go:call("getComponent(System.Type)", T_MOT)
             local lay = mot and mot:call("getLayer", 0)
@@ -544,8 +573,15 @@ local function longe2(p, a, b, c) return (p.x - a) ^ 2 + (p.y - b) ^ 2 + (p.z - 
 -- ===== dados que chegaram do parceiro =====
 local function num(v) return type(v) == "number" end
 local function processar_um(it, agora, tp, caiu)
-    if type(it) ~= "table" or (it.hp ~= nil and not num(it.hp)) or (it.x ~= nil and not (num(it.x) and num(it.y) and num(it.z))) then return end
+    -- correcao auditoria: campos validados antes de usar; item invalido e pulado. Id texto ou numero,
+    -- vida numerica quando vier, posicao so com x, y e z juntos (o exe manda os tres ou nenhum),
+    -- animacao m com 3 numeros e rotacao q em tabela (forjado nao entra no estado)
+    if type(it) ~= "table" or (it.hp ~= nil and not num(it.hp))
+        or ((it.x ~= nil or it.y ~= nil or it.z ~= nil or it.d ~= nil) and not (num(it.x) and num(it.y) and num(it.z))) then return end
     local id = it.id
+    if type(id) ~= "string" and type(id) ~= "number" then return end
+    if it.m ~= nil and (type(it.m) ~= "table" or not num(it.m[1]) or not num(it.m[2]) or not num(it.m[3])) then return end
+    if it.q ~= nil and type(it.q) ~= "table" then return end
     local c = id and por_id[id]
     if id then
         local d = do_parceiro[id]
@@ -658,7 +694,8 @@ local function processar_um(it, agora, tp, caiu)
 end
 
 local function processar_remoto(r)
-    if not r then return end
+    -- correcao auditoria: so pacote em tabela (valor forjado nao entra no modelo de rede)
+    if type(r) ~= "table" then return end
     local agora = os.clock()
     local tp = type(r.t) == "number" and r.t or agora
     if rede.t and tp < rede.t and rede.t - tp < 3 then return end -- v87: pacote atrasado, ja passou
@@ -686,7 +723,11 @@ local function processar_remoto(r)
     if type(r.x) == "number" and type(r.y) == "number" and type(r.z) == "number" then parceiro_pos = { r.x, r.y, r.z } end
     local caiu = type(r.rv) == "table" and r.rv[2] == 2 -- ele esta em game over: o jogo dele vai voltar atras
     local lista = type(r.e) == "table" and r.e or {}
-    for _, it in ipairs(lista) do
+    -- correcao auditoria: teto de 512 itens por pacote (lista forjada nao pode ser gigante);
+    -- cada item passa pela validacao de processar_um antes de mexer no estado
+    local n_e = math.min(#lista, 512)
+    for i = 1, n_e do
+        local it = lista[i]
         local ok, e = pcall(processar_um, it, agora, tp, caiu)
         if not ok then coop_inimigos_erro = tostring(e) end
     end
@@ -1037,6 +1078,24 @@ end
 
 re.on_frame(function()
     frame = frame + 1
+    -- correcao auditoria: troca de cena (endereco da cena mudou): enderecos de GO sao reutilizados,
+    -- entao o modelo de dano guardado por endereco e as refs de animacao dos inimigos ficavam
+    -- apontando para objeto da cena antiga; devolve as refs e comeca do zero nesses caches
+    if frame % 60 == 0 then
+        pcall(function()
+            local sm = sdk.get_native_singleton("via.SceneManager")
+            local sc = sm and sdk.call_native_func(sm, sdk.find_type_definition("via.SceneManager"), "get_CurrentScene()")
+            local a = sc and sc:get_address() or nil
+            if a and cena_end and a ~= cena_end then
+                limpar_modelos()
+                for _, se in pairs(S) do
+                    soltar(se.lay); soltar(se.mot)
+                    se.lay_addr, se.lay, se.mot, se.lay_tenta = nil, nil, nil, nil
+                end
+            end
+            cena_end = a or cena_end
+        end)
+    end
     local ok, e = pcall(quadro)
     if not ok then txt = "inimigos erro: " .. tostring(e); coop_inimigos_erro = tostring(e) end
     if not coop_hud_limpo then draw.text(txt, 20, 80, 0xFF5555FF) end
@@ -1291,6 +1350,10 @@ end)
 
 -- save carregado: esquece todos os inimigos e comeca do zero. As quedas aprendidas e as opcoes ficam.
 local function zerar()
+    -- correcao auditoria: devolve as refs guardadas antes de zerar (add_ref sem release vazava em
+    -- sessao longa) e limpa o modelo de dano geral tambem (antes so o mapa era zerado)
+    for _, se in pairs(S) do soltar(se.lay); soltar(se.mot) end
+    limpar_modelos()
     S, G, G2, por_id, todos_ctx, repetidos, mortos_por_lugar = {}, {}, {}, {}, {}, {}, {}
     fichas, modelo_por_go, modelo_geral, vivos_agora, mortos = {}, {}, nil, {}, {}
     for id in pairs(do_parceiro) do do_parceiro[id] = nil end
