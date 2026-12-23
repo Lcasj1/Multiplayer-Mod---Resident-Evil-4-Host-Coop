@@ -20,7 +20,6 @@ local SIG_CRIAR = "createRequestInfo(soundlib.SoundTriggerInfo, via.GameObject, 
 local SIG_TOCAR = "trigger(soundlib.SoundManager.RequestInfo)"
 local ligado = true
 local seq, saida = os.time() * 100, {}   -- sons que vao no pacote: { n, k, s, j, t }; comeca pela hora (nunca repete numero)
-local pedidos = {}                 -- pedido de som -> dados, ate ele tocar
 local tocando = false              -- true enquanto este script toca um som do parceiro (para nao mandar de volta)
 local meu_corpo = nil
 local dono_cache = {}              -- endereco do objeto da arma -> true se a arma e sua
@@ -284,6 +283,36 @@ local evento_ruim, evento_bom, clones_ti, testes_evento, testando = {}, {}, {}, 
 -- v75: som EXATO da arma que voce nao tem: carrega o arquivo de som dela (o mesmo que a arma do parceiro usa,
 -- ex.: snd_cont_wp_4201.user) e toca o gatilho de la. O arquivo leva 1 a 3 s para carregar; ate la vale a reserva.
 local ud_dele, ud_cache, ud_ruim, exato_nil = {}, {}, {}, {}
+-- correcao auditoria: true quando a tabela ja tem max entradas (limita caches e tabelas de evento
+-- indexados por valores que vem do pacote do parceiro)
+local function cheia(t, max)
+    local n = 0
+    for _ in pairs(t) do n = n + 1; if n >= max then return true end end
+    return false
+end
+-- correcao auditoria: marca um valor; com a tabela cheia chaves novas ficam de fora e as antigas continuam valendo
+local function marca(t, chave)
+    if chave == nil then return end
+    if t[chave] == nil and not cheia(t, 256) then t[chave] = true end
+end
+-- correcao auditoria: contador por valor distinto (teste/exato): no maximo 256 chaves novas
+local function incrementa(t, chave)
+    if chave == nil then return false end
+    if t[chave] == nil then
+        if cheia(t, 256) then return false end
+        t[chave] = 1
+    else
+        t[chave] = t[chave] + 1
+    end
+    return true
+end
+-- correcao auditoria: caminho de som do parceiro so entra se for do proprio jogo: prefixo do Container,
+-- relativo (comeca com "_pasta/"), sem "..", sem "//", sem barra invertida, sem controle, ate 119 caracteres
+local function som_path_ok(p)
+    if type(p) ~= "string" or #p == 0 or #p >= 120 then return false end
+    if p:find("[%c\\]") or p:find("//") or p:find("%.%.") then return false end
+    return p:match("^_%w+/Sound/Resource/Container/[%w_./]+%.user$") ~= nil
+end
 local function ti_exato(k, id)
     local p = ud_dele[k]
     if not p or ud_ruim[p] then return nil end
@@ -329,13 +358,15 @@ local function ti_com_evento(ti, e)
     local chave = tostring(ti:get_address()) .. ":" .. tostring(e)
     local cl = clones_ti[chave]
     if not cl then
+        -- correcao auditoria: no maximo 256 clones guardados (chave = endereco + evento do pacote)
+        if cheia(clones_ti, 256) then return ti, false end
         local ok, x = pcall(function()
             local y = ti:call("MemberwiseClone")
             y = y:add_ref()
             y:set_field("_EventId", e)
             return y
         end)
-        if not (ok and x) then evento_ruim[e] = true; return ti, false end
+        if not (ok and x) then marca(evento_ruim, e); return ti, false end
         cl = x
         clones_ti[chave] = cl
     end
@@ -348,9 +379,9 @@ local function conferir_eventos()
             local pid = 0
             pcall(function() pid = t.req:call("get_PlayingId") or 0 end)
             if pid ~= 0 then
-                evento_bom[t.e] = true
+                marca(evento_bom, t.e)
             elseif (testes_evento[t.e] or 0) >= 2 then
-                evento_ruim[t.e] = true
+                marca(evento_ruim, t.e)
                 L("som da arma " .. tostring(t.k) .. " nao esta carregado aqui: usando o som da sua " .. tostring(t.base))
             end
         else resta[#resta + 1] = t end
@@ -597,8 +628,8 @@ local function tocar(p2, ev)
             req = c.cont:call(SIG_CRIAR, ti, p2, alvo, junta or 0, false, false, 0, 0, nil, nil, nil, nil)
             -- v75: o jogo recusou o som exato: volta para a reserva agora e nao tenta mais esse evento
             if not req and exato then
-                exato_nil[ev[5]] = (exato_nil[ev[5]] or 0) + 1
-                if exato_nil[ev[5]] >= 3 then evento_ruim[ev[5]] = true end
+                -- correcao auditoria: contador por evento limitado a 256 chaves novas
+                if incrementa(exato_nil, ev[5]) and exato_nil[ev[5]] >= 3 then marca(evento_ruim, ev[5]) end
                 ti, avisar = exato, false
                 req = c.cont:call(SIG_CRIAR, ti, p2, alvo, junta or 0, false, false, 0, 0, nil, nil, nil, nil)
             end
@@ -609,8 +640,8 @@ local function tocar(p2, ev)
             -- conferencia so quando pedida (segurar os pedidos na memoria pode pesar)
             if coop_som_conferir and #verificar < 50 then verificar[#verificar + 1] = { req = req:add_ref(), m = metodo, f = quadro } end
             -- v74: som de reserva com o evento da arma do parceiro: confere (2 vezes no maximo) se o jogo tocou
-            if avisar and #testando < 8 and (testes_evento[ev[5]] or 0) < 2 then
-                testes_evento[ev[5]] = (testes_evento[ev[5]] or 0) + 1
+            -- correcao auditoria: o teste por evento so conta ate 256 valores distintos (vem do pacote)
+            if avisar and #testando < 8 and (testes_evento[ev[5]] or 0) < 2 and incrementa(testes_evento, ev[5]) then
                 testando[#testando + 1] = { req = req:add_ref(), e = ev[5], f = quadro, k = k, base = base_nome }
             end
         end
@@ -685,7 +716,8 @@ local function clarao(k)
     if not el then perdidos = perdidos + 1; return end
     local alvo = coop_boneco_peca and coop_boneco_peca(k) or nil
     if not alvo then
-        if not boneco_sem_arma[k] then boneco_sem_arma[k] = true; L("boneco sem a arma " .. k .. " na mao, sem clarao") end
+        -- correcao auditoria: no maximo 256 armas anotadas (k vem do pacote do parceiro)
+        if not boneco_sem_arma[k] and not cheia(boneco_sem_arma, 256) then boneco_sem_arma[k] = true; L("boneco sem a arma " .. k .. " na mao, sem clarao") end
         return
     end
     local ok, err = pcall(function()
@@ -762,10 +794,7 @@ re.on_frame(function()
                 meus_conts, meus_flash = novo, flash
             end)
         end
-        if corpo:get_address() ~= meu_corpo then meu_corpo = corpo:get_address(); dono_cache = {}; pedidos = {} end
-        -- limpa pedidos que nunca tocaram
-        local n = 0; for _ in pairs(pedidos) do n = n + 1 end
-        if n > 500 then pedidos = {} end
+        if corpo:get_address() ~= meu_corpo then meu_corpo = corpo:get_address(); dono_cache = {} end
 
         -- v71: a tecla F4 (teste de eco dos seus sons no boneco do parceiro) foi tirada: quem apertava sem
         -- querer ouvia os proprios sons repetidos. O teste so liga com o boneco de mentira do F9 (coop_teste).
@@ -790,14 +819,20 @@ re.on_frame(function()
         local r = coop_ler_remoto()
         -- v75: arquivos de som das armas do parceiro (so caminhos de som do proprio jogo)
         if r and type(r.sa) == "table" then
+            local n = 0
             for k, p in pairs(r.sa) do
-                if type(k) == "string" and k:find("^wp%d+$") and type(p) == "string" and #p < 120
-                    and p:find("^_%w+/Sound/Resource/Container/") and p:find("%.user$") then ud_dele[k] = p end
+                n = n + 1
+                -- correcao auditoria: no maximo 64 entradas olhadas por pacote e 32 caminhos distintos guardados
+                if n > 64 then break end
+                if type(k) == "string" and k:find("^wp%d+$") and som_path_ok(p)
+                    and (ud_dele[k] ~= nil or not cheia(ud_dele, 32)) then ud_dele[k] = p end
             end
         end
         local lista = r and r.sn
         if type(lista) ~= "table" or #lista == 0 then return end
-        local maior = lista[#lista][1] or 0
+        -- correcao auditoria: o ultimo item pode nao ser tabela (pacote escrito por outro processo)
+        local ultimo = lista[#lista]
+        local maior = (type(ultimo) == "table" and tonumber(ultimo[1])) or 0
         -- primeiro pacote, ou o parceiro reiniciou o jogo: so marca onde esta, sem tocar o que ja passou
         if not ultimo_n or maior < ultimo_n then ultimo_n = maior; return end
         if not ligado then ultimo_n = maior; return end
@@ -807,7 +842,8 @@ re.on_frame(function()
         if not visivel then parceiro_go = nil; ultimo_n = maior; return end
         local tocou = 0
         for _, ev in ipairs(lista) do
-            if type(ev) == "table" and ev[1] and ev[1] > ultimo_n then
+            -- correcao auditoria: mesmo guard dos irmaos (granadas/armadilhas/animais): ev[1] torto nao compara
+            if type(ev) == "table" and type(ev[1]) == "number" and ev[1] > ultimo_n then
                 ultimo_n = ev[1]
                 if tocou < 12 then evento(p2, ev); tocou = tocou + 1 end
             end
@@ -828,9 +864,20 @@ coop_extras.sa = coop_lista_sons_armas
 
 -- v80: save carregado (o posicao.lua chama uns 2 s depois): esquece o que era da partida anterior,
 -- como o Reset scripts fazia. Opcoes e escolhas do menu ficam.
+-- correcao auditoria: devolve as refs do REFramework antes de largar as tabelas (padrao do coop_inimigos:
+-- add_ref sem release vazava refs em sessao longa; avisa uma vez se este build nao tiver release())
+local solto_avisado = false
+local function soltar(o)
+    if not o then return end
+    local ok, e = pcall(function() o:release() end)
+    if not ok and not solto_avisado then
+        solto_avisado = true
+        L("release() indisponivel neste build: " .. tostring(e))
+    end
+end
 coop_ao_carregar = coop_ao_carregar or {}
 coop_ao_carregar[#coop_ao_carregar + 1] = function()
-    pedidos, meu_corpo, dono_cache, meus_conts, meus_flash, corpo_end = {}, nil, {}, {}, {}, 0
+    meu_corpo, dono_cache, meus_conts, meus_flash, corpo_end = nil, {}, {}, {}, 0
     cache_cont, parceiro_go, parceiro_procurado_em = {}, nil, -1000
     armas_cache, armas_lidas_em, por_gatilho, por_gatilho_em = {}, -1000, {}, -1000
     -- as vozes carregadas ficam; so tenta de novo a que falhou. As caladas/trocadas do Leon ficam, para poder soltar depois
@@ -838,4 +885,14 @@ coop_ao_carregar[#coop_ao_carregar + 1] = function()
     ultimo_elemento, olhar_flash = {}, {} -- v95: o clarao guardado era da arma da partida anterior
     voz_chave = "refazer" -- o corpo pode ter gatilhos novos: aplica de novo
     boneco_sem_arma = {}
+    -- correcao auditoria: zerar as tabelas ANTES de soltar as refs (mutados/trocados nao guardam nada
+    -- disto: guardam os gatilhos originais do corpo, entao nada aponta para objeto ja largado)
+    local soltando_clones, soltando_ud = clones_ti, ud_cache
+    ud_dele, ud_cache, ud_ruim = {}, {}, {}
+    clones_ti, evento_ruim, evento_bom, testes_evento, exato_nil = {}, {}, {}, {}, {}
+    for _, cl in pairs(soltando_clones) do soltar(cl) end
+    for _, u in pairs(soltando_ud) do
+        soltar(u.ud)
+        if u.lista then for _, ti in pairs(u.lista) do soltar(ti) end end
+    end
 end

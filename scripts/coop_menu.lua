@@ -587,7 +587,9 @@ local function aba_inicio()
         L.y = y + r * 2 + 8 * S
     end)
     local ligado = exe_aberto() and st.modo and st.modo ~= "parado"
-    if grande("h", TR("Hospedar", "Host"), TR("Espere o parceiro entrar no seu jogo.", "Wait for your partner to join your game."), not ligado) then pedir({ modo = "hospedar" }) end
+    -- correcao auditoria: com o exe parado o pedido em conexao.json nao sera lido; o clique so
+    -- explica (aviso_exe ja esta desenhado em cima). Desconectar de baixo fica como estava: so aparece com ligado
+    if grande("h", TR("Hospedar", "Host"), TR("Espere o parceiro entrar no seu jogo.", "Wait for your partner to join your game."), not ligado) and exe_aberto() then pedir({ modo = "hospedar" }) end
     if grande("e", TR("Entrar com IP", "Join with IP"), TR("Use o IP que o parceiro passou.", "Use the IP your partner gave you.")) then aba = "conexao" end
     if coop_puxar_parceiro and ping() >= 0 then
         if grande("p", TR("Puxar o parceiro (F5)", "Pull your partner (F5)"), TR("Traz ele para perto de você, mesmo de outra área.", "Brings them next to you, even from another area.")) then coop_puxar_parceiro() end
@@ -608,7 +610,9 @@ local function aba_conexao()
             escrever(ip, L.x, L.y + 6 * S, BRANCO, 16.5 * S, true)
             caber(radmin and TR("Radmin, use esse", "Radmin, use this one") or TR("rede de casa", "home network"), L.x + 150 * S, L.y + 8 * S, radmin and VERDE or FRACO, 13.5 * S, L.w - 260 * S)
             local ok = copiado_ip == ip and os.clock() < copiado_ate
-            if botao_em("cp" .. n, ok and TR("Copiado", "Copied") or TR("Copiar", "Copy"), L.x + L.w - 92 * S, L.y, 92 * S, 30 * S, ok and "cheio" or nil, 14) then
+            -- correcao auditoria: quem copia o IP para a area de transferencia e o exe; parado, o clique
+            -- nao pode dizer "Copiado" (o arquivo copiar.json nao sera lido)
+            if botao_em("cp" .. n, ok and TR("Copiado", "Copied") or TR("Copiar", "Copy"), L.x + L.w - 92 * S, L.y, 92 * S, 30 * S, ok and "cheio" or nil, 14) and exe_aberto() then
                 json.dump_file("coop/copiar.json", { ip = ip })
                 copiado_ip, copiado_ate = ip, os.clock() + 2
             end
@@ -632,7 +636,9 @@ local function aba_conexao()
         elseif cb == "b_ultimo" then ip_digitado, foco = op.ultimo_ip, nil end
         if colar_msg and os.clock() < colar_msg then info(TR("O que você copiou não é um IP. Copie de novo, só os números.", "What you copied isn't an IP. Copy it again, numbers only."), AMARELO) end
         local c = botoes({ { "b_ent", TR("Entrar", "Join"), "cheio" }, { "b_hos", TR("Hospedar", "Host") }, { "b_par", TR("Desconectar", "Disconnect"), "perigo" } })
-        if c == "b_ent" then entrar() elseif c == "b_hos" then pedir({ modo = "hospedar" }) elseif c == "b_par" then pedir({ modo = "parar" }) end
+        -- correcao auditoria: os tres escrevem arquivos que so o exe le; com ele parado o clique nao faz nada
+        -- (aviso_exe ja esta desenhado em cima). Idioma, F10 e fechar continuam livres
+        if c == "b_ent" and exe_aberto() then entrar() elseif c == "b_hos" and exe_aberto() then pedir({ modo = "hospedar" }) elseif c == "b_par" and exe_aberto() then pedir({ modo = "parar" }) end
     end)
 end
 
@@ -988,8 +994,12 @@ re.on_frame(function()
     end
     antes = agora
     if (quadro + 22) % 30 == 0 then -- v53: desencontrado das outras tarefas periodicas
-        st = json.load_file("coop/status.json")
-        pj = json.load_file("coop/ping.json")
+        -- correcao auditoria: o exe reescreve estes arquivos enquanto o jogo le; arquivo meio
+        -- escrito nao pode derrubar o quadro, e em falha fica o valor que ja estava
+        local ok1, st2 = pcall(json.load_file, "coop/status.json")
+        if ok1 and type(st2) == "table" then st = st2 end
+        local ok2, pj2 = pcall(json.load_file, "coop/ping.json")
+        if ok2 and type(pj2) == "table" then pj = pj2 end
         if st and st.n ~= st_n then st_n, st_em = st.n, os.clock() end
         if not nome_steam then ler_nome_steam(); aplicar_nome() end
     end

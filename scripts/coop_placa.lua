@@ -30,23 +30,29 @@ end
 
 -- v81: tamanho escolhido no F10 > Parceiro (100 = como sempre foi)
 local esc = 1
-local TAM = { [fonte_nome] = 22, [fonte_pers] = 19 }
+-- correcao auditoria: fonte que nao carregou fica nil; montar o TAM com chave nil derrubava o script
+local TAM = {}
+if fonte_nome then TAM[fonte_nome] = 22 end
+if fonte_pers then TAM[fonte_pers] = 19 end
 local function medir(fonte, txt)
-    imgui.push_font(fonte, (TAM[fonte] or 20) * esc)
+    -- correcao auditoria: push/pop so com fonte de verdade (par); sem ela o imgui estourava
+    local tem = fonte ~= nil
+    if tem then imgui.push_font(fonte, (TAM[fonte] or 20) * esc) end
     local ok, t = pcall(imgui.calc_text_size, txt)
-    imgui.pop_font()
+    if tem then imgui.pop_font() end
     if ok and t then return t.x, t.y end
     return #txt * 9, 18
 end
 
 local function escrever(fonte, txt, x, y, a, r, g, b)
-    imgui.push_font(fonte, (TAM[fonte] or 20) * esc)
+    local tem = fonte ~= nil
+    if tem then imgui.push_font(fonte, (TAM[fonte] or 20) * esc) end
     pcall(function()
         draw.text(txt, x + 1, y + 2, cor(a * 0.55, 0, 0, 0)) -- sombra macia
         draw.text(txt, x + 1, y + 1, cor(a * 0.8, 0, 0, 0))  -- sombra
         draw.text(txt, x, y, cor(a, r, g, b))
     end)
-    imgui.pop_font()
+    if tem then imgui.pop_font() end
 end
 
 function coop_desenhar_placa(cx, cy, dist)
@@ -91,3 +97,7 @@ function coop_desenhar_placa(cx, cy, dist)
     faixa(x - 6, ly, W + 12, 1, 232, 218, 255, alfa * 0.75, 24, 1.6)
     faixa(x - 12, ly + 2, W + 24, 2, 150, 105, 255, alfa * 0.28, 24, 1.6)
 end
+
+-- correcao auditoria: as fontes nao carregaram (arquivos faltando no reframework\fonts):
+-- sem placa, e o posicao.lua volta para o nome simples do parceiro
+if not fonte_nome or not fonte_pers then coop_desenhar_placa = nil end
