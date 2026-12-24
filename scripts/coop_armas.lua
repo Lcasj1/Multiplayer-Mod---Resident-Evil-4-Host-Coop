@@ -11,7 +11,12 @@
 -- e o mesmo numero no objeto da cena antes de ele nascer (DropItem.awake), que e de onde sai o modelo no chao. Nada e criado
 -- (so a municao da maleta inicial, ver embaixo): pegar, guardar, espaco e save sao do proprio jogo. Um ponto que ja esta na cena nao e mexido.
 -- Lido no re4.exe e nos arquivos do jogo em 24/12/2026: os 15 pontos nao tem condicao nenhuma da historia.
-local VERSAO = 3 -- muda quando a conta ou a lista mudar: os dois precisam ter a mesma
+-- v106: nos sorteios novos (conta 4) sao 30 pontos em vez de 15, entram a Chicago Sweeper e a Handcannon, a mesma arma pode sair de novo em outra
+-- regiao, quem ja tem a arma acha municao dela, e a loja tambem sorteia o preco e adianta algumas armas. Campanha comecada antes fica na conta 3.
+-- v107: so nos 4 pontos onde o jogo ja poe uma arma (com 30 pontos sobrava arma no comeco). Os outros 26 voltam ao item do jogo, ou ao dos
+-- itens aleatorios: uma arma sorteada que ainda estava la sai, e quem ja pegou fica com ela. Campanha nova: conta 5, 17 armas nos 4 pontos,
+-- sem repetir, nunca a do proprio ponto nem a do comeco. Campanha de antes: nos 4 pontos continua a arma que ja estava sorteada.
+local VERSAO = 5 -- muda quando a conta ou a lista mudar: os dois precisam ter a mesma
 local ARQ, COPIA = "coop/armas.json", "coop/armas_copia.json"
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
 
@@ -23,7 +28,11 @@ local ARMAS = {
     { 275475456, 112804800, 5, "SR M1903" }, { 275477056, 112804800, 10, "Stingray" }, { 275478656, 112804800, 20, "CQBR" },
     { 275635456, 112801600, 6, "Broken Butterfly" }, { 275637056, 112801600, 7, "Killer7" }, { 275795456, 112808000, 3, "Bolt Thrower" },
 }
--- numero do ponto (ContextID), item e quantidade que o jogo poe ali
+-- v106: as duas que o jogo so da como premio. So no mapa, nunca como arma inicial
+local RARAS = { { 275157056, 112806400, 50, "Chicago Sweeper" }, { 275638656, 112801600, 5, "Handcannon" } }
+-- v106: quem ja tem a arma do ponto acha isto de municao dela
+local MUN = { [112800000] = 20, [112801600] = 4, [112803200] = 8, [112804800] = 8, [112806400] = 60, [112808000] = 6 }
+-- numero do ponto (ContextID), item e quantidade que o jogo poe ali. Os 15 primeiros sao os da conta 3
 local PONTOS = {
     { 0x4003011E, 112800000, 7 }, { 0x400300C0, 274995456, 1 },    -- vila
     { 0x40030141, 112803200, 3 }, { 0x4003010B, 124000000, 1000 }, -- vale e fabrica
@@ -32,7 +41,19 @@ local PONTOS = {
     { 0x4002C173, 117600000, 5 }, { 0x4002C10D, 117600000, 5 }, { 0x4002C14A, 117600000, 5 }, { 0x4002C18A, 275478656, 1 }, -- castelo
     { 0x4002C135, 117600000, 5 }, { 0x400880BB, 117600000, 5 },    -- salao de baile, minas
     { 0x4008C076, 275158656, 1 }, { 0x400DC009, 117600000, 5 },    -- ilha
+    -- v106: mais 15, so municao solta no chao, sem condicao nenhuma no arquivo do jogo
+    { 0x400300DB, 112800000, 10 }, { 0x4014C005, 112800000, 20 }, { 0x4003015F, 112800000, 10 }, { 0x400301B2, 112800000, 25 }, { 0x400301CF, 112804800, 2 }, -- vila
+    { 0x4002C151, 112800000, 8 }, { 0x4002C15F, 112800000, 10 }, { 0x400E4004, 112800000, 15 }, { 0x4002C13D, 112800000, 10 }, { 0x400880B5, 112800000, 30 }, -- castelo
+    { 0x4008805D, 112800000, 10 }, { 0x4008C02F, 112804800, 5 }, { 0x400DC007, 112800000, 10 }, { 0x4008C035, 112806400, 30 }, { 0x40088097, 112804800, 5 }, -- ilha
 }
+local ATE3 = 15
+local REGIAO = { { 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20 }, { 8, 9, 10, 11, 12, 13, 21, 22, 23, 24, 25 }, { 14, 15, 26, 27, 28, 29, 30 } }
+-- v107: os que tem arma no jogo sem mod
+local NATURAL, N_NATURAL = {}, 0
+for i, p in ipairs(PONTOS) do if p[2] >= 274800000 and p[2] < 276000000 then NATURAL[i] = true; N_NATURAL = N_NATURAL + 1 end end
+function coop_armas_natural(codigo) for i, p in ipairs(PONTOS) do if p[1] == codigo then return NATURAL[i] == true end end; return false end
+-- os 30 pontos das contas 3 e 4. Os itens aleatorios nunca mexem nos 4 naturais, e sorteiam os outros a parte
+function coop_armas_ponto(codigo) for _, p in ipairs(PONTOS) do if p[1] == codigo then return true end end; return false end
 -- o jogo poe uma barra de ouro no lugar da Red9, da CQBR e da LE 5 para quem ja tem a arma: ela passa a olhar a arma sorteada
 local GEMEO = { [0x400301EA] = 0x40030184, [0x4002C1C9] = 0x4002C18A, [0x4004415A] = 0x4008C076 }
 -- a arma do comeco no jogo normal
@@ -55,6 +76,7 @@ local LOJA = {
 }
 local ARMA, PONTO = { [SG[1]] = SG }, {}
 for i, a in ipairs(ARMAS) do ARMA[a[1]] = a end
+for _, a in ipairs(RARAS) do ARMA[a[1]] = a end
 for i, p in ipairs(PONTOS) do PONTO[p[1]] = i end
 
 -- ===== a conta (nada do jogo aqui dentro: da o mesmo resultado nos dois PCs) =====
@@ -67,7 +89,54 @@ local function numero(s)
 end
 local function dado(n, ...) return numero(table.concat({ ... }, "|")) % n + 1 end
 local sorteios = {}
-local function sorteio(semente) -- lista: ponto -> arma; nenhum dos 4 pontos de arma do jogo fica com a dele
+-- v106: cada regiao embaralha as 17 armas: nenhuma repete na mesma regiao, mas a mesma pode voltar na seguinte
+local sorteios4 = {}
+local function sorteio4(semente)
+    semente = math.floor(semente)
+    if sorteios4[semente] then return sorteios4[semente] end
+    local r = {}
+    for reg, pts in ipairs(REGIAO) do
+        for vez = 1, 200 do
+            local l = { table.unpack(ARMAS) }
+            for _, a in ipairs(RARAS) do l[#l + 1] = a end
+            for i = #l, 2, -1 do
+                local k = dado(i, semente, "arma4", reg, vez, i)
+                l[i], l[k] = l[k], l[i]
+            end
+            local igual = false
+            for i, p in ipairs(pts) do r[p] = l[i]; if l[i][1] == PONTOS[p][2] then igual = true end end
+            if not igual then break end
+        end
+    end
+    sorteios4[semente] = r
+    return r
+end
+local function inicial(semente) return ARMAS[dado(#ARMAS, math.floor(semente), "inicial")] end
+local sorteios5 = {}
+local function sorteio5(semente) -- v107: ponto natural -> arma
+    semente = math.floor(semente)
+    if sorteios5[semente] then return sorteios5[semente] end
+    local r, ini = {}, inicial(semente)
+    for vez = 1, 200 do
+        local l = {}
+        for _, a in ipairs(ARMAS) do if a ~= ini then l[#l + 1] = a end end
+        for _, a in ipairs(RARAS) do l[#l + 1] = a end
+        for i = #l, 2, -1 do
+            local k = dado(i, semente, "arma5", vez, i)
+            l[i], l[k] = l[k], l[i]
+        end
+        local igual, n = false, 0
+        for i, p in ipairs(PONTOS) do
+            if NATURAL[i] then n = n + 1; r[i] = l[n]; if l[n][1] == p[2] then igual = true end end
+        end
+        if not igual then break end
+    end
+    sorteios5[semente] = r
+    return r
+end
+local function sorteio(semente, conta) -- lista: ponto -> arma; nenhum dos 4 pontos de arma do jogo fica com a dele
+    if conta and conta >= 5 then return sorteio5(semente) end
+    if conta and conta >= 4 then return sorteio4(semente) end
     semente = math.floor(semente)
     if sorteios[semente] then return sorteios[semente] end
     local l
@@ -78,14 +147,13 @@ local function sorteio(semente) -- lista: ponto -> arma; nenhum dos 4 pontos de 
             l[i], l[k] = l[k], l[i]
         end
         local igual = false
-        for i, p in ipairs(PONTOS) do if l[i][1] == p[2] then igual = true end end
+        for i = 1, ATE3 do if l[i][1] == PONTOS[i][2] then igual = true end end
         if not igual then break end
     end
     sorteios[semente] = l
     return l
 end
 
-local function inicial(semente) return ARMAS[dado(#ARMAS, math.floor(semente), "inicial")] end
 local function inicial_v102(semente) return ARMAS[dado(4, math.floor(semente), "inicial")] end -- jogo comecado na v102: so pistolas
 local function fila_da_loja(semente) -- lista: arma i da LOJA -> de quem ela pega o lugar na fila e o preco
     local l = {}
@@ -96,6 +164,20 @@ local function fila_da_loja(semente) -- lista: arma i da LOJA -> de quem ela peg
     end
     return l
 end
+-- v106: o que cada arma da LOJA tem neste sorteio: { novidade em que aparece, preco de compra, preco de venda }
+local PRECO = { 50, 60, 70, 80, 90, 100, 100, 110, 125, 140 } -- por cento
+local function loja_de(semente, conta)
+    local fila, r = fila_da_loja(semente), {}
+    for i in ipairs(LOJA) do
+        local v = LOJA[fila[i]]
+        r[i] = { v[2], v[3], v[4] }
+        if conta and conta >= 4 then
+            local c = math.max(1000, (v[3] * PRECO[dado(#PRECO, math.floor(semente), "preco", i)] // 100 + 250) // 500 * 500)
+            r[i] = { math.max(1, v[2] - (dado(4, math.floor(semente), "cedo", i) - 1)), c, c // 2 }
+        end
+    end
+    return r
+end
 
 -- ===== o que esta ligado, e a semente de cada campanha =====
 local dados = { ligado = false, saves = {} } -- saves: guid -> { s = semente, on = valendo }
@@ -104,7 +186,7 @@ pcall(function()
     if type(d) ~= "table" then return end
     dados.ligado = d.ligado == true
     for g, s in pairs(type(d.saves) == "table" and d.saves or {}) do
-        if type(s) == "table" and type(s.s) == "number" and s.s > 0 then dados.saves[g] = { s = math.floor(s.s), on = s.on == true } end
+        if type(s) == "table" and type(s.s) == "number" and s.s > 0 then dados.saves[g] = { s = math.floor(s.s), on = s.on == true, v = math.floor(tonumber(s.v) or 3) } end -- v106: v = conta em que comecou
     end
 end)
 local function salvar() pcall(json.dump_file, ARQ, dados); pcall(json.dump_file, COPIA, dados) end
@@ -117,6 +199,7 @@ local function L(m)
 end
 
 local quadro, erros, pausado = 0, 0, false
+local conta_a = VERSAO                 -- v106: conta do sorteio da campanha aberta (3 = comecou ate a v105)
 local campanha, ativo = nil, nil       -- guid aberto; semente valendo nele, ou nil (itens do jogo)
 local dito, pego, visto = {}, {}, {}   -- ponto -> o que ja foi anotado nesta campanha
 local aviso, aviso_ate = nil, 0
@@ -140,10 +223,10 @@ local function dele()
     -- o primeiro pacote depois de abrir o mod e o que ficou no disco da ultima sessao: so vale a partir do segundo
     if not r or not coop_remoto_chegou or (coop_remoto_seq or 2) < 2 or os.clock() - coop_remoto_chegou > 3 then return nil end
     if type(r.wr) ~= "table" then return false end
-    return { v = tonumber(r.wr[1]), on = tonumber(r.wr[2]) or -1, s = math.floor(tonumber(r.wr[3]) or 0) }
+    return { v = tonumber(r.wr[1]), on = tonumber(r.wr[2]) or -1, s = math.floor(tonumber(r.wr[3]) or 0), c = math.floor(tonumber(r.wr[4]) or 3) }
 end
 coop_extras = coop_extras or {}
-coop_extras.wr = function() return { VERSAO, not campanha and -1 or ativo and not pausado and 1 or 0, ativo or 0 } end
+coop_extras.wr = function() return { VERSAO, not campanha and -1 or ativo and not pausado and 1 or 0, ativo or 0, conta_a } end
 
 -- ===== os pontos no jogo =====
 local function gerente(n) return sdk.get_managed_singleton("chainsaw." .. n) end
@@ -160,11 +243,12 @@ end
 local function ja_teve(id) return gerente("InventoryManager"):call("getItemGetFlag", id) == true end
 -- { item, quantidade, municao, balas } que este ponto deve ter agora
 local function certo(i, ini)
-    if ativo then
-        local a = sorteio(ativo)[i]
+    if ativo and NATURAL[i] then
+        local a = sorteio(ativo, conta_a)[i]
         if not ja_teve(a[1]) then return a[1], 1, a[2], a[3], a[4] end
         -- a arma deste ponto e a que ele ganhou no comeco: aqui fica a pistola que ele nao ganhou
-        if (a == inicial(ativo) or a == inicial_v102(ativo)) and not ja_teve(SG[1]) then return SG[1], 1, SG[2], SG[3], SG[4] end
+        if (a == inicial(ativo) or conta_a < 4 and a == inicial_v102(ativo)) and not ja_teve(SG[1]) then return SG[1], 1, SG[2], SG[3], SG[4] end
+        if conta_a >= 4 and MUN[a[2]] then return a[2], MUN[a[2]], ini:get_field("AmmoItemID"), ini:get_field("AmmoCount"), "municao: " .. a[4] end
     end
     return ini:get_field("ItemID"), ini:get_field("Count"), ini:get_field("AmmoItemID"), ini:get_field("AmmoCount"), nil
 end
@@ -178,11 +262,14 @@ local function acertar(dm, i)
     if ini:get_field("ItemID") ~= PONTOS[i][2] or ini:get_field("Count") ~= PONTOS[i][3] then return nil end
     local tem, qtd = cur:get_field("ItemID"), cur:get_field("Count")
     if qtd <= 0 or cur:call("get_IsDeleted") == true then
+        if not NATURAL[i] then return nil end
         if ARMA[tem] and not pego[i] then pego[i] = ARMA[tem][4]; if dito[i] then L("pego: " .. ARMA[tem][4]) end end
         return nil
     end
-    if tem ~= PONTOS[i][2] and not ARMA[tem] then return nil end -- outro mod mexeu aqui
+    if not NATURAL[i] and not ARMA[tem] then return tem end -- v107: aqui so tiro a arma que uma versao de antes pos; o resto fica, com o modelo certo
+    if tem ~= PONTOS[i][2] and not ARMA[tem] and not (conta_a >= 4 and MUN[tem]) then return nil end -- outro mod mexeu aqui
     local id, n, mun, balas, nome = certo(i, ini)
+    if MUN[id] and tem == id and not (tem == PONTOS[i][2] and qtd == PONTOS[i][3]) then return id end
     if tem ~= id or qtd ~= n or cur:get_field("AmmoCount") ~= balas or cur:get_field("AmmoItemID") ~= mun then
         cur:set_field("ItemID", id)
         cur:set_field("Count", n)
@@ -193,6 +280,11 @@ local function acertar(dm, i)
         if dito[i] ~= t then dito[i] = t; L(t) end
     end
     return id
+end
+-- v107: para os itens aleatorios, antes de olharem um dos 26 pontos: tira a arma que sobrou de uma versao de antes
+function coop_armas_devolver(codigo)
+    local i = PONTO[codigo]
+    if i and not NATURAL[i] and campanha and dados.saves[campanha] then acertar(gerente("DropItemManager"), i) end
 end
 local conferir_campanha
 local ult_dele, ult_em = nil, -100
@@ -340,33 +432,46 @@ local function loja()
     if not tab or tab:call("ContainsKey", LOJA[1][1]) ~= true or g:call("get_IsShopFlowBusy") == true then return end -- aberta: espera fechar
     local f, conta = {}, {}
     for _, a in ipairs(LOJA) do local k = chave_loja(a[2], a[3], a[4]); conta[k] = (conta[k] or 0) + 1 end
+    -- v106: os numeros que eu mesmo pus (preco sorteado) tambem valem, inclusive se os scripts foram recarregados
+    local nossa = false
+    for _, s in pairs(dados.saves) do
+        if s.v >= 4 and not nossa then
+            local l, igual = loja_de(s.s, s.v), true
+            for i, a in ipairs(LOJA) do
+                local u, p = ficha(tab, a[1])
+                if not u or chave_loja(u:get_field("_UnlockTiming"), p:get_field("_PurchasePrice"), p:get_field("_SellingPrice")) ~= chave_loja(l[i][1], l[i][2], l[i][3]) then igual = false; break end
+            end
+            nossa = igual
+        end
+    end
     for i, a in ipairs(LOJA) do
         local u, p = ficha(tab, a[1])
         local k = u and p and chave_loja(u:get_field("_UnlockTiming"), p:get_field("_PurchasePrice"), p:get_field("_SellingPrice"))
-        if not k or (conta[k] or 0) == 0 then
+        if k and nossa then
+        elseif not k or (conta[k] or 0) == 0 then
             if not loja_estranha then loja_estranha = true; L("loja: os numeros nao sao os do jogo (" .. a[1] .. " " .. tostring(k) .. "); nao mexo") end
             return
         end
-        conta[k] = conta[k] - 1
+        if not nossa then conta[k] = conta[k] - 1 end
         f[i] = { u, p, k }
     end
     loja_estranha = false
-    local fila, n = ativo and fila_da_loja(ativo), 0
-    for i in ipairs(LOJA) do
-        local v = LOJA[fila and fila[i] or i]
-        if f[i][3] ~= chave_loja(v[2], v[3], v[4]) then
-            f[i][1]:set_field("_UnlockTiming", v[2])
-            f[i][2]:set_field("_PurchasePrice", v[3])
-            f[i][2]:set_field("_SellingPrice", v[4])
+    local posta, n = ativo and loja_de(ativo, conta_a), 0
+    for i, a in ipairs(LOJA) do
+        local v = posta and posta[i] or { a[2], a[3], a[4] }
+        if f[i][3] ~= chave_loja(v[1], v[2], v[3]) then
+            f[i][1]:set_field("_UnlockTiming", v[1])
+            f[i][2]:set_field("_PurchasePrice", v[2])
+            f[i][2]:set_field("_SellingPrice", v[3])
             n = n + 1
         end
     end
-    local q = ativo or 0
+    local q = (ativo or 0) .. ":" .. conta_a
     if n > 0 and loja_dita ~= q then
         loja_dita = q
         if not ativo then L("loja: de volta ao normal"); return end
         local t = {}
-        for i, a in ipairs(LOJA) do t[i] = string.format("%s %d %d", ARMA[a[1]][4], LOJA[fila[i]][2], LOJA[fila[i]][3]) end
+        for i, a in ipairs(LOJA) do t[i] = string.format("%s %d %d", ARMA[a[1]][4], posta[i][1], posta[i][2]) end
         L("loja: " .. table.concat(t, ", "))
     end
 end
@@ -420,7 +525,9 @@ local function varrer()
                 local m, r = it:get_field("ItemID"), cur:get_field("ItemID")
                 -- o save entrou depois de o objeto nascer: o registro voltou ao do jogo (ou sem as balas) e o modelo e o da arma
                 local a = ativo and ARMA[m]
-                if a and (m ~= r or cur:get_field("AmmoCount") ~= a[3]) and m == certo(i, c:get_field("_SaveInit")) then
+                if not NATURAL[i] then
+                    if ARMA[r] and not ARMA[m] then acertar(dm, i) end -- v107: o save trouxe de volta a arma de antes; no chao esta o item
+                elseif a and (m ~= r or cur:get_field("AmmoCount") ~= a[3]) and m == certo(i, c:get_field("_SaveInit")) then
                     cur:set_field("ItemID", m); cur:set_field("Count", 1); cur:set_field("AmmoItemID", a[2]); cur:set_field("AmmoCount", a[3])
                     L(string.format("%X: %s (registro acertado depois do save)", p[1], a[4]))
                 elseif primeira and m ~= r then L(string.format("%X: modelo %d e registro %d diferentes; o que se pega e o registro", p[1], m, r))
@@ -432,10 +539,12 @@ end
 
 -- ===== qual semente vale na campanha aberta =====
 local function semente_nova() return numero(tostring(os.time()) .. ":" .. tostring(os.clock()) .. ":" .. tostring(campanha)) % 1000000000 + 1 end
-local function valer(s, on, motivo)
+local function valer(s, on, motivo, conta) -- conta = a da campanha; sem ela, a que ja estava, ou a nova
     local g = dados.saves[campanha]
-    if g and g.s == s and g.on == on then return end
-    dados.saves[campanha] = { s = s, on = on }
+    conta = conta or g and g.v or VERSAO
+    if g and g.s == s and g.on == on and g.v == conta then return end
+    dados.saves[campanha] = { s = s, on = on, v = conta }
+    conta_a = conta
     salvar()
     ativo = on and s or nil
     if on then por_ganchos() end
@@ -455,6 +564,7 @@ conferir_campanha = function()
         campanha, dito, pego, visto = g, {}, {}, {}
         local s = g and dados.saves[g]
         ativo = s and s.on and s.s or nil
+        conta_a = s and s.v or VERSAO
         if g then L("campanha " .. g:sub(1, 8) .. (ativo and ", semente " .. ativo or ", itens do jogo")) end
         if ativo then por_ganchos() end
     end
@@ -465,7 +575,7 @@ conferir_campanha = function()
         -- a tela de carregar o jogo novo segura os pacotes por uns segundos: vale o ultimo sinal do host, por ate 1 minuto
         if d == nil and os.clock() - ult_em < 60 then d = ult_dele end
         if not d or d.v ~= VERSAO then return end
-        if d.on == 1 and d.s > 0 then valer(d.s, true, "do host")
+        if d.on == 1 and d.s > 0 then valer(d.s, true, "do host", d.c)
         elseif d.on == 0 and s and s.on then valer(s.s, false, "o host desligou") end
     elseif dados.ligado and not s then valer(semente_nova(), true, "sorteada aqui") end
 end
@@ -516,12 +626,12 @@ function coop_armas_menu(U)
         if not ativo then return end
         local n = 0
         for _ in pairs(pego) do n = n + 1 end
-        U.info(TR("Vocês encontram as mesmas armas nos mesmos lugares, e cada um pega a sua. Se você já tem a arma, ali fica o item normal.", "You both find the same guns in the same places, and each of you picks up your own. If you already have that gun, the regular item is there instead."))
+        U.info(TR("Só nos 4 lugares onde o jogo já põe uma arma: um na vila, um no lago, um no castelo e um na ilha. É a mesma para os dois, e cada um pega a sua. Se você já tem a arma, ali fica munição dela.", "Only in the 4 places where the game already puts a gun: one in the village, one at the lake, one in the castle and one on the island. It is the same for both of you, and each of you picks up your own. If you already have that gun, you find ammo for it instead."))
         U.info(TR("A arma inicial vem com munição e só muda em jogo novo. Conectem antes, e quem hospeda começa primeiro.", "The starting gun comes with ammo and only changes in a new game. Connect first, and let the host start first."))
         if comecou_sem and comecou_sem == campanha then
             U.info(TR("Você começou sem o sinal do host, então ficou com a pistola normal.", "You started without the host's signal, so you got the regular pistol."), U.AMARELO)
         end
-        U.info(TR("Armas que você já achou no mapa: ", "Guns you've found on the map: ") .. n .. " / " .. #ARMAS, U.VERDE)
+        U.info(TR("Armas que você já achou no mapa: ", "Guns you've found on the map: ") .. n .. " / " .. N_NATURAL, U.VERDE)
         if d == false or (d and d.v ~= VERSAO) then
             U.info(TR("Seu parceiro está numa versão antiga do mod e não recebe as armas aleatórias.", "Your partner has an older version of the mod and doesn't get the random guns."), U.VERMELHO)
         elseif d and d.on == 1 and d.s == ativo then
@@ -538,7 +648,7 @@ local IDI = {
     ["The starting gun comes with ammo and only changes in a new game. Connect first, and let the host start first."] = { "El arma inicial viene con munición y solo cambia en una partida nueva. Conectaos antes, y que empiece primero el anfitrión.", "L'arme de départ vient avec des munitions et ne change que dans une nouvelle partie. Connectez-vous avant, et l'hôte commence en premier.", "Die Startwaffe kommt mit Munition und ändert sich nur in einem neuen Spiel. Verbindet euch vorher, und der Host fängt zuerst an.", "L'arma iniziale arriva con le munizioni e cambia solo in una nuova partita. Connettetevi prima, e l'host inizia per primo.", "Стартовое оружие идёт с патронами и меняется только в новой игре. Сначала подключитесь, и первым начинает хост." },
     ["You started without the host's signal, so you got the regular pistol."] = { "Empezaste sin la señal del anfitrión, así que tienes la pistola normal.", "Tu as commencé sans le signal de l'hôte, tu as donc le pistolet normal.", "Du hast ohne das Signal des Hosts angefangen und hast deshalb die normale Pistole.", "Hai iniziato senza il segnale dell'host, quindi hai la pistola normale.", "Ты начал без сигнала хоста, поэтому у тебя обычный пистолет." },
     ["The host turned this on."] = { "El anfitrión lo activó.", "L'hôte l'a activé.", "Der Host hat es aktiviert.", "L'host l'ha attivato.", "Хост включил это." },
-    ["You both find the same guns in the same places, and each of you picks up your own. If you already have that gun, the regular item is there instead."] = { "Los dos encuentran las mismas armas en los mismos lugares, y cada uno recoge la suya. Si ya tienes el arma, ahí está el objeto normal.", "Vous trouvez les mêmes armes aux mêmes endroits, et chacun prend la sienne. Si tu as déjà l'arme, l'objet normal est là à la place.", "Ihr findet dieselben Waffen an denselben Orten, und jeder nimmt seine eigene. Hast du die Waffe schon, liegt dort der normale Gegenstand.", "Trovate le stesse armi negli stessi punti e ognuno prende la sua. Se hai già l'arma, lì c'è l'oggetto normale.", "Вы оба находите одно и то же оружие в одних местах, и каждый берёт своё. Если оружие у тебя уже есть, там лежит обычный предмет." },
+    ["Only in the 4 places where the game already puts a gun: one in the village, one at the lake, one in the castle and one on the island. It is the same for both of you, and each of you picks up your own. If you already have that gun, you find ammo for it instead."] = { "Solo en los 4 lugares donde el juego ya pone un arma: uno en el pueblo, uno en el lago, uno en el castillo y uno en la isla. Es la misma para los dos, y cada uno recoge la suya. Si ya tienes el arma, ahí hay munición para ella.", "Seulement aux 4 endroits où le jeu place déjà une arme : un au village, un au lac, un au château et un sur l'île. C'est la même pour vous deux, et chacun prend la sienne. Si tu as déjà l'arme, tu y trouves ses munitions.", "Nur an den 4 Orten, an denen das Spiel schon eine Waffe hat: einer im Dorf, einer am See, einer in der Burg und einer auf der Insel. Sie ist für euch beide gleich, und jeder nimmt seine eigene. Hast du die Waffe schon, liegt dort Munition für sie.", "Solo nei 4 posti dove il gioco mette già un'arma: uno nel villaggio, uno al lago, uno nel castello e uno sull'isola. È la stessa per entrambi, e ognuno prende la sua. Se hai già l'arma, lì trovi le sue munizioni.", "Только в 4 местах, где игра и так кладёт оружие: в деревне, у озера, в замке и на острове. Оно одинаковое для обоих, и каждый берёт своё. Если это оружие уже есть, там лежат патроны к нему." },
     ["Guns you've found on the map: "] = { "Armas que encontraste en el mapa: ", "Armes trouvées sur la carte : ", "Auf der Karte gefundene Waffen: ", "Armi trovate sulla mappa: ", "Найдено оружия на карте: " },
     ["Your partner has the same guns."] = { "Tu compañero tiene las mismas armas.", "Ton partenaire a les mêmes armes.", "Dein Partner hat dieselben Waffen.", "Il tuo compagno ha le stesse armi.", "У напарника то же оружие." },
     ["Your partner has an older version of the mod and doesn't get the random guns."] = { "Tu compañero tiene una versión antigua del mod y no recibe las armas aleatorias.", "Ton partenaire a une ancienne version du mod et ne reçoit pas les armes aléatoires.", "Dein Partner hat eine ältere Mod-Version und bekommt die zufälligen Waffen nicht.", "Il tuo compagno ha una versione vecchia della mod e non riceve le armi casuali.", "У напарника старая версия мода, и он не получает случайное оружие." },
@@ -555,6 +665,8 @@ end)
 if coop_armas_teste then
     coop_armas_teste.sorteio, coop_armas_teste.PONTOS, coop_armas_teste.ARMAS, coop_armas_teste.GEMEO = sorteio, PONTOS, ARMAS, GEMEO
     coop_armas_teste.inicial, coop_armas_teste.fila, coop_armas_teste.LOJA, coop_armas_teste.SG = inicial, fila_da_loja, LOJA, SG
+    coop_armas_teste.loja_de, coop_armas_teste.RARAS, coop_armas_teste.MUN, coop_armas_teste.REGIAO, coop_armas_teste.ATE3 = loja_de, RARAS, MUN, REGIAO, ATE3
+    coop_armas_teste.NATURAL = NATURAL
     coop_armas_teste.inicial_v102, coop_armas_teste.COLUNAS, coop_armas_teste.CAIXAS = inicial_v102, COLUNAS, CAIXAS
-    coop_armas_teste.estado = function() return { ativo = ativo, campanha = campanha, dados = dados, pausado = pausado, pego = pego, linhas = linhas, ganchos = ganchos } end
+    coop_armas_teste.estado = function() return { ativo = ativo, campanha = campanha, dados = dados, pausado = pausado, pego = pego, linhas = linhas, ganchos = ganchos, conta = conta_a } end
 end

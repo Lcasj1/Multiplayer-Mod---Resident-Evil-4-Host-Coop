@@ -748,6 +748,7 @@ local function aba_jogo()
     if coop_limbo_menu then coop_limbo_menu(U) end
     if coop_fogo_amigo_menu then coop_fogo_amigo_menu(U) end
     if coop_reviver_menu then coop_reviver_menu(U) end
+    if coop_partilha_menu then coop_partilha_menu(U) end
     cartao("jog_chaves", TR("Chaves do parceiro", "Partner's keys"), function()
         local m, v
         if coop_itens_ligado then
@@ -802,6 +803,9 @@ local function aba_inimigos()
     if coop_inimigos_menu then coop_inimigos_menu(U) end
     if coop_aleatorio_menu then coop_aleatorio_menu(U) end
     if coop_armas_menu then coop_armas_menu(U) end
+    if coop_itens_aleatorios_menu then coop_itens_aleatorios_menu(U) end
+    if coop_partilha_menu_itens then coop_partilha_menu_itens(U) end
+    if coop_reviver_menu_tempo then coop_reviver_menu_tempo(U) end
 end
 
 local function aba_tela()

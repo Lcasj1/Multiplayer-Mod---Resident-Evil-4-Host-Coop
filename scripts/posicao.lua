@@ -106,7 +106,7 @@ end)
 -- valendo (inimigos morriam sozinhos no jogo do parceiro). A campanha nova tem outro CampaignUniqueGuid.
 local campanha_vista = nil
 -- v92: numero da versao no pacote (campo vm), para avisar quando os dois jogadores estao em versoes diferentes
-coop_versao = 104
+coop_versao = 107
 coop_versao_dele = nil     -- numero da versao do parceiro; 0 = v91 ou mais antiga (nao manda); nil = sem parceiro
 local versao_desde, versao_avisada, versao_aviso_ate = nil, false, 0
 coop_extras = coop_extras or {}
@@ -142,19 +142,35 @@ function coop_leon_pronto(ctx)
 end
 
 local aviso_manual = false
+local troca_pedida = nil
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
 local function reset_automatico()
     for _, f in ipairs(coop_ao_carregar) do pcall(f) end
     alvo, suave = nil, nil
+    troca_pedida = nil
     aviso_reset_ate = os.clock() + 4
     pcall(function() log.info("[coop] save carregado: estado do co-op reiniciado (" .. #coop_ao_carregar .. " scripts)") end)
 end
 
 -- v81: botao "Reiniciar o co-op" do F10 > Jogo
-function coop_reset_agora()
-    aviso_manual, coop_reset_manual = true, true -- coop_reset_manual: foi o botao, e nao um save (o reviver nao levanta ninguem)
+function coop_reset_agora(da_troca)
+    aviso_manual, coop_reset_manual = da_troca and "troca" or true, true -- coop_reset_manual: foi o botao, e nao um save (o reviver nao levanta ninguem)
+    coop_reset_da_troca = da_troca == true -- v105: o coop_clone3 remonta tambem o boneco do parceiro
     reset_automatico()
-    coop_reset_manual = false
+    coop_reset_manual, coop_reset_da_troca = false, false
+end
+-- v105: trocou de personagem no F10: o co-op reinicia sozinho, uma vez, quando o personagem novo ja apareceu. Conexao, personagem
+-- escolhido, listas sorteadas, opcoes e o que ja foi combinado com o parceiro ficam. Nada no reset escolhe personagem, entao nao ha volta.
+function coop_reset_pela_troca() troca_pedida = os.clock() end
+local function conferir_troca(ctx)
+    if not troca_pedida then return end
+    local ha = os.clock() - troca_pedida
+    if ha < 1 or not coop_leon_pronto(ctx) then return end
+    if ha < 15 and coop_troca_pronta and not coop_troca_pronta() then return end
+    local ok, cena = pcall(function() return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true end)
+    if ok and cena then return end -- no meio de uma cena, espera ela acabar
+    troca_pedida = nil
+    coop_reset_agora(true)
 end
 
 local function tentar(obj, nome)
@@ -299,6 +315,7 @@ re.on_frame(function()
                 reset_automatico()
             end
         end
+        conferir_troca(ctx)
 
         if hora_do_pacote() then
             -- passo 5: manda tambem a rotacao do corpo e a pose (juntas do esqueleto)
@@ -408,7 +425,8 @@ re.on_frame(function()
         draw.text(TR("Vocês estão em versões diferentes do mod. Os dois precisam da mesma. Veja F10.", "You two have different versions of the mod. Both need the same one. See F10."), 20, 478, 0xFF66CCEE)
     end
     if os.clock() < aviso_reset_ate then
-        draw.text(aviso_manual and TR("Co-op reiniciado", "Co-op restarted") or TR("Save carregado: co-op reiniciado", "Save loaded: co-op state reset"), 20, 60, 0xC0FFB060)
+        draw.text(aviso_manual == "troca" and TR("Personagem trocado: co-op reiniciado", "Character changed: co-op restarted")
+            or aviso_manual and TR("Co-op reiniciado", "Co-op restarted") or TR("Save carregado: co-op reiniciado", "Save loaded: co-op state reset"), 20, 60, 0xC0FFB060)
     end
     if coop_hud_limpo and coop_hud_linha == false then
         -- v81: linha desligada no F10 > Tela

@@ -418,7 +418,23 @@ local function sincronizar(v)
     status = "clone: " .. n .. " pecas"
 end
 -- v92: peca do boneco que esta na tela agora (a arma na mao dele), para o clarao do tiro
+-- corpo do boneco, ou nil se ele nao esta montado, esta escondido ou o jogo ja apagou (quem usa: som, clarao e fogo amigo)
+local tr_visto = nil -- a peca Transform do boneco, depois de vista viva
+local na_cena, na_cena_go, na_cena_em = false, nil, -10 -- segunda conferencia, de tempos em tempos: o jogo ainda acha ele pelo nome?
+function coop_boneco_go()
+    if not raiz_go or clone_oculto or (raiz_viva and not objeto_vivo(raiz_go)) then return nil end
+    if objeto_vivo(raiz_tr) then tr_visto = raiz_tr elseif tr_visto == raiz_tr then return nil end
+    if na_cena_go ~= raiz_go or os.clock() - na_cena_em > (na_cena and 2 or 0.25) then
+        na_cena_go, na_cena_em, na_cena = raiz_go, os.clock(), false
+        pcall(function()
+            local cena = sdk.call_native_func(sdk.get_native_singleton("via.SceneManager"), sdk.find_type_definition("via.SceneManager"), "get_CurrentScene()")
+            na_cena = cena:call("findGameObject(System.String)", "coop_parceiro") ~= nil
+        end)
+    end
+    return na_cena and raiz_go or nil
+end
 function coop_boneco_peca(nome)
+    if not coop_boneco_go() then return end
     for _, c in pairs(criadas) do if c.n == nome and not c.escondida and c.go then return c.go end end
 end
 local f11_antes = false
@@ -695,4 +711,7 @@ coop_ao_carregar[#coop_ao_carregar + 1] = function()
     suave, vel, alvo, alvo_t, alvo_chegou, seq_clone = nil, nil, nil, nil, nil, nil
     estado, ultimo_quadro_pose, falhou = {}, -1, {}
     tentativas, espera, visual_antes, reconferir = {}, nil, nil, {}
+    if coop_reset_da_troca then base_atual = nil end -- v105: monta o boneco do parceiro de novo, como o Reset scripts fazia
 end
+-- v105: o parceiro trocou de personagem (o coop_troca chama): nada do que falhou antes vale para o corpo novo
+function coop_boneco_trocou() falhou, tentativas, reconferir = {}, {}, {} end
