@@ -153,11 +153,12 @@ local boneco, boneco_em = nil, -10
 local function alvo_parceiro()
     local r = pacote()
     if not (r and r.x) or os.clock() - coop_remoto_chegou > 1.5 then return nil end
-    if os.clock() - boneco_em > 1 then
+    local go = coop_boneco_go and coop_boneco_go() or nil
+    if not go then boneco, boneco_em = nil, -10
+    elseif not boneco or boneco.go ~= go or os.clock() - boneco_em > 1 then
         boneco_em, boneco = os.clock(), nil
         pcall(function()
-            local go = cena():call("findGameObject(System.String)", "coop_parceiro")
-            boneco = go and { tr = go:call("get_Transform"):add_ref() } or nil
+            boneco = { go = go, tr = go:call("get_Transform"):add_ref() }
             if boneco then
                 local j = boneco.tr:call("getJointByName", "Head")
                 boneco.cabeca = j and j:add_ref() or nil
@@ -257,7 +258,7 @@ local function aplicar_baque()
     if not baque then return end
     local a = quanto(os.clock() - baque.t, baque.f)
     if a == 0 and os.clock() - baque.t > 0.05 then baque = nil; return end
-    if not boneco then return end
+    if not boneco or not coop_boneco_go or coop_boneco_go() ~= boneco.go then return end
     pcall(function()
         if not boneco.juntas then
             boneco.juntas = {}

@@ -156,9 +156,14 @@ end
 
 -- 3) tocar no Player 2 os sons que o parceiro mandou
 local cache_cont = {}   -- chave -> { cont, go, lista = { id -> SoundTriggerInfo } }
+-- O pedido de som e de clarao sai deste script e quem faz e outra parte do jogo, logo depois. Pedido com objeto que o jogo ja
+-- apagou pode fechar o jogo, e o REFramework nao segura. Peca do jogo apagada perde a ligacao com o objeto dela (0x10 = 0).
+-- So vale para peca que ja foi vista viva: se a conta nao servir neste jogo, tudo fica como antes.
+local function sumiu(comp) local ok, v = pcall(function() return comp:read_qword(0x10) == 0 end); return ok and v end
+local function morto(c) return c.viva and sumiu(c.cont) end -- c = o que container_de devolve
 local function container_de(go, chave)
     local c = cache_cont[chave]
-    if c and c.go_end == go:get_address() then return c end
+    if c and c.go_end == go:get_address() and not morto(c) then return c end
     c = { go_end = go:get_address(), lista = {} }
     pcall(function()
         for _, comp in ipairs(go:call("get_Components"):get_elements()) do
@@ -172,6 +177,7 @@ local function container_de(go, chave)
         end
         if c.cont then
             c.cont = c.cont:add_ref()
+            c.viva = not sumiu(c.cont)
             for _, ti in ipairs(c.cont:get_field("_TriggerInfoList"):get_field("_items"):get_elements()) do
                 if ti then c.lista[ti:get_field("_TriggerId")] = ti:add_ref() end
             end
@@ -183,19 +189,9 @@ end
 
 local function cena() return sdk.call_native_func(sdk.get_native_singleton("via.SceneManager"), sdk.find_type_definition("via.SceneManager"), "get_CurrentScene()") end
 
--- o boneco do parceiro (coop_clone3 monta "coop_parceiro"; a versao com corpo de verdade usa "Player 2")
-local parceiro_go, parceiro_procurado_em = nil, -1000
-local function achar_parceiro()
-    if parceiro_go and os.clock() - parceiro_procurado_em < 2 then return parceiro_go end
-    parceiro_procurado_em = os.clock()
-    parceiro_go = nil
-    pcall(function()
-        local c = cena()
-        local go = c:call("findGameObject(System.String)", "Player 2") or c:call("findGameObject(System.String)", "coop_parceiro")
-        if go then parceiro_go = go:add_ref() end
-    end)
-    return parceiro_go
-end
+-- o boneco do parceiro, sempre o que o coop_clone3 tem agora. Antes ficava guardado por ate 2 s: na troca de area o jogo apagava
+-- o boneco e os passos e tiros do parceiro ainda eram pedidos nele (a versao de 4 jogadores nunca guardou)
+local function achar_parceiro() return coop_boneco_go and coop_boneco_go() or nil end
 
 -- conferencia: um pedido aceito pelo motor de som ganha um PlayingId diferente de 0
 local SIG_POS = "trigger(System.UInt32, via.vec3, via.GameObject, System.UInt32, via.simplewwise.CallbackType, System.Action`1<soundlib.SoundManager.RequestInfo>, System.Action`1<soundlib.SoundManager.RequestInfo>, System.Action`1<soundlib.SoundManager.RequestInfo>, System.Action`1<soundlib.SoundManager.RequestInfo>)"
@@ -227,11 +223,13 @@ end
 
 -- sua arma pelo nome (wp4000...): ha varios objetos com o mesmo nome, so serve o que tem a arma de verdade
 local armas_cache, armas_lidas_em = {}, -1000
+local armas_comp = {} -- nome -> a peca (Gun ou Melee) da arma, para saber se o jogo ja apagou ela
 local function arma_por_nome(nome)
+    for n, comp in pairs(armas_comp) do if sumiu(comp) then armas_comp[n], armas_cache[n], armas_lidas_em = nil, nil, -1000 end end
     local go = armas_cache[nome]
     if go and os.clock() - armas_lidas_em < 10 then return go end
     if os.clock() - armas_lidas_em < 1 then return go end
-    armas_lidas_em, armas_cache = os.clock(), {}
+    armas_lidas_em, armas_cache, armas_comp = os.clock(), {}, {}
     pcall(function()
         local eu = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPlayerContextRef"):call("get_BodyGameObject"):get_address()
         for _, tipo in ipairs({ "chainsaw.Gun", "chainsaw.Melee" }) do
@@ -242,6 +240,7 @@ local function arma_por_nome(nome)
                     if dono and dono:get_address() == eu then
                         local g = comp:call("get_GameObject")
                         armas_cache[nome_go(g)] = g:add_ref()
+                        armas_comp[nome_go(g)] = not sumiu(comp) and comp:add_ref() or nil
                     end
                 end)
             end
@@ -275,6 +274,7 @@ local function substituto(k, id)
     montar_por_gatilho()
     local l = por_gatilho[id]
     if not l or #l == 0 then return nil end
+    for i = #l, 1, -1 do if morto(l[i].c) then table.remove(l, i) end end -- arma guardada ou trocada ha pouco
     local fam, cat = k:sub(1, 4), k:sub(1, 3)
     for _, x in ipairs(l) do if x.nome:sub(1, 4) == fam then return x end end
     for _, x in ipairs(l) do if x.nome:sub(1, 3) == cat then return x end end
@@ -578,6 +578,7 @@ local function tocar(p2, ev)
             end
         end
     end
+    if ti and morto(c) then ti = nil end
     if not ti then
         perdidos = perdidos + 1
         L(string.format("sem som %s %s (container %s)", tostring(k), tostring(id), c and c.cont and "ok" or "nao achado"))
@@ -804,7 +805,7 @@ re.on_frame(function()
         local p2 = achar_parceiro()
         local visivel = false
         if p2 then pcall(function() visivel = p2:call("get_DrawSelf") end) end
-        if not visivel then parceiro_go = nil; ultimo_n = maior; return end
+        if not visivel then ultimo_n = maior; return end
         local tocou = 0
         for _, ev in ipairs(lista) do
             if type(ev) == "table" and ev[1] and ev[1] > ultimo_n then
@@ -831,7 +832,7 @@ coop_extras.sa = coop_lista_sons_armas
 coop_ao_carregar = coop_ao_carregar or {}
 coop_ao_carregar[#coop_ao_carregar + 1] = function()
     pedidos, meu_corpo, dono_cache, meus_conts, meus_flash, corpo_end = {}, nil, {}, {}, {}, 0
-    cache_cont, parceiro_go, parceiro_procurado_em = {}, nil, -1000
+    cache_cont, armas_comp = {}, {}
     armas_cache, armas_lidas_em, por_gatilho, por_gatilho_em = {}, -1000, {}, -1000
     -- as vozes carregadas ficam; so tenta de novo a que falhou. As caladas/trocadas do Leon ficam, para poder soltar depois
     for n, v in pairs(voz_cache) do if v.estado == "falhou" then voz_cache[n] = nil end end

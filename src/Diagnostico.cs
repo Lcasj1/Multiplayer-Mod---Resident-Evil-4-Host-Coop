@@ -296,8 +296,15 @@ static class Diagnostico
     // mostra na janela so quando muda e fica igual por 2 s, e guarda no conexao_log.txt (sem IP) para mandar a quem for ajudar
     static string visto = "", dito = "";
     static long vistoEm;
+    static int recebeVisto = -1, recebeDito = -1;
+    static long recebeEm;
     public static void Mostrar(string modo)
     {
+        // v105: o parceiro diz se recebe os meus dados; a ligacao pode falhar so num sentido
+        int sd = Lig == "ok" ? Receptor.SinaisDele() : -1, rec = sd < 0 ? -1 : (sd & Receptor.RECEBO) != 0 ? 1 : 0;
+        long ja = rel.ElapsedMilliseconds;
+        if (rec != recebeVisto) { recebeVisto = rec; recebeEm = ja; }
+        if (rec >= 0 && rec != recebeDito && ja - recebeEm >= 2000) { recebeDito = rec; Anotar(rec == 1 ? "o parceiro recebe os meus dados" : "eu recebo, mas o parceiro diz que nao recebe os meus dados"); }
         string f = "  " + FraseMeu() + "\n  " + FraseLig();
         long agora = rel.ElapsedMilliseconds;
         if (f != visto) { visto = f; vistoEm = agora; }

@@ -1081,6 +1081,17 @@ local function desistir_da_troca()
     escolhido = "leon"
     conferido_leon = nil
 end
+-- v105: escolheu um personagem: desfaz tudo da troca de antes, como o Reset scripts do REFramework fazia, e so entao monta o novo
+local troca_do_zero = false
+local function zerar_troca(tr)
+    troca_do_zero = false
+    criadas = {}
+    limpar_extras(tr)
+    mostrar_leon(tr)
+    soltar_itens(tr)
+    falhou, montado_para, corpo_novo, ref_go, escala = {}, nil, nil, nil, nil
+    corpo_end, pasta_end = nil, nil
+end
 local function apareceu()
     if not todas_prontas() then return false end
     troca_v.ok = true
@@ -1128,9 +1139,19 @@ function coop_troca_escolher(id)
     troca_v.refazer, troca_v.tent, troca_v.quedas = true, 0, 0
     conferido_leon = nil
     pcall(json.dump_file, "coop/troca.json", { id = id })
+    troca_do_zero = true
+    if coop_reset_pela_troca then coop_reset_pela_troca() end
+end
+-- v105: o personagem escolhido ja esta na tela (ou desistiu e voltou para o Leon)?
+function coop_troca_pronta()
+    if not jogador_leon then return true end
+    if troca_do_zero then return false end
+    if escolhido == "leon" or falhou[escolhido] then return montado_para == nil end
+    return montado_para == escolhido and troca_v.ok == true and not troca_v.refazer
 end
 function coop_troca_atual() return POR_ID[escolhido].nome end
 
+local pc_dele = nil
 -- o parceiro recebe o nome do personagem para a placa
 coop_extras = coop_extras or {}
 coop_extras.pc = function()
@@ -1146,6 +1167,11 @@ re.on_frame(function()
         -- placa: personagem do parceiro
         if frame % 30 == 0 then
             local r = coop_ler_remoto and coop_ler_remoto()
+            -- v105: o parceiro trocou de personagem: o boneco dele esquece as pecas que nao tinham carregado
+            if r and type(r.pc) == "string" and r.pc ~= pc_dele then
+                if pc_dele and coop_boneco_trocou then coop_boneco_trocou() end
+                pc_dele = r.pc
+            end
             if r and type(r.pc) == "string" and #r.pc > 0 then coop_placa_personagem = r.pc:sub(1, 12) else coop_placa_personagem = "Leon" end
         end
         local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
@@ -1173,6 +1199,7 @@ re.on_frame(function()
             limpar_extras(tr)
             restaurar_pendente(tr)
         end
+        if troca_do_zero then zerar_troca(tr) end
         if ce ~= corpo_end then escondidas, itens_base = {}, {}; salvar_estado() end
         if ce ~= corpo_end or pe ~= pasta_end then
             -- corpo novo ou area nova: esquece o que foi criado (sem mexer) e monta de novo

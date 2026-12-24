@@ -4,10 +4,37 @@ Two-player online co-op for Resident Evil 4 (2023, Steam), made with REFramework
 and a small Windows console program (`RE4Coop.exe`) that installs the scripts and sends the
 game data between the two PCs.
 
-Author: Kovacs. This is the source code of `RE4Coop-v104.exe` (version 1.1.22). Version 1.0 on
+Author: Kovacs. This is the source code of `RE4Coop-v107.exe` (version 1.1.25). Version 1.0 on
 Nexus Mods is `RE4Coop-v73.exe`; see "Changes" below for what is different.
 
+This repository also has two other programs, each in its own folder:
+
+- [`4-players`](4-players): the beta for up to 4 players (`RE4Coop-4P-v3.exe`), based on v104.
+- [`uninstaller`](uninstaller): `RE4Coop-Uninstall.exe`, which removes any version of the mod from the PC.
+
 ## Changes
+
+- v107 (1.1.25): fixes a crash in random enemies: a Regenerador or Iron Maiden outside the island closed the game when it tried to
+  walk back to its spot (v91 to v106). Saves already started keep working. Random guns on the map now appear only in the 4 places
+  where the game itself has a gun; the other 26 spots go back to their item, or to a random one with random items on, and guns
+  you already picked up stay with you. When both players pick up the same item at once, only one keeps it (the host). Sharing
+  items is now an option, off by default, next to the random options in F10 > Enemies; ladders, crates and chests stay in sync.
+  Checked in simulations, not yet in a two-player game. Both players need this version.
+
+- v106 (1.1.24): a more intense random mode, for new games. Random enemies: more than twice the mini-bosses, in a wider mix, with
+  Verdugo (can be turned off) and Iron Maiden now in the pool; a mini-boss that took a regular enemy's place always drops a prize.
+  Random guns: 30 spots instead of 15, 17 guns instead of 15, ammo for a gun you already own, and shuffled shop prices. New option,
+  random items: 274 ammo, herb, grenade, resource and money spots, 104 treasures swapped among themselves, and part of what crates
+  and enemies drop. Keys and story items never change. The revive time is now 15, 30 or 60 seconds, next to the random options in
+  F10 > Enemies, and the revive notice has a new look with a countdown both players see. Games started before keep their old
+  enemies and guns. Checked in simulations, not yet in a two-player game. Both players need this version.
+
+- v105 (1.1.23): ladders one of you knocks down or lets down, and crates, barrels and chests one of you breaks or opens, now do the
+  same in the other's game. Crates and enemies drop the same item for both, decided by the host, and what one picks up is gone for
+  the other (ammo, resources, herbs, sprays, grenades; money goes to both). Guns, keys and treasures stay one each. The host can turn
+  it off in F10 > Game. Changing character now restarts the co-op by itself. Also a fix for a likely cause of crashes: sounds, muzzle
+  flashes and hits are no longer requested on a partner body or gun the game already deleted. Checked in simulations, not yet in a
+  two-player game. Both players need this version.
 
 - v104 (1.1.22): with random guns on, a new game can now start with any of the 15 guns, shotguns and rifles included, with ammo
   for it in the case. Chicago Sweeper, Handcannon, rocket launchers and DLC guns stay out. Checked in simulations, not yet in a
@@ -234,15 +261,15 @@ Requirements: Windows 10 or 11 with .NET Framework 4.x (it comes with Windows; t
    powershell -ExecutionPolicy Bypass -File .\build.ps1
    ```
 
-4. The exe is written to `dist/RE4Coop-v104.exe`.
+4. The exe is written to `dist/RE4Coop-v107.exe`.
 
 Compared with the 1.0 release (`RE4Coop-v71.exe`), the embedded files changed as listed in "Changes" above.
 
-`build.ps1` only calls `csc.exe` with the three C# files and embeds the 23 Lua scripts and
+`build.ps1` only calls `csc.exe` with the three C# files and embeds the 25 Lua scripts and
 `dinput8.dll` as resources. The same command by hand:
 
 ```
-csc /nologo /optimize+ /out:dist\RE4Coop-v104.exe /r:System.Windows.Forms.dll /win32manifest:src\app.manifest src\RE4Coop.cs src\Receptor.cs src\Diagnostico.cs ^
+csc /nologo /optimize+ /out:dist\RE4Coop-v107.exe /r:System.Windows.Forms.dll /win32manifest:src\app.manifest src\RE4Coop.cs src\Receptor.cs src\Diagnostico.cs ^
   /resource:third_party\REFramework\dinput8.dll,dinput8.dll /resource:scripts\posicao.lua,posicao.lua ^
   /resource:scripts\coop_clone3.lua,coop_clone3.lua ... (one /resource for each file in scripts\)
 ```
@@ -259,7 +286,8 @@ csc /nologo /optimize+ /out:dist\RE4Coop-v104.exe /r:System.Windows.Forms.dll /w
 Keys: F10 menu, F5 pull partner, F6 start a cutscene without waiting, F3 fly mode (host only).
 Enemy options: F10 > Enemies (also in the REFramework menu, Insert > "RE4 Coop - Enemies").
 
-To uninstall, delete the `coop_*.lua` and `posicao.lua` files from `<game>\reframework\autorun`
+To uninstall, close the game and run `RE4Coop-Uninstall.exe` (source in [`uninstaller`](uninstaller)). To do it by hand,
+delete the `coop_*.lua` and `posicao.lua` files from `<game>\reframework\autorun`
 and `coop_placa_b.ttf` and `coop_placa_sb.ttf` from `<game>\reframework\fonts`
 (and `dinput8.dll` from the game folder if you don't use REFramework for anything else). The mod's options and logs are in
 `<game>\reframework\data\coop`, and a game folder you pasted is remembered in `%LOCALAPPDATA%\RE4Coop`; both can be deleted.

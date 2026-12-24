@@ -13,14 +13,14 @@ using System.Collections.Generic;
 [assembly: AssemblyProduct("RE4 Coop (Multiplayer Mod - Resident Evil 4)")]
 [assembly: AssemblyCompany("Kovacs")]
 [assembly: AssemblyCopyright("Mod by Kovacs. Includes REFramework by praydog (MIT License).")]
-[assembly: AssemblyVersion("104.0.0.0")]
-[assembly: AssemblyFileVersion("104.0.0.0")]
-[assembly: AssemblyInformationalVersion("v104")]
+[assembly: AssemblyVersion("107.0.0.0")]
+[assembly: AssemblyFileVersion("107.0.0.0")]
+[assembly: AssemblyInformationalVersion("v107")]
 
 class RE4Coop
 {
     const int Porta = 27400;
-    const int Versao = 104; // a mesma do coop_versao no posicao.lua
+    const int Versao = 107; // a mesma do coop_versao no posicao.lua
     // v74: relogio do Windows em 1 ms (sem isso o Sleep do laco dormia ~15 ms e o pacote saia ate 15 ms atrasado)
     [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
     // Clicar dentro da janela preta (selecao rapida do Windows) parava o Console.WriteLine e, com ele, a conexao inteira.
@@ -253,6 +253,8 @@ class RE4Coop
         File.WriteAllBytes(Path.Combine(auto, "coop_cutscene.lua"), Recurso("coop_cutscene.lua"));
         File.WriteAllBytes(Path.Combine(auto, "coop_aleatorio.lua"), Recurso("coop_aleatorio.lua"));
         File.WriteAllBytes(Path.Combine(auto, "coop_armas.lua"), Recurso("coop_armas.lua"));
+        File.WriteAllBytes(Path.Combine(auto, "coop_itens_aleatorios.lua"), Recurso("coop_itens_aleatorios.lua"));
+        File.WriteAllBytes(Path.Combine(auto, "coop_partilha.lua"), Recurso("coop_partilha.lua"));
         File.WriteAllBytes(Path.Combine(auto, "coop_fogo_amigo.lua"), Recurso("coop_fogo_amigo.lua"));
         File.WriteAllBytes(Path.Combine(auto, "coop_reviver.lua"), Recurso("coop_reviver.lua"));
         File.WriteAllBytes(Path.Combine(auto, "coop_idiomas.lua"), Recurso("coop_idiomas.lua"));

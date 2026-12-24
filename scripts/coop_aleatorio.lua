@@ -6,6 +6,8 @@
 -- So inimigos comuns e minichefes, nas duas direcoes. Chefes e animais ficam como no jogo. Em cada lugar: 2 tipos de gente,
 -- 2 de bicho e 3 minichefes. v89: a campanha inteira entra (lida dos arquivos do jogo, 139 areas): a praca da vila (que usa um
 -- CharacterSpawnPointController), quem avisa a historia ao morrer (o aviso vai junto) e os minichefes do proprio jogo. Ficam
+-- v106: conta nova (6) nos jogos novos: cerca do dobro de minichefes, sorteados por pedaco do mapa e nao mais por regiao inteira; o Verdugo e o
+-- iron maiden entram no sorteio em todo o jogo; mais cachorro e novistador; e o minichefe que saiu no lugar de um comum deixa um premio.
 -- normais so os da tabela FICA: quem faz uma cena, anda com uma parasita presa, esta no teto, ou leva um item da historia.
 -- A semente fica presa a campanha (CampaignUniqueGuid, que vai no save) em coop/aleatorio.json: saves antigos nao mudam.
 --
@@ -20,7 +22,7 @@
 -- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
 -- HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 -- ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-local VERSAO = 5 -- muda quando a conta do sorteio mudar: os dois precisam ter a mesma. Num jogo ja comecado, quem o save guarda continua do tipo guardado
+local VERSAO = 6 -- muda quando a conta do sorteio mudar: os dois precisam ter a mesma. Num jogo ja comecado, quem o save guarda continua do tipo guardado
 local ARQ, COPIA = "coop/aleatorio.json", "coop/aleatorio_copia.json"
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
 
@@ -111,6 +113,10 @@ local FICA = {
     ["o lugar so aceita este tipo"] = "ef6119aa4358a65288eb148db8572c2a2521f6cfe71fdefa0464cdc85d1c2b90a52b53e791488762f0c0dd78a8d3cff81a6353d103b7e2e0609217e63bbc91266c5c26f2ba6f4a9b4d5cacf8eadaea3155dcd1d0fc84fbcacb60",
     ["ligado a uma parasita"] = "68ad3d0401593012cec291eade21fd7b5816e6d303ad6935cc6c21f58511327c17da4ec6461e5f75dcf426fa70cc55c3e7be9206cc1d5f003a2b564a6fe19be92e57f540aa344aff5e155dfed225e0ef8dbecb2118f87100c720e6bb16ab29426b80021f130365e638dbf9e6be20f4664f32fa6ace6b5ac6bfe0eb3fd1d886506fa919305e0637a95494379e794f5eeb4744a1b5698809e163b3ff3f7a9bc88bdc3940aedc87d95111aa48f1727afe4b87509f47b69cd1eb67bd81e815bceeaf209dadf7f8c2be5b222c0f6b211df1da7e88dc3a8ee870ce2cf117a9a9beb9ce0db79a1ddfcf1d2d2d5cf3b69aa480c3308667b070a900329b3e6f5b92327a9d77581df0411bb91680326271833573728a61cfe6cdfee9a6f9a2",
 }
+-- v106: onde o Verdugo pode sair: fora das ondas, de onde a historia conta os mortos, dos cantos apertados e do que o BioRand
+-- marca como "sem chefe" (412 dos 1335 nascedouros)
+local COM_VERDUGO = {}
+for g in ("da7346d47e2d9509b35bf5d6d8624c10ebbe616362ac4538f00699590f5253f2b896cf4885225704da2a749013c63ad606d97dd2258fb677dad1af3610d148e1df0fe8bcf3ab2700ab1979715a80333f1602f2e177a510ebbf323fed9b3ddb21ab2eba0979db731331a1e608972300eb2f1cc4f1bc25988ad1e9e4fb4d05fd1fa6e7e9fb6ac6b752ac62c48021de81d7f2789ce525aa3cc1827c30f575bd74755e4ee8eb5d7cb46cc6b59d3b66423ce0d4b6bc9fe2d7c4f8d33d2ff99ffda43c7c90bfd7d53e68a5a9d4f9e18e97821da838f5e193a3261c564630eb0115cd43b2320ce114f66122ce726f275f8cf43f467d8c66ae425bb5c48c7ed68838793e347495c8589d6cb9cbeb154f4f43154a538e132b2ecfbf6bbcca96c264146a549394b5f3cce06290b8d62e75473ede10be62c24eb3afef1e642136886d2cd6af52c31986400c9648dbca9c42c61b9bc5cdb4ec440734d6765efa19b554188adaee74c47abe81506a1973e8f7aceccdd46dd0078689afb6f7096d773c619f057ced5422c945e8a677b772f26e1644504b913d147c4503c47a91e92a624b8e76c7e4f581aa8452219f2d2156e2ceb38a4e3eefa93038faaab3e78a6f622d8e34386b0f21ca4dc6f2eab5e886f4bb5e12599b09d4ddde197326e7389e3b136a717fb38e108a2825247862c09dc7d6a8654f70972d0b6612ba633be5af106571af6b9fe5c0f72084680bfa5e22f63f9cc82a45c6ac56f0f7417896e40f96a6ce11ec2d2113ba3dd00bd7841a9e169876913446d17f4318d2a46f982138dfcfacdc9e1e05cac56a12d6725f51d14c991af1bede3d08024c369bd9dd4748164979afb7a68260bc743b20863e97416cedba267cdc32bd711b897b7174ff79d772c61228750214113f045876def06baf0d083399a70e26ea11b5b78c9f68fdfe185308c2a272bf20d0a921e5856c7d8b28278841e36d90c3ce46af1da52bec1198000c79fa65e5dabca546e29f0c2792c040da2a6fd9f6913b50983776940e49816d9513879c3422281a2bed18c9e6162277062081de6271971b0410a70681b16f3a629b786363bf5cd92d1309033f4c5c4a57a748815b74a439ef5498ebdc1f74789995a9fa67324e556ed571651a63b79bcacaec73c269cfa579ca4b16e55d55569d121a662d5ee376bd568ff228f581ddb99b7a5983fb8023c68c5de4290c3ebe28071e97a17ad1bf62cff4e416c475c444881f7d0bd4fa46b08616db0cbbf07626a5ed928fbced0fa50bd516ec50b713398254849a04de1cf9db6e88ef7142aa08f272cc390a270a5d5d91bd64a01a92b11dd540e5002038c0e5f2527fb36ec48d317a1ce5021935f83f76b0c8cfcbf37a120e0286c401b0fb073b1ca8231a517788a17b859f25837c88020eb262d1354b05746d6149c1820de4db6a507aaa2bf794fd02008d29206d6c75eed277bb09a26fd51375f1ef1dcbfcad27112769886b5dca59b828d03186dd7dd107a4d92d16a4e768fd359257f214985cbdf5c8419781eba1475e4458a291cfc82fadca12179ddda5268a8d7f3560fb745fcd8ef2a5215facea34d9b14936f4d4ff651edef687a92bb1ca1c340e30236c18d05ce05ac7cd4d474680cac68878da0e8f94b8da68ce18a84230d34917bdf121e31d7ab69108896032723a0c08a321eb435fc67d88ed898712e8fe70966d6d942fb746d18945bb0d5b9e160cdfa7314bc6a3eaaf6f1c1c07eb"):gmatch("%x%x%x%x%x%x") do COM_VERDUGO[g] = true end
 local M_ALDEAO = { 1017464743, 1480734989, 1973329980, 2240595251, 2253052265, 244681229, 2655811582, 2877752045, 2915949180, 3218068109, 3377551140, 3510933723, 3722087590, 3980194655, 412031697, 720240351, 852951712, 897984333 }
 local M_ZELOTE = { 1002902302, 1017464743, 1018592117, 1062154600, 1344021415, 1356451679, 1480734989, 1579850443, 1609598768, 1652389416, 1790819418, 1795353310, 1835549671, 1835752926, 1874208518, 1973329980, 2126434953, 2133529107, 2185290760, 2193359846, 2240595251, 2253052265, 2348057730, 2353979389, 2363529758, 2366387651, 244681229, 2496141582, 2530473261, 2543973566, 2550630687, 2655811582, 2686445109, 272648290, 2847517058, 2877752045, 2915949180, 3013601816, 308095703, 3218068109, 3377551140, 346319577, 3510933723, 3654826922, 3722087590, 381442320, 381516727, 3818312488, 3825917684, 3916455954, 3980194655, 4010527508, 4077528276, 4104682830, 4119352667, 412031697, 4121631600, 4160361988, 4191550041, 711204927, 720240351, 72376362, 784358110, 852951712, 897984333, 904993397 }
 local M_SOLDADO = { 1017464743, 1018592117, 1139658603, 1579850443, 1609598768, 1790233674, 1790819418, 1903465655, 2001761790, 2126434953, 2133529107, 2240595251, 2253052265, 2348057730, 2353979389, 2438733595, 244681229, 2491554104, 253025149, 2543973566, 2655811582, 2915949180, 2968040625, 308095703, 3218068109, 3255288962, 3594914692, 3680364053, 3692766905, 3722087590, 3825917684, 3916455954, 3980194655, 4119352667, 412031697, 4191550041, 4264763154, 763052872, 781075099, 897984333 }
@@ -144,6 +150,9 @@ local CLASSE = {
     -- v91: o regenerador (P) sai em todo o jogo, com menos vida na vila e no castelo: quebrar cada parasita tira uma parte da
     -- vida, e com a vida no zero ele morre de vez. O que se transforma (I) fica na ilha: ao se transformar ganha a vida cheia do jogo
     I = { g = "P", mini = true, p = 1, de = 3, t = "chainsaw.Ch1d4z0SpawnParam", m = "_MontageID", a = { 1948795948 }, v = { 10000, 10000, 10000 }, c = { _TransformType = { 0 }, _RolePatternHash = { P0 }, _PreFirstForceMovePatternHash = { PF } } },
+    -- v106: o Verdugo (F). Sozinho ele e o chefe do capitulo 10, com emboscada e elevador; o modo 0 e o de luta comum, o mesmo que o BioRand usa.
+    -- A vida e baixa de proposito: a couraca dele ja segura quase todo tiro comum (granada pesada, magnum e escopeta resolvem)
+    F = { g = "F", mini = true, p = 1, t = "chainsaw.Ch1f2z0SpawnParam", v = { 2500, 4500, 8000 }, c = { _ActionMode = { 0 }, _RolePatternHash = { P0 }, _PreFirstForceMovePatternHash = { PF } } },
 }
 -- so estes sao trocados (os outros componentes sao de chefe, animal ou personagem). g = grupo do sorteio, k = numero do tipo
 -- no jogo (CharacterKindID), f = familia
@@ -154,6 +163,8 @@ local ORIGINAL = {
     ["chainsaw.Ch1d3z0SpawnParam"] = { g = "N", k = 200005 }, ["chainsaw.Ch1d0z0SpawnParam"] = { g = "D", k = 200008 },
     ["chainsaw.Ch1e0z0SpawnParam"] = { g = "A", k = 200009 }, ["chainsaw.Ch1c8z0SpawnParam"] = { g = "B", k = 200010 },
     ["chainsaw.Ch1d4z0SpawnParam"] = { g = "P", k = 200012 }, ["chainsaw.Ch1d6z0SpawnParam"] = { g = "R", k = 200016 },
+    -- v106: so para reconhecer um Verdugo que ja e nosso. O do jogo (capitulo 10) nao esta na TABELA e nunca e trocado
+    ["chainsaw.Ch1f2z0SpawnParam"] = { g = "F", k = 200015 },
 }
 local KIND = {}
 for _, o in pairs(ORIGINAL) do KIND[o.g] = o.k end
@@ -166,7 +177,7 @@ local CHEFE = {
     [200029] = "Ch4fbz0", [200022] = "Ch4d7z0",                       -- U3 e o Martinico (Separate Ways)
     [200007] = "Ch1f1z0",                                             -- Del Lago
     [200006] = "Ch1f0z0", [200023] = "Ch4f9z0",                       -- El Gigante, e o do Separate Ways
-    [200015] = "Ch1f2z0",                                             -- Verdugo
+    -- v106: o Verdugo (200015, Ch1f2z0) saiu desta lista: agora entra no sorteio
     [200011] = "Ch1b7z0", [200013] = "Ch1f7z0",                       -- Krauser humano e transformado
     [200017] = "Ch1f6z0",                                             -- Salazar
     [200018] = "Ch1f8z0", [200026] = "Ch1fcz0", [200027] = "Ch1fdz0", [200028] = "Ch4fez0", -- Saddler: as 3 da campanha e o humano
@@ -194,12 +205,14 @@ local function com_peso(lista, ...)
 end
 local function regiao(estagio) return estagio < 50000 and 1 or estagio < 60000 and 2 or 3 end
 local GRUPO = { V = { "V", "W" }, Z = { "Z", "Y", "X" }, S = { "S", "T", "U" }, N = { "N" }, C = { "C" }, A = { "A" },
-    B = { "B", "H", "K", "G", "J" }, R = { "R" }, M = { "M" }, D = { "D" }, L = { "L" }, P = { "P", "I" } }
+    B = { "B", "H", "K", "G", "J" }, R = { "R" }, M = { "M" }, D = { "D" }, L = { "L" }, P = { "P", "I" }, F = { "F" } }
 local CHANCE3, CHANCE3_ONDA = 8, 4 -- minichefe por inimigo, em cada cem (jogos comecados ate a v90)
 -- v91: vila, castelo, ilha. Nos primeiros inimigos do jogo (4050 a 4059: quase sem bala) continua 8
 local CHANCE5, CHANCE5_ONDA = { 14, 16, 18 }, { 7, 8, 9 }
+-- v106: cerca do dobro. No comeco do jogo sobe pouco: ainda quase sem bala
+local CHANCE6, CHANCE6_ONDA, CHANCE6_COMECO = { 38, 40, 42 }, { 18, 20, 22 }, 14
 local function comeco(estagio) return estagio // 100 == 405 end
-local ORDEM = "VWZYXSTUNCABHKGJRMDLPI"
+local ORDEM = "VWZYXSTUNCABHKGJRMDLPIF"
 local ROUPAS = 5                   -- aparencias diferentes de cada tipo em um lugar: menos modelos para carregar no meio do jogo
 local function tirar3(de, n, ...) -- n grupos diferentes, igual nos dois PCs
     local l = { table.unpack(de) }
@@ -208,7 +221,37 @@ local function tirar3(de, n, ...) -- n grupos diferentes, igual nos dois PCs
     return r
 end
 local paletas3 = {}
+-- v106: os comuns continuam por lugar (2 de gente, 2 de bicho); os minichefes mudam a cada pedaco do lugar (estagio // 100): um do
+-- lugar inteiro e dois so do pedaco. Assim cada area tem os seus, com quase o mesmo numero de tipos por pedaco (media 4,3; antes 3,8).
+local function paleta6(semente, estagio)
+    local lugar, parte, reg = estagio // 1000, estagio // 100, regiao(estagio)
+    local ch = semente .. ":" .. parte .. ":6"
+    if paletas3[ch] then return paletas3[ch] end
+    local nativo = ({ "V", "Z", "S" })[reg]
+    local gente = {}
+    for _, g in ipairs({ "V", "Z", "S" }) do for _ = 1, g == nativo and 1 or 3 do gente[#gente + 1] = g end end
+    local g1 = gente[dado(#gente, semente, lugar, "gente6")]
+    local outra = {}
+    for _, g in ipairs(gente) do if g ~= g1 then outra[#outra + 1] = g end end
+    local g2 = outra[dado(#outra, semente, lugar, "gente6b")]
+    local d = dado(10, semente, parte, "bicho6") -- cachorro e novistador juntos em 7 de cada 10; a aranha entra nos outros
+    local b = d <= 7 and { "N", "C" } or d == 8 and { "N", "A" } or d == 9 and { "C", "A" } or { "N", "C" }
+    if dado(2, semente, parte, "bicho6 ordem") == 2 then b[1], b[2] = b[2], b[1] end
+    -- estes saem mais: regenerador e iron maiden (P), garrador (D), armadura (R), cachorro grande (L), Verdugo (F)
+    local PESO = { P = 4, D = 3, R = 3, L = 3, F = 3, M = 2, B = 1 }
+    local minis = {}
+    for i, quem in ipairs({ lugar, parte, parte }) do
+        local l = {}
+        for _, g in ipairs({ "B", "R", "M", "D", "L", "P", "F" }) do
+            if g ~= minis[1] and g ~= minis[2] and not (i == 1 and g == "F") then for _ = 1, PESO[g] do l[#l + 1] = g end end -- o do lugar inteiro nunca e o Verdugo
+        end
+        minis[i] = l[dado(#l, semente, quem, "mini6", i)]
+    end
+    paletas3[ch] = { comuns = { { g1, 4 }, { g2, 4 }, { b[1], 5 }, { b[2], 5 } }, minis = minis }
+    return paletas3[ch]
+end
 local function paleta3(semente, estagio, conta)
+    if conta >= 6 then return paleta6(semente, estagio) end
     local lugar, reg = estagio // 1000, regiao(estagio)
     local ch = semente .. ":" .. lugar .. ":" .. (conta < 5 and 4 or 5)
     if paletas3[ch] then return paletas3[ch] end
@@ -236,16 +279,31 @@ local function paleta3(semente, estagio, conta)
     return paletas3[ch]
 end
 -- ondas: a parasita que anda sozinha pode sumir sem "morrer", e o garrador e a armadura podem ficar parados longe: a onda nunca acabaria
-local FORA_DA_ONDA = { A = true, R = true, D = true, P = true, I = true }
+local FORA_DA_ONDA = { A = true, R = true, D = true, P = true, I = true, F = true }
 -- quem tem o corpo e os movimentos de gente (onde o jogo pede isso, a TABELA ja so permite estes)
 local SO_GENTE = { V = true, W = true, Z = true, Y = true, X = true, S = true, T = true, U = true, H = true, K = true, G = true }
 local COMUNS3 = { "V", "Z", "S", "N", "C", "A" }
-local MINIS3 = { "B", "R", "M", "D", "L", "P" }
-local function ficha3(c, semente, id, estagio) -- a classe escolhida vira { c = letra, t = componente, hp =, u32 =, f32 = }
+local MINIS3 = { "B", "R", "M", "D", "L", "P" } -- o Verdugo (F) so sai pela paleta do pedaco
+-- v106: o que o minichefe deixa ao morrer, para a municao acompanhar: { item, quantidade, peso }
+local PREMIO = {
+    { 112800000, 20, 14 }, { 112803200, 6, 14 }, { 112804800, 6, 12 }, { 112806400, 50, 10 }, { 112801600, 3, 10 }, -- pistola, escopeta, rifle, submetralhadora, magnum
+    { 277075456, 1, 8 }, { 277077056, 1, 9 }, { 277078656, 1, 5 }, { 114416000, 1, 12 }, { 114403200, 1, 3 },       -- granadas, spray, erva misturada
+    { 120840000, 1, 4 }, { 120830400, 1, 5 }, { 120835200, 1, 3 }, { 120838400, 1, 2 },                              -- barra de ouro pequena e pedras
+}
+local PREMIO_TOTAL = 0
+for _, x in ipairs(PREMIO) do PREMIO_TOTAL = PREMIO_TOTAL + x[3] end
+local VIDA6 = { 0.8, 0.85, 0.9 } -- v106: sao o dobro de minichefes, entao cada um aguenta um pouco menos
+local function ficha3(c, semente, id, estagio, conta) -- a classe escolhida vira { c = letra, t = componente, hp =, u32 =, f32 = }
     local k, reg, lugar = CLASSE[c], regiao(estagio), estagio // 1000
     local r = { c = c, t = k.t, mini = k.mini, u32 = {}, f32 = {} }
     r.hp = math.floor(k.v[reg] * (80 + dado(41, semente, id, "vida") - 1) / 100)
-    if k.m then r.u32[k.m] = k.a[dado(#k.a, semente, lugar, k.g, k.t, "roupa", dado(ROUPAS, semente, id, "aparencia"))] end
+    if (conta or 0) >= 6 and k.mini then
+        r.hp = math.floor(r.hp * VIDA6[reg])
+        local x = dado(PREMIO_TOTAL, semente, id, "premio6")
+        for _, q in ipairs(PREMIO) do x = x - q[3]; if x <= 0 then r.premio = { q[1], q[2] }; break end end
+    end
+    if c == "I" and (conta or 0) >= 6 then r.hp = math.min(r.hp, ({ 2200, 4200, 10000 })[reg]); r.hp2 = r.hp end
+    if k.m then r.u32[k.m] = k.a[dado(#k.a, semente, lugar, k.g, k.t, "roupa", dado((conta or 0) >= 6 and 4 or ROUPAS, semente, id, "aparencia"))] end
     if k.w then
         local w = k.w[dado(#k.w, semente, id, "arma")]
         r.u32._EquipWeapon, r.u32._SubWeapon = w[1] or 0, w[2] or 0
@@ -256,7 +314,7 @@ local function ficha3(c, semente, id, estagio) -- a classe escolhida vira { c = 
 end
 -- original = grupo do inimigo que esta la; onda = regra acima ("grupo" = o que so vai repondo gente, como a praca da vila: la o
 -- regenerador pode, porque nada espera todos morrerem); conta = a versao em que esta campanha comecou. Volta nil se nenhum outro tipo serve (fica como no jogo)
-local function sortear3(semente, id, estagio, permitidas, original, onda, conta)
+local function sortear3(semente, id, estagio, permitidas, original, onda, conta, sem) -- sem = letras que o host tirou deste jogo
     semente, estagio = math.floor(semente), math.floor(estagio)
     local pal, reg = paleta3(semente, estagio, conta), regiao(estagio)
     local nova = conta >= 5
@@ -265,7 +323,10 @@ local function sortear3(semente, id, estagio, permitidas, original, onda, conta)
         for _, c in ipairs(GRUPO[g]) do
             local k = CLASSE[c]
             local pode = k and permitidas:find(c, 1, true) and reg >= (k.de or 1) and not (onda and FORA_DA_ONDA[c])
-            if c == "P" and reg < 3 then pode = nova and permitidas:find("P", 1, true) and not comeco(estagio) and (not onda or onda == "grupo" and reg == 1) end
+            if c == "F" and conta < 6 then pode = false
+            elseif (c == "P" or c == "I") and conta >= 6 and reg < 3 then pode = nova and permitidas:find("P", 1, true) and not comeco(estagio) and (not onda or onda == "grupo" and reg == 1)
+                if c == "I" and onda then pode = false end
+            elseif c == "P" and reg < 3 then pode = nova and permitidas:find("P", 1, true) and not comeco(estagio) and (not onda or onda == "grupo" and reg == 1) end
             if pode then l[#l + 1] = c end
         end
         return #l > 0 and l or nil
@@ -280,11 +341,25 @@ local function sortear3(semente, id, estagio, permitidas, original, onda, conta)
     local l, cs = nil, nil
     -- um minichefe do jogo da lugar a outro minichefe; um inimigo comum vira minichefe de vez em quando
     local chance = onda and CHANCE3_ONDA or CHANCE3
-    if nova and not comeco(estagio) then chance = (onda and CHANCE5_ONDA or CHANCE5)[reg] end
+    if conta >= 6 then chance = comeco(estagio) and CHANCE6_COMECO or (onda and CHANCE6_ONDA or CHANCE6)[reg]
+    elseif nova and not comeco(estagio) then chance = (onda and CHANCE5_ONDA or CHANCE5)[reg] end
     if era_mini or dado(100, semente, id, "mini3") <= chance then
         l = dos(pal.minis, era_mini and original or nil)
+        -- v106: um Verdugo de cada vez: so um em cada tres dos que poderiam ser ele fica com a vaga
+        if conta >= 6 and #l > 1 and dado(3, semente, id, "verdugo6") ~= 1 then
+            for i = #l, 1, -1 do if l[i][1] == "F" then table.remove(l, i) end end
+        end
         if #l == 0 and era_mini then l = dos(MINIS3, original) end
+        -- v106: numa onda so servem bruto, motosserra e cachorro grande: se nenhum dos tres e deste pedaco, vale um deles
+        if #l == 0 and conta >= 6 and onda then l = dos({ ({ "M", "L", "B" })[dado(3, semente, estagio // 100, "onda6")] }) end
+        -- e onde so cabe gente (escada, janela), o unico minichefe que serve e o grandalhao: metade das vezes
+        if #l == 0 and conta >= 6 and dado(2, semente, id, "gente grande6") == 1 then l = dos({ "B" }) end
         if #l > 0 then cs = l[dado(#l, semente, id, "qual mini")] end
+        if cs and sem and sem:find(cs[1], 1, true) then -- o host tirou este: sai outro minichefe daqui, e os demais inimigos nao mudam
+            local r = {}
+            for _, x in ipairs(l) do if x[1] ~= cs[1] then r[#r + 1] = x end end
+            cs = r[1] and r[dado(#r, semente, id, "qual mini sem")]
+        end
     end
     if not cs then
         local total = 0
@@ -310,10 +385,10 @@ local function sortear3(semente, id, estagio, permitidas, original, onda, conta)
             cs = l[dado(#l, semente, id, "qual mini")]
         end
     end
-    return ficha3(com_peso(cs, semente, id, "classe3"), semente, id, estagio)
+    return ficha3(com_peso(cs, semente, id, "classe3"), semente, id, estagio, conta)
 end
 -- o save guarda este inimigo como outro tipo (ex.: "Ch1d3z0"): ele continua sendo esse tipo, mesmo que a conta tenha mudado
-local function do_save(semente, id, estagio, tipo)
+local function do_save(semente, id, estagio, tipo, conta)
     semente, estagio = math.floor(semente), math.floor(estagio)
     for vez = 1, 2 do
         local l = {}
@@ -321,7 +396,7 @@ local function do_save(semente, id, estagio, tipo)
             local k = CLASSE[c]
             if k and (k.mini == true) == (vez == 2) and regiao(estagio) >= (k.de or 1) and (k.t == ALDEAO and "Ch1c0z0" or k.t:match("chainsaw%.(Ch%w-)SpawnParam")) == tipo then l[#l + 1] = c end
         end
-        if #l > 0 then return ficha3(com_peso(l, semente, id, "classe3"), semente, id, estagio) end
+        if #l > 0 then return ficha3(com_peso(l, semente, id, "classe3"), semente, id, estagio, conta) end
     end
 end
 local ficha_de = nil
@@ -331,8 +406,8 @@ local function permitidas(guid)
         ficha_de = {}
         for ch, l in pairs(TABELA) do
             local o, cs = ch:match("^(%a)_(%a+)$")
-            local f = { o, cs }
-            for g in l:gmatch("%x%x%x%x%x%x") do ficha_de[g] = f end
+            local f, v = { o, cs }, { o, cs .. "F" }
+            for g in l:gmatch("%x%x%x%x%x%x") do ficha_de[g] = COM_VERDUGO[g] and v or f end
         end
         for motivo, l in pairs(FICA) do for g in l:gmatch("%x%x%x%x%x%x") do ficha_de[g] = motivo end end
     end
@@ -347,6 +422,7 @@ pcall(function()
     local d = json.load_file(ARQ) or json.load_file(COPIA)
     if d then
         dados.ligado = d.ligado == true
+        dados.sem_verdugo = d.sem_verdugo == true or nil
         for g, q in pairs(d.novos or {}) do if type(q) == "string" then dados.novos[g] = q end end
         for g, s in pairs(d.saves or {}) do if type(s) == "table" and type(s.s) == "number" then dados.saves[g] = s end end
     end
@@ -408,20 +484,22 @@ local function dele()
     -- o primeiro pacote depois de abrir o mod e o que ficou no disco da ultima sessao: so vale a partir do segundo
     if not r or not coop_remoto_chegou or (coop_remoto_seq or 2) < 2 or os.clock() - coop_remoto_chegou > 3 then return nil end
     if type(r.al) ~= "table" then return false end
-    return { v = r.al[1], l = r.al[2] == 1, s = math.floor(tonumber(r.al[3]) or 0), f = r.al[4] == 1, k = type(r.al[5]) == "table" and r.al[5] or nil, c = tonumber(r.al[6]), n = type(r.al[7]) == "table" and r.al[7] or nil }
+    return { v = r.al[1], l = r.al[2] == 1, s = math.floor(tonumber(r.al[3]) or 0), f = r.al[4] == 1, k = type(r.al[5]) == "table" and r.al[5] or nil, c = tonumber(r.al[6]), n = type(r.al[7]) == "table" and r.al[7] or nil, x = type(r.al[8]) == "string" and r.al[8] or "" }
 end
 coop_extras = coop_extras or {}
+-- v106: letras que o host tirou do sorteio deste jogo (hoje so "F", o Verdugo). Vai no save do mod e no pacote; o convidado segue o host
+local function sem_letras() local s = campanha and dados.saves[campanha]; return s and type(s.x) == "string" and s.x or "" end
 local function minha() return not pausado and ativo or 0 end
 local parados = {}
 local mantidos, trocou = {}, {}  -- mantidos: lista de numeros que ficaram normais aqui; trocou: numero -> true, nasceu de outro tipo
 local tipos_diferem = false
-coop_extras.al = function() return { VERSAO, dados.ligado and 1 or 0, minha(), tipos_diferem and 1 or 0, #mantidos > 0 and minha() > 0 and mantidos or {}, conta_v, { conta.trocados, conta.normais, conta.falhas } } end -- v97: o setimo diz se a troca aconteceu mesmo
+coop_extras.al = function() return { VERSAO, dados.ligado and 1 or 0, minha(), tipos_diferem and 1 or 0, #mantidos > 0 and minha() > 0 and mantidos or {}, conta_v, { conta.trocados, conta.normais, conta.falhas }, sem_letras() } end -- v97: o setimo diz se a troca aconteceu mesmo
 
 local function gerente(n) return sdk.get_managed_singleton("chainsaw." .. n) end
 local varrer, por_ganchos
 local function vincular(guid, semente, motivo, conta)
     conta_v = conta and conta > 0 and conta or VERSAO
-    dados.saves[guid] = { s = semente, v = conta_v, em = os.date("%Y-%m-%d %H:%M") }
+    dados.saves[guid] = { s = semente, v = conta_v, em = os.date("%Y-%m-%d %H:%M"), x = sessao() == "entrar" and (dele() or {}).x or dados.sem_verdugo and "F" or "" }
     esperando, ativo = nil, semente
     if recem then recem.s = semente end
     salvar()
@@ -544,12 +622,31 @@ local function refs(td) -- campos que apontam para outro objeto, do tipo ate os 
     refs_de[n] = l
     return l
 end
+-- v107: os ajustes que o proprio construtor cria (nao nulos) tambem podem ter uma lista nula la dentro: no Regenerador e na Iron
+-- Maiden, _HomeCommingSettings nasce pronto mas sem a lista Points, e o jogo a le sem conferir quando eles voltam para o lugar
+-- deles (fechava o jogo; v91 a v106). Agora desce em todo ajuste do jogo, menos componente do motor e numero de contexto.
+local desce_em = {}
+local function desce(o)
+    local td = o:get_type_definition()
+    local n = td:get_full_name()
+    if desce_em[n] == nil then
+        local ok = n:find("^chainsaw%.") ~= nil and not n:find("%[%]$") and n ~= "chainsaw.ContextID"
+        local t = td
+        while ok and t do
+            if t:get_full_name():find("^via%.") then ok = false end
+            t = t:get_parent_type()
+        end
+        desce_em[n] = ok
+    end
+    return desce_em[n]
+end
 local completar
 completar = function(o, de, fundo)
     for _, f in ipairs(refs(o:get_type_definition())) do
         local ja = o:get_field(f.n)
         if ja ~= nil then
-            if fundo > 0 and f.t:find("^chainsaw%.FlagCondition") then completar(ja, nil, 0) end
+            if fundo > 0 and f.t:find("^chainsaw%.FlagCondition") then completar(ja, nil, 0)
+            elseif fundo > 0 and f.t:find("^chainsaw%.") and not f.t:find("%[%]$") and desce(ja) then completar(ja, nil, fundo - 1) end
         else
             local v = de and de:get_field(f.n) or nil
             if v == nil then
@@ -604,6 +701,15 @@ local function aplicar(p, r, veio_de_fora)
     end
     local h = campo_de(p, "_HitPoint") -- Nullable: 1 byte "tem valor", 4 bytes depois o valor
     p:write_byte(h[1], 1); p:write_dword(h[1] + 4, r.hp)
+    if r.hp2 then -- o iron maiden volta com esta vida ao se transformar (sem isto, a vida cheia do jogo)
+        local t = campo_de(p, "_TransformedHitPoint")
+        if t then p:write_byte(t[1], 1); p:write_dword(t[1] + 4, r.hp2) end
+    end
+    -- v106: so quando o jogo ia sortear o que cai (nada marcado para este inimigo)
+    if r.premio and campo_de(p, "_DropItemID") and p:read_dword(campo_de(p, "_DropItemID")[1]) & 0xFFFFFFFF == 0xFFFFFFFF then
+        escrever(p, "_ShouldDropItem", 1); escrever(p, "_ShouldDropItemAtRandom", 0)
+        escrever(p, "_DropItemID", r.premio[1]); escrever(p, "_DropItemCount", r.premio[2])
+    end
 end
 
 local function nascedouro(go) -- o controlador que manda este inimigo nascer
@@ -708,25 +814,35 @@ local function avaliar(p)
     -- o script foi recarregado com o jogo aberto: este aqui ja e o trocado
     if f and f[1] ~= eu.g then
         feito[id] = p
+        local okc, ec = pcall(completar, p, nil, 3) -- v107: trocado por uma versao de antes, sem as listas de dentro
+        if not okc then L("completar " .. id .. ": " .. tostring(ec):sub(1, 120)) end
         if not trocou[id] then
-            local r = sortear3(ativo, id, p:get_field("_StageID"), f[2], f[1], onda, conta_v)
-            if not (r and prefixo(r.t) == prefixo(tn)) then r = do_save(ativo, id, p:get_field("_StageID"), prefixo(tn)) end
+            local r = sortear3(ativo, id, p:get_field("_StageID"), f[2], f[1], onda, conta_v, sem_letras())
+            if not (r and prefixo(r.t) == prefixo(tn)) then r = do_save(ativo, id, p:get_field("_StageID"), prefixo(tn), conta_v) end
             trocou[id] = { c = r and r.c or eu.g, onda = onda, k = KIND[f[1]] }
         end
         return nil, "ja trocado"
     end
-    local r = f and sortear3(ativo, id, p:get_field("_StageID"), f[2], f[1], onda, conta_v)
+    local r = f and sortear3(ativo, id, p:get_field("_StageID"), f[2], f[1], onda, conta_v, sem_letras())
     -- o save guarda a vida de cada inimigo num formato do tipo dele: quem ja esta guardado continua do tipo guardado
     local nb, pm = guardado(p), prefixo(tn)
     if nb and not (r and prefixo(r.t) == nb) then
         if nb == pm then return nil, "guardado como o original" end
-        if motivo == "ator de uma cutscene" then
+        if nb == "Ch1f2z0" and r and sem_letras():find("F", 1, true) then
+            local limpo = esquecer_guardado(p)
+            L(id .. " era um Verdugo no save e o Verdugo foi desligado" .. (limpo and ": sorteado de novo" or ": continua"))
+            if limpo then nb = nil end
+        end
+        if not nb then
+        elseif motivo == "ator de uma cutscene" then
             local limpo = esquecer_guardado(p)
             L(id .. " e ator de uma cutscene e o save guardava como " .. nb .. (limpo and ": voltou a ser o do jogo" or ": continua trocado"))
             if limpo then return nil, motivo end
         end
-        r = do_save(ativo, id, p:get_field("_StageID"), nb)
-        if not r then return nil, "guardado como outro tipo" end
+        if nb then
+            r = do_save(ativo, id, p:get_field("_StageID"), nb, conta_v)
+            if not r then return nil, "guardado como outro tipo" end
+        end
     elseif not nb then
         if not f then return nil, motivo end
         if p:call("checkDropKeyItem()") == true then return nil, "item da historia" end
@@ -1171,7 +1287,7 @@ re.on_frame(function()
         end
         local d = dele()
         if ativo or dados.ligado then pcall(anotar_parceiro, d) end
-        local sementes = d ~= nil and ((d and d.s or 0) ~= minha() or (minha() > 0 and d and (d.v ~= VERSAO or ((d.c or 0) < 5) ~= (conta_v < 5)))) and campanha ~= nil
+        local sementes = d ~= nil and ((d and d.s or 0) ~= minha() or (minha() > 0 and d and (d.v ~= VERSAO or math.max(4, d.c or 0) ~= math.max(4, conta_v)))) and campanha ~= nil
         tipos_diferem = false
         if d and d.k and ativo then
             local alvo = nil
@@ -1185,6 +1301,8 @@ re.on_frame(function()
                 end)
             end
         end
+        -- v106: o host ligou ou desligou o Verdugo no meio do jogo
+        if ativo and d and d.v == VERSAO and sessao() == "entrar" and not sementes and d.x ~= sem_letras() then dados.saves[campanha].x = d.x; salvar() end
         coop_aleatorio_difere = sementes or tipos_diferem or (d and d.f) or false
         -- um demora meio segundo para receber a semente do outro: so avisa se continuar diferente
         if not sementes then difere_desde, difere_avisado = nil, false
@@ -1211,7 +1329,7 @@ function coop_aleatorio_menu(U)
                 or TR("Só quem hospeda liga esta opção.", "Only the host can turn this on."))
         else
             local m, v = U.chave("aleat", TR("Sortear no próximo jogo novo", "Shuffle on the next new game"),
-                TR("Troca os inimigos comuns por outros, com minichefes às vezes. Os chefes ficam iguais.", "Swaps regular enemies for others, with a mini-boss now and then. Bosses stay the same."), dados.ligado)
+                TR("Troca os inimigos comuns por outros, com muitos minichefes. Os chefes ficam iguais.", "Swaps regular enemies for others, with lots of mini-bosses. Bosses stay the same."), dados.ligado)
             if m then
                 dados.ligado = v; salvar()
                 if v then
@@ -1222,13 +1340,24 @@ function coop_aleatorio_menu(U)
                     end
                 end
             end
+            if v or dados.ligado or ativo then
+                local s = campanha and dados.saves[campanha]
+                local tem = s and ativo and s.x ~= "F" or not (s and ativo) and not dados.sem_verdugo
+                local mv, vv = U.chave("aleat_verdugo", TR("Verdugo no sorteio", "Verdugo in the shuffle"),
+                    TR("Aparece pouco. Se ele travar o jogo de alguém, desligue: os próximos viram outro minichefe.", "He is rare. If he freezes someone's game, turn this off and the next ones become another mini-boss."), tem)
+                if mv then
+                    dados.sem_verdugo = not vv or nil
+                    if s and ativo then s.x = vv and "" or "F" end
+                    salvar()
+                end
+            end
             if v or dados.ligado then
                 U.info(TR("Comece o jogo novo primeiro, e depois o seu parceiro. Os saves que vocês já têm não mudam.", "Start the new game first, then your partner. Your existing saves don't change."))
             end
         end
         if ativo then
             U.info(TR("Este jogo está com inimigos aleatórios.", "This game has random enemies."), U.VERDE)
-            if conta_v < 5 then U.info(TR("Este jogo começou numa versão antiga do mod. A mistura nova vale no próximo jogo novo.", "This game started on an older version of the mod. The new mix applies to your next new game."), U.AMARELO) end
+            if conta_v < 6 then U.info(TR("Este jogo começou numa versão antiga do mod. A mistura nova vale no próximo jogo novo.", "This game started on an older version of the mod. The new mix applies to your next new game."), U.AMARELO) end
             if #mantidos > 0 then U.info(TR("Quem já apareceu fica como estava. A troca começa nos próximos.", "Anyone already on the map stays the same. The swaps start with the next ones.")) end
             U.info(TR("Abra este save sempre com o mod ligado.", "Always open this save with the mod on."), U.AMARELO)
         elseif esperando then
@@ -1245,7 +1374,7 @@ function coop_aleatorio_menu(U)
                 U.info(TR("Este jogo continua com os inimigos normais. O sorteio vale no próximo jogo novo.", "This game keeps its regular enemies. The shuffle applies to your next new game."), U.AMARELO)
             end
         end
-        if (d == false or (d and d.v ~= VERSAO)) and (ativo or dados.ligado) then
+        if (d == false or (d and d.v ~= VERSAO)) and (ativo or dados.ligado or (d and d.l)) then
             U.info(TR("Seu parceiro está numa versão antiga do mod e não recebe o sorteio.", "Your partner has an older version of the mod and can't get the shuffle."), U.VERMELHO)
         elseif difere_avisado then
             U.info(TR("Vocês estão em jogos com inimigos diferentes. Comecem um jogo novo juntos.", "You're in games with different enemies. Start a new game together."), U.VERMELHO)
@@ -1273,7 +1402,9 @@ local IDI = {
     ["The host turned this on. It applies when you both start a new game."] = { "El anfitrión lo activó. Vale cuando los dos empiezan una partida nueva.", "L'hôte l'a activé. Cela s'applique quand vous commencez tous les deux une nouvelle partie.", "Der Host hat es aktiviert. Es gilt, wenn ihr beide ein neues Spiel startet.", "L'host l'ha attivato. Vale quando iniziate entrambi una nuova partita.", "Хост включил это. Действует, когда вы оба начинаете новую игру." },
     ["Only the host can turn this on."] = { "Solo el anfitrión puede activarlo.", "Seul l'hôte peut l'activer.", "Nur der Host kann das aktivieren.", "Solo l'host può attivarlo.", "Включить это может только хост." },
     ["Shuffle on the next new game"] = { "Sortear en la próxima partida nueva", "Mélanger à la prochaine nouvelle partie", "Beim nächsten neuen Spiel mischen", "Mescola alla prossima nuova partita", "Перемешать в следующей новой игре" },
-    ["Swaps regular enemies for others, with a mini-boss now and then. Bosses stay the same."] = { "Cambia los enemigos comunes por otros, a veces con minijefes. Los jefes no cambian.", "Remplace les ennemis ordinaires par d'autres, parfois par un mini-boss. Les boss ne changent pas.", "Tauscht normale Gegner gegen andere, ab und zu gegen einen Zwischenboss. Bosse bleiben gleich.", "Scambia i nemici comuni con altri, a volte con un mini-boss. I boss restano uguali.", "Меняет обычных врагов на других, иногда на мини-боссов. Боссы остаются прежними." },
+    ["Swaps regular enemies for others, with lots of mini-bosses. Bosses stay the same."] = { "Cambia los enemigos comunes por otros, con muchos minijefes. Los jefes no cambian.", "Remplace les ennemis ordinaires par d'autres, avec beaucoup de mini-boss. Les boss ne changent pas.", "Tauscht normale Gegner gegen andere, mit vielen Minibossen. Die Bosse bleiben gleich.", "Scambia i nemici comuni con altri, con molti mini-boss. I boss non cambiano.", "Меняет обычных врагов на других, со множеством мини-боссов. Боссы не меняются." },
+    ["Verdugo in the shuffle"] = { "Verdugo en el sorteo", "Verdugo dans le mélange", "Verdugo in der Mischung", "Verdugo nel sorteggio", "Вердуго в перемешивании" },
+    ["He is rare. If he freezes someone's game, turn this off and the next ones become another mini-boss."] = { "Aparece poco. Si le congela el juego a alguien, desactívalo: los próximos serán otro minijefe.", "Il est rare. S'il fige le jeu de quelqu'un, désactivez-le : les prochains deviendront un autre mini-boss.", "Er ist selten. Friert er bei jemandem das Spiel ein, schalte das aus: Die nächsten werden ein anderer Miniboss.", "Compare di rado. Se blocca il gioco a qualcuno, disattivalo: i prossimi diventano un altro mini-boss.", "Встречается редко. Если из-за него у кого-то зависает игра, выключите: следующие станут другим мини-боссом." },
     ["Start the new game first, then your partner. Your existing saves don't change."] = { "Empieza tú la partida nueva primero y luego tu compañero. Las partidas guardadas no cambian.", "Commence la nouvelle partie en premier, puis ton partenaire. Tes sauvegardes ne changent pas.", "Starte zuerst das neue Spiel, danach dein Partner. Vorhandene Spielstände ändern sich nicht.", "Inizia tu la nuova partita, poi il tuo compagno. I salvataggi esistenti non cambiano.", "Сначала начните новую игру вы, потом напарник. Старые сохранения не меняются." },
     ["This game started on an older version of the mod. The new mix applies to your next new game."] = { "Esta partida empezó en una versión antigua del mod. La mezcla nueva vale en la próxima partida nueva.", "Cette partie a commencé avec une ancienne version du mod. Le nouveau mélange vaut pour la prochaine nouvelle partie.", "Dieses Spiel begann mit einer älteren Mod-Version. Die neue Mischung gilt im nächsten neuen Spiel.", "Questa partita è iniziata con una versione vecchia della mod. Il nuovo mix vale nella prossima nuova partita.", "Эта игра начата в старой версии мода. Новая смесь действует в следующей новой игре." },
     ["This game has random enemies."] = { "Esta partida tiene enemigos aleatorios.", "Cette partie a des ennemis aléatoires.", "Dieses Spiel hat zufällige Gegner.", "Questa partita ha nemici casuali.", "В этой игре случайные враги." },

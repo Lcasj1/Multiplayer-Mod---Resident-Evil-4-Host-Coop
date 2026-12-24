@@ -19,7 +19,7 @@
 local VERSAO = 1
 local ARQ = "coop/reviver.json"
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
-local TEMPOS = { 20, 30, 60 }
+local TEMPOS = { 15, 20, 30, 60 } -- v106: 15 entrou; 20 so para quem joga com alguem de versao antiga
 local SEGURAR = 4.0     -- segundos segurando o botao
 local VIDA = 0.25       -- parte da vida com que volta
 local PERTO = 1.8       -- metros
@@ -39,7 +39,7 @@ pcall(function()
     if c then
         if c.reviver ~= nil then cfg.reviver = c.reviver == true end
         if c.junto ~= nil then cfg.junto = c.junto == true end
-        for _, t in ipairs(TEMPOS) do if c.tempo == t then cfg.tempo = t end end
+        for _, t in ipairs(TEMPOS) do if c.tempo == t and t ~= 20 then cfg.tempo = t end end -- (20 saiu do menu: vira 30)
     end
 end)
 local function salvar() pcall(json.dump_file, ARQ, cfg) end
@@ -127,7 +127,7 @@ local NAO_LEVANTA_OUTRO = { "get_IsEventLocked", "get_IsJacked", "get_IsLadder",
 
 -- ===== estado =====
 local estado = 0            -- 0 de pe, 1 caido, 2 morrendo ou em game over
-local queda, resto = 0, 0   -- numero da minha queda e segundos que faltam
+local queda, resto, resto_ini = 0, 0, 30   -- numero da minha queda e segundos que faltam
 local letal = false         -- um golpe que mataria foi segurado
 local minha_trava, trava_end = false, nil -- fui eu que liguei o NoDeath (e em qual HitPoint)
 local protegido_ate = 0
@@ -319,7 +319,7 @@ end
 local function cair()
     letal = false
     local _, _, tempo = valendo()
-    estado, queda, resto = 1, numero_novo(), tempo
+    estado, queda, resto, resto_ini = 1, numero_novo(), tempo, tempo
     P.pedi, cair_ja = nil, nil
     pcall(function() if J.hp:call("get_CurrentHitPoint") > 1 then J.hp:call("set_CurrentHitPoint", 1) end end)
     os_dois_desde, lev_prog_dele, lev_em, P.t0 = nil, 0, -10, os.clock()
@@ -787,21 +787,175 @@ local function nome_dele(r)
     if r and type(r.nm) == "string" and #r.nm > 0 then return coop_cortar and coop_cortar(r.nm, 16) or r.nm:sub(1, 16) end
     return TR("Seu parceiro", "Your partner")
 end
-local function painel(titulo, texto, parte, cor, alto)
-    local tela = imgui.get_display_size()
-    local w = math.max(imgui.calc_text_size(titulo).x, imgui.calc_text_size(texto).x, 260) + 48
-    local x, y = (tela.x - w) / 2, tela.y * alto
-    draw.filled_rect(x, y, w, 70, 0xC0100C0C)
-    draw.filled_rect(x, y, 4, 70, cor)
-    draw.text(titulo, x + 24, y + 9, 0xFFFFFFFF)
-    draw.text(texto, x + 24, y + 31, 0xFFC0C0CC)
-    draw.filled_rect(x + 24, y + 56, w - 48, 5, 0x60FFFFFF)
-    if parte > 0 then draw.filled_rect(x + 24, y + 56, (w - 48) * math.min(1, parte), 5, cor) end
-end
-local VERMELHO, VERDE = 0xFF5A5AE6, 0xFF66DD66 -- ABGR
+-- v106: aviso novo, no estilo da placa do nome: faixa escura que some nas pontas, numero grande, linha fina que encolhe para o
+-- meio. As cores sao as que o reviver ja usava (vermelho e verde claros). Tudo entra, muda e sai aos poucos.
+local VERMELHO, VERDE = { 230, 90, 90 }, { 102, 221, 102 }
 local longe_ate, longe_visto = 0, 0
+local mostrar, marcador, pintar, esconder
+do
+    local F = {}
+    local function fonte(nome, arq, tam) pcall(function() F[nome] = { imgui.load_font(arq, tam), tam } end) end
+    fonte("num", "coop_placa_b.ttf", 54); fonte("tit", "coop_placa_b.ttf", 24); fonte("txt", "coop_placa_sb.ttf", 18); fonte("mar", "coop_placa_b.ttf", 26)
+    local function com(f, tam, faz)
+        local e = F[f]
+        if e and e[1] then
+            imgui.push_font(e[1], tam or e[2])
+            local ok, a, b = pcall(faz)
+            imgui.pop_font()
+            if ok then return a, b end
+        else return faz() end
+    end
+    local function medir(f, txt, tam) return com(f, tam, function() local t = imgui.calc_text_size(txt); return t.x, t.y end) end
+    local function abgr(a, c)
+        a = math.max(0, math.min(255, math.floor(a)))
+        return (a << 24) | (math.floor(c[3]) << 16) | (math.floor(c[2]) << 8) | math.floor(c[1])
+    end
+    local PRETO, BRANCO, CINZA, FUNDO = { 0, 0, 0 }, { 255, 255, 255 }, { 208, 204, 204 }, { 12, 10, 10 }
+    local function escrever(f, txt, cx, y, a, c, tam)
+        local w, h = medir(f, txt, tam)
+        local x = math.floor((cx - (w or 0) / 2) + 0.5)
+        y = math.floor(y + 0.5)
+        com(f, tam, function()
+            draw.text(txt, x + 1, y + 2, abgr(a * 0.55, PRETO))
+            draw.text(txt, x + 1, y + 1, abgr(a * 0.8, PRETO))
+            draw.text(txt, x, y, abgr(a, c))
+        end)
+        return w or 0, h or 0
+    end
+    -- cheia no meio e some nas duas pontas
+    local function faixa(cx, y, w, h, c, a_max, passos, cheio)
+        local x = cx - w / 2
+        for i = 0, passos - 1 do
+            local x0, x1 = math.floor(x + w * i / passos), math.floor(x + w * (i + 1) / passos)
+            local k = math.min(1, (1 - math.abs((i + 0.5) / passos * 2 - 1)) * cheio)
+            local a = a_max * k * k * (3 - 2 * k)
+            if a >= 1 and x1 > x0 then draw.filled_rect(x0, y, x1 - x0, h, abgr(a, c)) end
+        end
+    end
+    -- faixa escura com as bordas de cima e de baixo tambem macias
+    local function fundo(cx, y, w, h, a)
+        local n = 9
+        y, h = math.floor(y), math.floor(h)
+        for i = 1, n do
+            local k = i / (n + 1)
+            k = a * k * k * (3 - 2 * k)
+            faixa(cx, y - n * 3 + (i - 1) * 3, w, 3, FUNDO, k, 32, 1.15)
+            faixa(cx, y + h + (n - i) * 3, w, 3, FUNDO, k, 32, 1.15)
+        end
+        faixa(cx, y, w, h, FUNDO, a, 64, 1.15)
+    end
+    local function perto(v, alvo, dt, vel) return v + (alvo - v) * (1 - math.exp(-dt * vel)) end
+
+    local lugar = { baixo = { a = 0 }, cima = { a = 0 }, corpo = { a = 0 } }
+    local ultimo_t = os.clock()
+    -- p = { titulo, texto, parte (0 a 1), cor, seg (numero grande ou nil) }
+    function mostrar(onde, p) lugar[onde].quer = p end
+    function marcador(x, y, seg, cor, parte) lugar.corpo.quer = { x = x, y = y, seg = seg, cor = cor, parte = parte } end
+    function esconder() for _, l in pairs(lugar) do l.a, l.p, l.quer, l.W = 0, nil, nil, nil end; ultimo_t = os.clock() end
+    local function andar(l, dt)
+        local q = l.quer
+        l.quer = nil
+        if q then
+            if not l.p or l.a < 0.02 then l.parte, l.cor, l.a = q.parte, { q.cor[1], q.cor[2], q.cor[3] }, 0 end
+            l.p = q
+            l.a = math.min(1, l.a + dt / 0.28)
+            l.parte = perto(l.parte, q.parte, dt, 10)
+            for i = 1, 3 do l.cor[i] = perto(l.cor[i], q.cor[i], dt, 8) end
+        elseif l.p then
+            l.a = l.a - dt / 0.35
+            if l.a <= 0 then l.a, l.p, l.W = 0, nil, nil end
+        end
+        return l.p ~= nil and l.a > 0
+    end
+    -- nos ultimos 5 segundos o numero cresce de leve a cada virada e volta
+    local function pulso(seg)
+        if seg > 5 or seg <= 0 then return 0 end
+        local f = math.ceil(seg) - seg
+        return math.max(0, 1 - f / 0.45) ^ 2
+    end
+    local function aviso(l, tela, alto, dt)
+        local p, k = l.p, l.a * l.a * (3 - 2 * l.a)
+        local S = math.max(0.8, math.min(2, tela.y / 1080))
+        local a = 255 * k
+        local cx, y = tela.x / 2, tela.y * alto + (1 - k) * 12 * S
+        local tn, tt, tx = 54 * S, 24 * S, 18 * S
+        local w1, h1 = medir("tit", p.titulo, tt)
+        local w2, h2 = medir("txt", p.texto, tx)
+        l.W = perto(l.W or 0, math.max(w1 or 0, w2 or 0, 260 * S), l.W and dt or 9, 9) -- a largura tambem muda aos poucos
+        local W = l.W
+        local hn = p.seg and select(2, medir("num", "0", tn)) or 0
+        local H = hn + h1 + h2 + 16 * S
+        fundo(cx, y + 4 * S, W + 300 * S, H - 8 * S, a * 0.55)
+        if p.seg then
+            local g = pulso(p.seg)
+            local t2 = tn * (1 + 0.14 * g)
+            local claro = {}
+            for i = 1, 3 do claro[i] = l.cor[i] + (255 - l.cor[i]) * (0.25 + 0.35 * g) end
+            escrever("num", tostring(math.ceil(p.seg)), cx, y - (t2 - tn) / 2, a, claro, t2)
+        end
+        escrever("tit", p.titulo, cx, y + hn, a, BRANCO, tt)
+        -- linha fina: o que falta (ou o quanto ja levantou), sempre do meio para as pontas
+        local ly, lw = math.floor(y + hn + h1 + 6 * S), W + 60 * S
+        faixa(cx, ly, lw, 2, BRANCO, a * 0.16, 36, 2.0)
+        local parte = math.max(0, math.min(1, l.parte))
+        if parte > 0.004 then
+            faixa(cx, ly, lw * parte, 2, l.cor, a, 44, 2.6)
+            faixa(cx, ly, lw * parte * 0.9, 1, { 255, 226, 226 }, a * 0.55, 30, 1.8)
+            faixa(cx, ly + 2, lw * parte * 0.95, 2, l.cor, a * 0.30, 30, 1.8)
+            faixa(cx, ly - 2, lw * parte * 0.95, 2, l.cor, a * 0.18, 30, 1.8)
+        end
+        escrever("txt", p.texto, cx, ly + 7 * S, a, CINZA, tx)
+    end
+    local function no_corpo(l, tela)
+        local p, k = l.p, l.a * l.a * (3 - 2 * l.a)
+        local S = math.max(0.8, math.min(2, tela.y / 1080))
+        local a, t = 255 * k, 26 * S
+        local _, h = medir("mar", "0", t)
+        h = h or t
+        local y = p.y - h / 2
+        fundo(p.x, y + 4 * S, 130 * S, h - 6 * S, a * 0.5)
+        local claro = {}
+        for i = 1, 3 do claro[i] = l.cor[i] + (255 - l.cor[i]) * 0.35 end
+        escrever("mar", tostring(math.ceil(p.seg)), p.x, y, a, claro, t)
+        local ly = math.floor(y + h + 1)
+        faixa(p.x, ly, 74 * S, 2, BRANCO, a * 0.16, 20, 2.0)
+        if l.parte > 0.01 then faixa(p.x, ly, 74 * S * math.min(1, l.parte), 2, l.cor, a, 24, 2.4) end
+    end
+    function pintar()
+        local agora = os.clock()
+        local dt = math.max(0, math.min(0.1, agora - ultimo_t))
+        ultimo_t = agora
+        local tela = imgui.get_display_size()
+        if andar(lugar.corpo, dt) then no_corpo(lugar.corpo, tela) end
+        if andar(lugar.baixo, dt) then aviso(lugar.baixo, tela, 0.66, dt) end
+        if andar(lugar.cima, dt) then aviso(lugar.cima, tela, 0.07, dt) end
+    end
+end
+-- v106: o tempo que falta para o parceiro. O pacote dele chega umas 30 vezes por segundo e ja vem com o atraso da internet: aqui
+-- conta sozinho entre um pacote e outro e desconta a viagem, para os dois lerem o mesmo numero.
+local FD = { id = nil, v = 0, t = 0, ini = 30, visto = nil, ping = 0, ping_em = -10 }
+local function falta_dele(d, tempo, parado)
+    local agora = os.clock()
+    if agora - FD.ping_em > 3 then
+        FD.ping_em = agora
+        pcall(function() local p = json.load_file("coop/ping.json"); FD.ping = p and type(p.ping) == "number" and math.max(0, math.min(300, p.ping)) or 0 end)
+    end
+    local bruto = num(d[4]) / 10
+    local dt = math.max(0, math.min(0.25, agora - FD.t))
+    FD.t = agora
+    if FD.id ~= d[3] then FD.id, FD.v, FD.ini, FD.visto = d[3], bruto, math.max(tempo, bruto), nil end
+    if not parado then FD.v = FD.v - dt end
+    if coop_remoto_chegou ~= FD.visto then -- chegou pacote novo
+        FD.visto = coop_remoto_chegou
+        local certo = bruto - (parado and 0 or FD.ping / 2000)
+        local e = certo - FD.v
+        FD.v = math.abs(e) > 0.6 and certo or FD.v + e * 0.2
+    end
+    FD.v = math.max(0, FD.v)
+    return FD.v, FD.ini
+end
 local function tela()
-    if em_cena() and estado ~= 2 then return end
+    if em_cena() and estado ~= 2 then esconder(); return end
     local d, r = dele()
     -- cada jogo volta para o proprio ultimo save: se ficaram longe um do outro, lembra que da para puxar
     if d and J.ctx and estado == 0 and d[2] == 0 and longe_visto ~= carregou_em and carregou_em - go_em < 180 and os.clock() - carregou_em > 4 and os.clock() - carregou_em < 60 then
@@ -810,23 +964,29 @@ local function tela()
         if h and h > 80 then longe_ate = os.clock() + 9 end
     end
     if os.clock() < longe_ate then draw.text(TR("Vocês voltaram em lugares diferentes. F5 puxa seu parceiro para perto.", "You came back in different places. F5 pulls your partner over."), 20, 458, 0xFF66CCEE) end
-    local _, _, tempo = valendo()
+    local liga, _, tempo = valendo()
     if estado == 1 then
-        if d and d[5] == queda and d[6] > 0 then painel(nome_dele(r) .. TR(" está levantando você", " is picking you up"), TR("Aguente aí", "Hang on"), d[6] / 100, VERDE, 0.68)
-        else painel(TR("Você caiu", "You're down") .. "   " .. math.ceil(resto) .. " s", d and TR("Espere seu parceiro levantar você", "Wait for your partner to pick you up") or TR("Sem sinal do parceiro", "No signal from your partner"), resto / tempo, VERMELHO, 0.68) end
+        if d and d[5] == queda and d[6] > 0 then
+            mostrar("baixo", { titulo = nome_dele(r) .. TR(" está levantando você", " is picking you up"), texto = TR("Aguente aí", "Hang on"), parte = d[6] / 100, cor = VERDE, seg = resto })
+        else
+            mostrar("baixo", { titulo = TR("Você caiu", "You're down"), texto = d and TR("Espere seu parceiro levantar você", "Wait for your partner to pick you up") or TR("Sem sinal do parceiro", "No signal from your partner"), parte = resto / resto_ini, cor = VERMELHO, seg = resto })
+        end
     elseif estado == 2 and fim and fim.motivo == "parceiro" and not fim.pedido then
-        painel(nome_dele(r) .. TR(" morreu", " died"), TR("Game over para os dois", "Game over for both"), 1, VERMELHO, 0.68)
-    elseif estado == 0 and d and d[2] == 1 and J.ctx and valendo() then
-        local falta = num(d[4]) / 10
-        if lev.prog > 0 then painel(TR("Levantando ", "Picking up ") .. nome_dele(r), TR("Continue segurando", "Keep holding"), lev.prog / 100, VERDE, 0.68)
-        elseif perto_dele then painel(nome_dele(r) .. TR(" caiu", " is down") .. "   " .. math.ceil(falta) .. " s", TR("Segure o botão de interagir para levantar", "Hold the interact button to pick them up"), falta / tempo, VERMELHO, 0.68)
+        mostrar("baixo", { titulo = nome_dele(r) .. TR(" morreu", " died"), texto = TR("Game over para os dois", "Game over for both"), parte = 1, cor = VERMELHO })
+    elseif estado == 0 and d and d[2] == 1 and J.ctx and liga and not lev.feito_em then
+        local falta, ini = falta_dele(d, tempo, lev.prog > 0)
+        if lev.prog > 0 then
+            mostrar("baixo", { titulo = TR("Levantando ", "Picking up ") .. nome_dele(r), texto = TR("Continue segurando", "Keep holding"), parte = lev.prog / 100, cor = VERDE, seg = falta })
+        elseif perto_dele then
+            mostrar("baixo", { titulo = nome_dele(r) .. TR(" caiu", " is down"), texto = TR("Segure o botão de interagir para levantar", "Hold the interact button to pick them up"), parte = falta / ini, cor = VERMELHO, seg = falta })
         else
             local h = dist_dele(r)
-            painel(nome_dele(r) .. TR(" caiu", " is down") .. "   " .. math.ceil(falta) .. " s", TR("Chegue perto para levantar", "Get close to pick them up") .. (h and string.format("   %.0f m", h) or ""), falta / tempo, VERMELHO, 0.08)
+            mostrar("cima", { titulo = nome_dele(r) .. TR(" caiu", " is down"), texto = TR("Chegue perto para levantar", "Get close to pick them up") .. (h and string.format("   %.0f m", h) or ""), parte = falta / ini, cor = VERMELHO, seg = falta })
         end
         local c = draw.world_to_screen(Vector3f.new(r.x, r.y + 0.9, r.z))
-        if c and not perto_dele then draw.filled_circle(c.x, c.y, 7, 0xC05A5AE6, 24); draw.outline_circle(c.x, c.y, 11, 0xFFFFFFFF, 24) end
+        if c and not perto_dele then marcador(c.x, c.y, falta, VERMELHO, falta / ini) end
     end
+    pintar()
 end
 re.on_frame(function()
     seguro("quadro", quadro)
@@ -835,6 +995,23 @@ re.on_frame(function()
 end)
 
 -- ===== menu (F10 > Jogo) =====
+local OPCOES = { { 15, "15 s" }, { 30, "30 s" }, { 60, "60 s" } }
+-- v106: o mesmo tempo, no F10 > Inimigos, junto do modo aleatorio. O de quem hospeda vale para os dois
+function coop_reviver_menu_tempo(U)
+    U.cartao("ini_reviver", TR("Tempo para reviver", "Revive time"), function()
+        if sessao() == "entrar" then
+            local a, _, t = valendo()
+            if not dele() then U.info(TR("Sem sinal de quem hospeda.", "No signal from the host.")); return end
+            U.info(a and (TR("Quem hospeda escolheu ", "The host chose ") .. t .. " s.") or TR("Quem hospeda desligou o reviver.", "The host turned revive off."))
+            return
+        end
+        if not cfg.reviver then U.info(TR("O reviver está desligado na aba Jogo.", "Revive is off in the Game tab.")); return end
+        local m, v = U.escolha("rev_tempo_ini", TR("Tempo para levantar", "Time to pick up"), OPCOES, cfg.tempo)
+        if m then cfg.tempo = v; salvar(); L("tempo " .. v .. " s") end
+        U.info(TR("Vale a partir da próxima queda, para os dois.", "Applies from the next fall, for both of you."))
+        if pacote() and cfg.tempo == 15 and coop_versao_dele and coop_versao_dele < 106 then U.info(TR("Seu parceiro está numa versão antiga: quando ele cair, serão 30 s.", "Your partner has an older version: when they fall it will be 30 s."), U.VERMELHO) end
+    end)
+end
 function coop_reviver_menu(U)
     U.cartao("jog_reviver", TR("Reviver e game over", "Revive and game over"), function()
         local d, r = dele()
@@ -850,8 +1027,8 @@ function coop_reviver_menu(U)
         local m, v = U.chave("rev_on", TR("Reviver o parceiro", "Revive your partner"), TR("Quem zera a vida cai no chão, e o outro segura o botão de interagir perto dele para levantar.", "Whoever runs out of health goes down, and the other one holds the interact button next to them to pick them up."), cfg.reviver)
         if m then cfg.reviver = v; salvar(); L("reviver " .. (v and "ligado" or "desligado")) end
         if cfg.reviver then
-            m, v = U.escolha("rev_tempo", TR("Tempo para levantar", "Time to pick up"), { { 20, "20 s" }, { 30, "30 s" }, { 60, "60 s" } }, cfg.tempo)
-            if m then cfg.tempo = v; salvar() end
+            m, v = U.escolha("rev_tempo", TR("Tempo para levantar", "Time to pick up"), OPCOES, cfg.tempo)
+            if m then cfg.tempo = v; salvar(); L("tempo " .. v .. " s") end
         end
         m, v = U.chave("rev_junto", TR("Game over para os dois", "Game over for both"), TR("Se um morre de vez, o outro também volta para o último ponto salvo.", "If one dies for good, the other also goes back to the last save point."), cfg.junto)
         if m then cfg.junto = v; salvar(); L("junto " .. (v and "ligado" or "desligado")) end
@@ -860,6 +1037,12 @@ function coop_reviver_menu(U)
 end
 
 local IDI = {
+    ["Revive time"] = { "Tiempo para reanimar", "Temps pour relever", "Zeit zum Aufhelfen", "Tempo per rianimare", "Время на помощь" },
+    ["The host chose "] = { "El anfitrión eligió ", "L'hôte a choisi ", "Der Host hat gewählt: ", "L'host ha scelto ", "Хост выбрал " },
+    ["The host turned revive off."] = { "El anfitrión desactivó la reanimación.", "L'hôte a désactivé la possibilité de relever.", "Der Host hat das Aufhelfen ausgeschaltet.", "L'host ha disattivato la rianimazione.", "Хост отключил помощь." },
+    ["Revive is off in the Game tab."] = { "La reanimación está desactivada en la pestaña Juego.", "Relever est désactivé dans l'onglet Jeu.", "Aufhelfen ist im Reiter Spiel ausgeschaltet.", "La rianimazione è disattivata nella scheda Gioco.", "Помощь отключена на вкладке «Игра»." },
+    ["Applies from the next fall, for both of you."] = { "Vale desde la próxima caída, para los dos.", "Vaut dès la prochaine chute, pour vous deux.", "Gilt ab dem nächsten Sturz, für euch beide.", "Vale dalla prossima caduta, per entrambi.", "Действует со следующего падения, для обоих." },
+    ["Your partner has an older version: when they fall it will be 30 s."] = { "Tu compañero tiene una versión antigua: cuando caiga serán 30 s.", "Ton partenaire a une ancienne version : pour sa chute, ce sera 30 s.", "Dein Partner hat eine ältere Version: Bei seinem Sturz sind es 30 s.", "Il tuo compagno ha una versione vecchia: per la sua caduta saranno 30 s.", "У напарника старая версия: для него будет 30 с." },
     ["You're down"] = { "Has caído", "Tu es à terre", "Du bist am Boden", "Sei a terra", "Вы упали" },
     ["Wait for your partner to pick you up"] = { "Espera a que tu compañero te levante", "Attends que ton partenaire te relève", "Warte, bis dein Partner dir aufhilft", "Aspetta che il tuo compagno ti rialzi", "Ждите, пока напарник вас поднимет" },
     ["No signal from your partner"] = { "Sin señal de tu compañero", "Pas de signal de ton partenaire", "Kein Signal von deinem Partner", "Nessun segnale dal tuo compagno", "Нет сигнала от напарника" },
