@@ -491,14 +491,20 @@ local st_n, st_em = nil, 0
 -- (antes o menu continuava dizendo "Tentando conectar" com o ultimo estado gravado).
 local function exe_aberto() return st ~= nil and (st.n == nil or os.clock() - st_em < 4) end
 local function ping() return exe_aberto() and pj and tonumber(pj.ping) or -1 end
+-- v103: o que falta para os dois jogarem juntos. Quem descobre e o RE4Coop.exe (campos d, h, m e vd do status.json)
+local LIGADO = { ligando = true, pc = true, fechado_dele = true, mod_dele = true, menu_dele = true, chegando = true }
+local function pcs_ligados() return st and LIGADO[st.d] == true end
 local function status_txt()
     if not exe_aberto() then return TR("Abra o RE4Coop.exe", "Open RE4Coop.exe"), AMARELO end
     local modo, p = st.modo or "parado", ping()
     if modo == "hospedar" then
         if p >= 0 then return TR("Hospedando, conectado", "Hosting, connected"), VERDE end
+        if pcs_ligados() then return TR("PCs conectados", "PCs connected"), AMARELO end
         return TR("Hospedando, esperando", "Hosting, waiting"), AMARELO
     elseif modo == "entrar" then
         if p >= 0 then return TR("Conectado", "Connected"), VERDE end
+        if pcs_ligados() then return TR("PCs conectados", "PCs connected"), AMARELO end
+        if st.d == "sem_resposta" and st.h and st.h ~= "" or st.d == "seu_ip" then return TR("Sem resposta", "No answer"), VERMELHO end
         return TR("Conectando...", "Connecting..."), AMARELO
     end
     return TR("Desconectado", "Disconnected"), FRACO
@@ -546,12 +552,14 @@ end
 -- v92: versoes diferentes entre os dois jogadores, ou o jogo aberto ainda com os scripts da versao anterior
 local function aviso_versao()
     local minha, dele = coop_versao, coop_versao_dele
+    local vd = exe_aberto() and tonumber(st.vd) or 0 -- v103: o programa ja sabe a versao do parceiro antes de o jogo dele mandar dados
+    if vd > 0 then dele = vd end
     if exe_aberto() and tonumber(st.versao) and minha and tonumber(st.versao) ~= minha then
         cartao("ver_exe", TR("Reabra o jogo", "Restart the game"), function()
             info(TR("O jogo ainda está com os scripts de outra versão do mod. Feche o jogo e abra de novo, com o RE4Coop.exe aberto.",
                 "The game is still running scripts from another version of the mod. Close the game and open it again, with RE4Coop.exe running."), AMARELO)
         end)
-    elseif minha and dele and dele ~= minha and ping() >= 0 then
+    elseif minha and dele and dele ~= minha and (vd > 0 or ping() >= 0) then
         cartao("ver_dele", TR("Versões diferentes", "Different versions"), function()
             info(TR("Você: ", "You: ") .. "v" .. minha .. "   " .. TR("Parceiro: ", "Partner: ") .. (dele > 0 and ("v" .. dele) or TR("v91 ou mais antiga", "v91 or older")), AMARELO)
             info(TR("Os dois precisam da mesma versão do mod.", "Both players need the same version of the mod."))
@@ -559,9 +567,41 @@ local function aviso_versao()
     end
 end
 
+-- v103: frase do que falta, ou nil quando os dois ja estao jogando
+local function falta_para_conectar()
+    local d, h = st.d, st.h
+    if d == "ligando" then return TR("Os PCs estão conectados. Vendo como está o jogo do parceiro...", "The PCs are connected. Checking your partner's game...")
+    elseif d == "menu_dele" then return TR("Os PCs estão conectados. O parceiro ainda não está jogando: está na tela inicial ou carregando.", "The PCs are connected. Your partner isn't playing yet: they're on the title screen or loading.")
+    elseif d == "fechado_dele" then return TR("Os PCs estão conectados, mas o jogo do parceiro está fechado.", "The PCs are connected, but your partner's game is closed.")
+    elseif d == "mod_dele" then return TR("Os PCs estão conectados, mas o mod não está rodando no jogo do parceiro. A janela do RE4Coop dele diz o que fazer.", "The PCs are connected, but the mod isn't running in your partner's game. Their RE4Coop window says what to do.")
+    elseif d == "chegando" then return TR("Os PCs estão conectados e os dois jogando, mas os dados do jogo do parceiro não chegam. O mod está tentando de outro jeito.", "The PCs are connected and you're both playing, but your partner's game data isn't arriving. The mod is trying another way.")
+    elseif d == "pc" then return TR("Os PCs estão conectados, mas nada chega do jogo do parceiro. Ele precisa estar jogando, e não na tela inicial, e ter a mesma versão do mod que você.", "The PCs are connected, but nothing comes from your partner's game. They need to be playing, not on the title screen, and have the same version of the mod as you.")
+    elseif d == "esperando" and h == "saiu" then return TR("O parceiro saiu ou a conexão caiu. Esperando ele voltar.", "Your partner left or the connection dropped. Waiting for them to come back.")
+    elseif d == "esperando" then return TR("Ninguém entrou ainda. Passe o seu IP e peça para o parceiro clicar em Entrar. Se os dois clicarem em Hospedar, não conecta.", "Nobody has joined yet. Share your IP and ask your partner to click Join. If you both click Host, it won't connect.")
+    elseif d == "seu_ip" then return TR("Esse IP é o deste PC. Use o IP do parceiro.", "That IP is this PC's own. Use your partner's IP.")
+    elseif d == "sem_resposta" then
+        if h == "radmin" then return TR("Esse IP é do Radmin, mas o Radmin VPN está desligado neste PC. Ligue e entre na mesma rede do parceiro.", "That's a Radmin IP, but Radmin VPN is off on this PC. Turn it on and join the same network as your partner.")
+        elseif h == "casa" then return TR("Sem resposta. Esse IP é de rede de casa e só funciona na mesma casa. Peça o que começa com 26.", "No answer. That's a home network IP and only works in the same house. Ask for the one that starts with 26.")
+        elseif h == "responde" then return TR("O PC do parceiro está na rede, mas o RE4Coop dele não respondeu. Ele precisa abrir o programa e clicar em Hospedar. Se já fez isso, o Firewall do Windows dele pode estar bloqueando.", "Your partner's PC is on the network, but their RE4Coop didn't answer. They need to open the program and click Host. If they already did, their Windows Firewall may be blocking it.")
+        elseif h == "mudo" then return TR("Nenhuma resposta desse IP. Confira o número e se os dois estão na mesma rede do Radmin.", "No answer from that IP. Check the number and that you're both on the same Radmin network.") end
+        return TR("Procurando o parceiro...", "Looking for your partner...")
+    end
+end
+local function aviso_conexao()
+    if not exe_aberto() or not st.d or not st.modo or st.modo == "parado" then return end
+    local f = falta_para_conectar()
+    local eu_fora = st.m == "menu" and (pcs_ligados() or ping() >= 0)
+    if not f and not eu_fora then return end
+    cartao("con_falta", TR("O que falta para jogar juntos", "What's missing to play together"), function()
+        if f then info(f, AMARELO) end
+        if eu_fora then info(TR("Falta você entrar no jogo: carregue um save ou comece um jogo novo.", "You still need to get in the game: load a save or start a new game."), AMARELO) end
+    end)
+end
+
 local function aba_inicio()
     aviso_exe()
     aviso_versao()
+    aviso_conexao()
     cartao("ini_st", TR("Sua dupla", "Your duo"), function()
         local p = ping()
         local x, y, w = L.x, L.y, L.w
@@ -599,6 +639,7 @@ end
 
 local function aba_conexao()
     aviso_exe()
+    aviso_conexao()
     cartao("con_ips", TR("Seus IPs", "Your IPs"), function()
         info(TR("Passe um deles para o parceiro. Com Radmin VPN, use o que começa com 26.", "Give one of them to your partner. With Radmin VPN, use the one that starts with 26."))
         local n = 0
@@ -760,6 +801,7 @@ local function aba_inimigos()
     end)
     if coop_inimigos_menu then coop_inimigos_menu(U) end
     if coop_aleatorio_menu then coop_aleatorio_menu(U) end
+    if coop_armas_menu then coop_armas_menu(U) end
 end
 
 local function aba_tela()

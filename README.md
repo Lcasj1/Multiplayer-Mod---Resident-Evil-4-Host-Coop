@@ -4,10 +4,49 @@ Two-player online co-op for Resident Evil 4 (2023, Steam), made with REFramework
 and a small Windows console program (`RE4Coop.exe`) that installs the scripts and sends the
 game data between the two PCs.
 
-Author: Kovacs. This is the source code of `RE4Coop-v96.exe` (version 1.1.14). Version 1.0 on
+Author: Kovacs. This is the source code of `RE4Coop-v104.exe` (version 1.1.22). Version 1.0 on
 Nexus Mods is `RE4Coop-v73.exe`; see "Changes" below for what is different.
 
 ## Changes
+
+- v104 (1.1.22): with random guns on, a new game can now start with any of the 15 guns, shotguns and rifles included, with ammo
+  for it in the case. Chicago Sweeper, Handcannon, rocket launchers and DLC guns stay out. Checked in simulations, not yet in a
+  two-player game. Both players need this version.
+
+- v103 (1.1.21): the menu (F10) and the program's window now say what is missing when two players don't connect: your partner is
+  still on the title screen, their game is closed, the mod isn't running there, Radmin VPN is off, wrong IP, or no answer. Before,
+  two connected PCs looked disconnected until both players were in the game. The program shows the game folder it uses, prefers
+  the one Steam lists, notices when the game was opened first or from another folder, and tells you if REFramework is not the
+  version tested with the mod (press T to swap it; the old file is kept). If a network drops large packets, the two programs
+  switch to smaller ones by themselves. Checked in simulations, not yet in a two-player game. Both players need this version.
+
+- v102 (1.1.20): random guns now also change the starting pistol (one of the other four pistols, in a new game) and the shop: the
+  13 guns sold for pesetas swap places, so each one shows up at another gun's time and price. The spinel trades, upgrades and
+  guns you already own stay the same. Checked in simulations, not yet in a two-player game. Both players need this version.
+
+- v101 (1.1.19): after a game over. The mod waits one second before it touches the new body: it used to ask the game about a body
+  that was still being built, and could lay the new character on the ground. Reviving works again after a game over (it could
+  stay off until the next load). Your partner's body is rebuilt if the game deletes it while an area reloads. Checked in
+  simulations, not yet in a two-player game. Both players need this version.
+
+- v100 (1.1.18): random guns, off by default (F10 > Enemies, host only). 15 guns are shuffled over 15 places on the map: the four
+  guns the campaign leaves on the ground and eleven spots that had a little ammo, gunpowder or money. Both players find the same
+  gun in the same place and each picks up their own. Story items, the starting pistol, the merchant and enemy drops stay the
+  same. Checked in simulations, not yet in a two-player game. Both players need this version.
+
+- v99 (1.1.17): black screen at the village binoculars. Before a cutscene, the game waits with a black screen and everything
+  paused until every actor of the scene exists; if a villager had not spawned, it waited forever. Now the binoculars only open
+  the scene when it can play, and any other cutscene that uses map enemies ends by itself if it gets stuck like that. The log
+  says which enemy is missing and why. Checked in simulations, not yet in a two-player game. Both players need this version.
+
+- v98 (1.1.16): cutscenes. Ten enemies that eight cutscenes use as actors are no longer shuffled by random enemies (the village
+  binoculars, the chainsaw man in the village, the cabin with Luis, and scenes in the castle, at the wharf and on the island).
+  While you are in a cutscene, the mod no longer asks for enemies or story flags, and your partner's hits and kills wait for it
+  to end. Checked in simulations, not yet in a two-player game. Both players need this version.
+
+- v97 (1.1.15): random enemies for the player who joins. If the shuffle arrived with the area already open, that player could
+  keep the regular enemies until the area loaded again. The game is now searched in two ways and checked again while you play.
+  Checked in simulations, not yet in a two-player game. Both players need this version.
 
 - v96 (1.1.14): the separate run for Ashley and Luis, added in v94, was taken out. Swapped characters move with Leon's
   animations again. The program also deletes the script that v94 and v95 left in the game folder. Nothing else changed.
@@ -195,15 +234,15 @@ Requirements: Windows 10 or 11 with .NET Framework 4.x (it comes with Windows; t
    powershell -ExecutionPolicy Bypass -File .\build.ps1
    ```
 
-4. The exe is written to `dist/RE4Coop-v96.exe`.
+4. The exe is written to `dist/RE4Coop-v104.exe`.
 
 Compared with the 1.0 release (`RE4Coop-v71.exe`), the embedded files changed as listed in "Changes" above.
 
-`build.ps1` only calls `csc.exe` with the two C# files and embeds the 22 Lua scripts and
+`build.ps1` only calls `csc.exe` with the three C# files and embeds the 23 Lua scripts and
 `dinput8.dll` as resources. The same command by hand:
 
 ```
-csc /nologo /optimize+ /out:dist\RE4Coop-v96.exe /r:System.Windows.Forms.dll /win32manifest:src\app.manifest src\RE4Coop.cs src\Receptor.cs ^
+csc /nologo /optimize+ /out:dist\RE4Coop-v104.exe /r:System.Windows.Forms.dll /win32manifest:src\app.manifest src\RE4Coop.cs src\Receptor.cs src\Diagnostico.cs ^
   /resource:third_party\REFramework\dinput8.dll,dinput8.dll /resource:scripts\posicao.lua,posicao.lua ^
   /resource:scripts\coop_clone3.lua,coop_clone3.lua ... (one /resource for each file in scripts\)
 ```

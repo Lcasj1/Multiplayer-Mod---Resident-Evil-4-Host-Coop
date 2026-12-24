@@ -30,6 +30,27 @@ local function id_do_param(p)
     end
 end
 
+-- v99: por que este inimigo nao nasceu? (so escreve no registro; nao muda nada no jogo)
+local contado = {}
+local function situacao(p, ctl, s, pedido)
+    if (contado[s] or 0) >= 3 then return end
+    contado[s] = (contado[s] or 0) + 1
+    local function v(f) local ok, x = pcall(f); if ok then return tostring(x) end; return "?" end
+    local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
+    local area = p:get_field("_StageID")
+    local ctx = p:call("get_ContextID")
+    local bk = nil
+    pcall(function()
+        local db = cm:get_field("<CharacterBackupDB>k__BackingField")
+        if db:call("ContainsKey", ctx:call("get_Code")) == true then bk = db:call("get_Item", ctx:call("get_Code")) end
+    end)
+    L(string.format("situacao de %s%s: estado=%s pronto=%s pedido=%s nascedouro=%s area %s acordada=%s ativa=%s vivo=%s fora=%s guardado=%s vida=%s fora=%s", s, pedido and " (antes do pedido)" or "",
+        v(function() return p:call("get_StatusFlag") end), v(function() return p:get_field("RequestedReady") end), v(function() return p:get_field("RequestedSpawn") end),
+        v(function() return ctl:call("get_SpawnEnabled") end), tostring(area), v(function() return cm:call("isReady", area) end), v(function() return cm:call("isActive", area) end),
+        v(function() return cm:call("getContextRef", ctx) ~= nil end), v(function() return cm:call("getContextRef", ctx):call("get_IsEliminated") end),
+        tostring(bk ~= nil), v(function() return bk and bk:get_field("_HP") end), v(function() return bk and bk:get_field("_IsEliminated") end)))
+end
+
 local function tentar(faltando)
     local scene = sdk.call_native_func(sdk.get_native_singleton("via.SceneManager"), sdk.find_type_definition("via.SceneManager"), "get_CurrentScene()")
     local comps = scene:call("findComponents(System.Type)", sdk.typeof("chainsaw.CharacterSpawnController"))
@@ -42,6 +63,7 @@ local function tentar(faltando)
                 -- pede so uma vez cada inimigo (pedir de novo com ele carregando deixava ele preso)
                 local ja = false
                 pcall(function() ja = p:get_field("RequestedReady") or p:get_field("RequestedSpawn") end)
+                pcall(situacao, p, ctl, s, not ja)
                 if not ja then
                     local q = pedidos[s] or { 0, 0 }
                     pedidos[s] = { os.clock(), q[2] + 1 }
@@ -116,4 +138,4 @@ end)
 
 -- v80: save carregado (o posicao.lua chama uns 2 s depois): esquece o que era da partida anterior.
 coop_ao_carregar = coop_ao_carregar or {}
-coop_ao_carregar[#coop_ao_carregar + 1] = function() pedidos, procurado, falta_desde = {}, {}, {} end
+coop_ao_carregar[#coop_ao_carregar + 1] = function() pedidos, procurado, falta_desde, contado = {}, {}, {}, {} end

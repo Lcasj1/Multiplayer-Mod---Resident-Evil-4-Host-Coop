@@ -106,7 +106,7 @@ end)
 -- valendo (inimigos morriam sozinhos no jogo do parceiro). A campanha nova tem outro CampaignUniqueGuid.
 local campanha_vista = nil
 -- v92: numero da versao no pacote (campo vm), para avisar quando os dois jogadores estao em versoes diferentes
-coop_versao = 96
+coop_versao = 104
 coop_versao_dele = nil     -- numero da versao do parceiro; 0 = v91 ou mais antiga (nao manda); nil = sem parceiro
 local versao_desde, versao_avisada, versao_aviso_ate = nil, false, 0
 coop_extras = coop_extras or {}
@@ -127,6 +127,20 @@ local function conferir_campanha_nova()
     if campanha_vista and not save_carregado_em then save_carregado_em, leon_voltou_em = os.clock(), nil end
     campanha_vista = g
 end
+-- Corpo novo do Leon (save carregado, game over, area nova): por um instante o jogo ainda esta ligando as partes dele. Perguntar
+-- "esta preso num evento?" nessa hora le um pedaco que ainda nao existe (23/12 as 21:13:25, na volta de um game over: o
+-- REFramework segurou a falha). Os scripts que fazem essas perguntas esperam o mesmo corpo estar no lugar ha 1 s.
+local pronto_ctx, pronto_corpo, pronto_desde = nil, nil, nil
+function coop_leon_pronto(ctx)
+    local ok, c, b = pcall(function()
+        local go = ctx:call("get_BodyGameObject")
+        return ctx:get_address(), go and go:get_address() or nil
+    end)
+    if not ok or not b then pronto_desde = nil; return false end
+    if c ~= pronto_ctx or b ~= pronto_corpo or not pronto_desde then pronto_ctx, pronto_corpo, pronto_desde = c, b, os.clock() end
+    return os.clock() - pronto_desde >= 1.0
+end
+
 local aviso_manual = false
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
 local function reset_automatico()
@@ -255,8 +269,19 @@ local function chave_juntas(corpo, elems)
     return meu_jk
 end
 
+-- v103: sinal de vida para o RE4Coop.exe, tambem na tela inicial (o local.json so existe com o Leon no jogo). Com ele o programa
+-- sabe se o mod esta rodando, de qual versao, e se parou num erro.
+local vivo_n, vivo_em = 0, -10
+local function sinal_de_vida()
+    if os.clock() - vivo_em < 2 then return end
+    vivo_em, vivo_n = os.clock(), vivo_n + 1
+    local e = status:match("^erro: (.*)") or ""
+    json.dump_file("coop/vivo.json", { n = vivo_n, v = coop_versao, e = e:gsub('[%c"\\\x80-\xff]', " "):sub(1, 160) }, -1)
+end
+
 re.on_frame(function()
     frame = frame + 1
+    pcall(sinal_de_vida)
     if frame % 30 == 0 then conferir_campanha_nova() end
     local ok, err = pcall(function()
         local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")

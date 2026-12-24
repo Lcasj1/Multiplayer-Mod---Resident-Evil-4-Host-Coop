@@ -28,6 +28,7 @@ local function fora_de_hora(ctx)
     if coop_teleportando and coop_teleportando() then return true end
     if coop_resgatando and coop_resgatando() then return true end -- v87: o reviver ja vai tirar o Leon do buraco
     if coop_voo_ligado and coop_voo_ligado() then return true end
+    if coop_leon_pronto and not coop_leon_pronto(ctx) then return true end
     for _, m in ipairs(FORA) do
         local ok, v = pcall(function() return ctx:call(m) end)
         if ok and v == true then return true end

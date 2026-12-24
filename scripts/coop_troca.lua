@@ -875,6 +875,10 @@ local function copiar_pose(com_itens)
         local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
         local corpo = cm:call("getPlayerContextRef"):call("get_BodyGameObject")
         if not corpo or corpo:get_address() ~= corpo_end then return end
+        -- v98: o corpo novo ja foi embora (a area ou a cena trocou): nao mexe nele. So vale depois de ter visto ele vivo
+        local vivo = corpo_novo.tr:read_qword(0x10) ~= 0
+        if corpo_novo.viu_vivo and not vivo then return end
+        corpo_novo.viu_vivo = vivo
         local k = escala or 1
         -- o corpo novo fica sempre alinhado com o corpo do Leon (sem giro nem deslocamento proprio)
         local tn = corpo_novo.tr

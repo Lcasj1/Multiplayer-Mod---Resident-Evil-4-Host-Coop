@@ -183,9 +183,154 @@ local function faixa(t1, t2)
     if t2 then draw.text(t2, x + 24, y + 32, 0xFFC0C0CC) end
 end
 
+-- ===== v99: cena que espera alguem que nao nasceu no seu jogo =====
+-- Antes de tocar uma cena, o jogo confere se todos os atores dela existem (isPlayableNoWait). Se falta um, ele escurece a tela,
+-- pausa e espera (loadTimeline). Com o jogo pausado ninguem nasce, e a tela fica preta para sempre: foi o binoculo da vila (10110),
+-- que usa o aldeao 00180291. Aqui: o ponto do binoculo que ficaria preso nao abre a cena, e qualquer outra cena da lista que
+-- ficar presa e encerrada pela funcao do proprio jogo (requestEnd: acende a tela, tira a pausa e marca a cena como terminada).
+-- Inimigos do mapa que sao atores de alguma das 124 cenas da campanha:
+local ATORES = { [10009]="001800C1", [10010]="001800C1", [10026]="00A6011E 00A60042 00A60047 00A60048",
+    [10032]="001602F0 001602F3 001602F5 001602F4 001602F6", [10082]="00440141 007A003C 007A003F", [10110]="00180291", [10111]="00180291",
+    [10114]="001601F9", [10117]="004601E2 0044010F", [10120]="001603F7 00160395", [10125]="004401D8 004401D9" }
+local PRESA_MAX = 12 -- segundos presa, com a area pronta e o ator faltando, ate encerrar
+local vigia = { cenas = {}, dito = {} }
+local aviso_cena, aviso_ate = nil, 0
+local function LC(m) L(m); pcall(function() log.info("[coop_cutscene] " .. m) end) end
+local function dizer(chave, m) if vigia.dito[chave] ~= m then vigia.dito[chave] = m; LC(m) end end
+local function servico(n)
+    local ok, o = pcall(function() return sdk.get_managed_singleton("chainsaw." .. n) end)
+    if ok and o then return o end
+    for _, t in ipairs({ "GlobalServiceChainsaw", "GlobalService.Chainsaw" }) do
+        local k, v = pcall(function() return sdk.find_type_definition(t):get_method("get_" .. n):call(nil) end)
+        if k and v then return v end
+    end
+end
+-- inimigos da cena que nao existem no seu jogo
+local function faltam(ev)
+    local l, quais = {}, ATORES[ev]
+    if not quais then return l end
+    local tem = {}
+    local ok = pcall(function()
+        local lista = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("get_EnemyContextList")
+        for i = 0, lista:call("get_Count") - 1 do
+            local k, s = pcall(function() return lista:call("get_Item", i):call("get_SpawnerID"):call("ToString()") end)
+            if k and s then tem[s] = true end
+        end
+    end)
+    if ok then for id in quais:gmatch("%x+") do if not tem[id] then l[#l + 1] = id end end end
+    return l
+end
+-- a mesma pergunta que o jogo faz antes de tocar: true = toca na hora, false = ia escurecer e esperar
+local function toca_ja(ev)
+    local ok, v = pcall(function() return servico("TimelineEventMediator"):call("isPlayableNoWait", ev, false) end)
+    if ok and type(v) == "boolean" then return v end
+    dizer("pergunta", "nao consegui perguntar ao jogo se a cena esta pronta: " .. tostring(v))
+    return #faltam(ev) == 0
+end
+
+-- ponto do binoculo: enquanto a cena dele ia prender o jogo, ele conta como "ja visto" (o jogo so olha isto antes de comecar)
+pcall(function()
+    local t = sdk.find_type_definition("chainsaw.GmViewPoint.PointWork")
+    local campo = nil
+    for _, f in ipairs(t:get_fields()) do
+        if f:get_type():get_full_name() == "chainsaw.GmViewPoint.LookPosition" then campo = f:get_name() end
+    end
+    local resposta = {} -- cena -> { barra, hora }
+    vigia.barra = function(p)
+        local ev = p:get_field(campo):call("get_EventID")
+        if not ev or ev <= 0 or ev == 4294967295 then return false end
+        local r, agora = resposta[ev], os.clock()
+        if not r or agora - r[2] > 0.25 or agora < r[2] then
+            r = { not toca_ja(ev), agora }
+            resposta[ev] = r
+            local f = faltam(ev)
+            dizer("bin" .. ev, string.format("binoculo, cena %d: %s%s", ev, r[1] and "nao pode tocar, pulei" or "pronta",
+                #f > 0 and ", falta no seu jogo " .. table.concat(f, " ") or ""))
+            if r[1] and #f > 0 and not vigia.dito["aviso" .. ev] then
+                vigia.dito["aviso" .. ev] = true
+                aviso_cena, aviso_ate = TR("A cena do binóculo foi pulada: falta um inimigo dela no seu jogo", "The binoculars scene was skipped: one of its enemies is missing in your game"), agora + 7
+            end
+        end
+        return r[1]
+    end
+    local este = nil
+    sdk.hook(t:get_method("hasDone"), function(args) este = args[2] end, function(r)
+        local p = este
+        este = nil
+        if p and (sdk.to_int64(r) & 1) == 0 then
+            local ok, b = pcall(function() return vigia.barra(sdk.to_managed_object(p)) end)
+            if not ok then dizer("bin", "binoculo: nao consegui conferir: " .. tostring(b)) end
+            if ok and b then return sdk.to_ptr(1) end
+        end
+        return r
+    end)
+    sdk.hook(t:get_method("start"), function(args)
+        pcall(function()
+            local ev = sdk.to_managed_object(args[2]):get_field(campo):call("get_EventID")
+            LC("binoculo: comecou a olhar, cena " .. tostring(ev))
+        end)
+    end, function(r) return r end)
+end)
+
+-- cena que entrou na espera com a tela preta
+pcall(function()
+    local t = sdk.find_type_definition("chainsaw.ClapperboardMediator.PlayWorkTimeline")
+    sdk.hook(t:get_method("loadTimeline"), function(args)
+        pcall(function()
+            local w = sdk.to_managed_object(args[2])
+            local ev, f = w:call("get_CameraID"), nil
+            f = faltam(ev)
+            vigia.cenas[w:get_address()] = { w = w, ev = ev, desde = os.clock() }
+            LC(string.format("cena %s: o jogo escureceu para carregar%s", tostring(ev), #f > 0 and ", falta no seu jogo " .. table.concat(f, " ") or ""))
+        end)
+    end, function(r) return r end)
+    local function largou(como)
+        return function(args)
+            pcall(function()
+                local w = sdk.to_managed_object(args[2])
+                local c = vigia.cenas[w:get_address()]
+                if c then vigia.cenas[w:get_address()] = nil; LC(string.format("cena %s: %s depois de %.1f s", tostring(c.ev), como, os.clock() - c.desde)) end
+            end)
+        end
+    end
+    sdk.hook(t:get_method("onAcceptPlayTimeline"), largou("comecou"), function(r) return r end)
+    sdk.hook(t:get_method("end"), largou("terminou"), function(r) return r end)
+end)
+local function encerrar(c)
+    local m = nil
+    for _, x in ipairs(sdk.find_type_definition("chainsaw.ClapperboardMediator"):get_methods()) do
+        if x:get_name() == "requestEnd" then
+            local ps = x:get_param_types()
+            if #ps == 1 and (ps[1]:get_full_name() == "System.Int32" or ps[1]:get_full_name() == "System.UInt32") then m = x end
+        end
+    end
+    m:call(servico("ClapperboardMediator"), c.w:call("get_PlayID"))
+end
+local function vigiar()
+    local agora = os.clock()
+    for a, c in pairs(vigia.cenas) do
+        if not c.vez or agora - c.vez >= 0.5 then
+            c.vez = agora
+            local ok, e = pcall(function()
+                local f = faltam(c.ev)
+                -- so conta com a area carregada: num carregamento de verdade o inimigo ainda pode nascer
+                if #f == 0 or c.w:call("isAllActiveStage") ~= true or toca_ja(c.ev) then c.presa = nil; return end
+                c.presa = c.presa or agora
+                if agora - c.presa < PRESA_MAX then return end
+                vigia.cenas[a] = nil
+                LC(string.format("cena %s presa ha %d s, falta %s: encerrando", tostring(c.ev), PRESA_MAX, table.concat(f, " ")))
+                encerrar(c)
+                aviso_cena, aviso_ate = TR("Esta cena foi pulada: falta um inimigo dela no seu jogo", "This scene was skipped: one of its enemies is missing in your game"), os.clock() + 7
+            end)
+            if not ok then vigia.cenas[a] = nil; LC("cena " .. tostring(c.ev) .. ": nao consegui vigiar: " .. tostring(e)) end
+        end
+    end
+end
+
 re.on_frame(function()
     frame = frame + 1
     if frame % 3 == 0 then pcall(passo) end
+    if next(vigia.cenas) then pcall(vigiar) end
     local tecla = reframework:is_key_down(TECLA)
     if tecla and not tecla_antes and cena and cena.espera and not coop_menu_aberto then continuar("F6") end
     tecla_antes = tecla
@@ -197,6 +342,7 @@ re.on_frame(function()
             local meu, dl = cena.voto, d and d.v == 1
             if meu then faixa(TR("Pular 1/2", "Skip 1/2"), TR("Esperando o voto do parceiro", "Waiting for your partner's vote"))
             elseif dl then faixa(TR("Pular 1/2", "Skip 1/2"), TR("Seu parceiro quer pular. Segure o botão de pular para aceitar.", "Your partner wants to skip. Hold the skip button to agree.")) end
+        elseif aviso_cena and os.clock() < aviso_ate then faixa(aviso_cena, nil)
         elseif not cena and d and d.e == 1 then
             faixa(TR("Seu parceiro está esperando você na cutscene", "Your partner is waiting for you at a cutscene"), nil)
         end
@@ -204,7 +350,7 @@ re.on_frame(function()
 end)
 
 coop_ao_carregar = coop_ao_carregar or {}
-coop_ao_carregar[#coop_ao_carregar + 1] = function() cena, vistas = nil, {} end
+coop_ao_carregar[#coop_ao_carregar + 1] = function() cena, vistas = nil, {}; vigia.cenas, vigia.dito = {}, {} end
 
 function coop_cutscene_menu(U)
     U.cartao("cutscene", TR("Cutscenes em dupla", "Cutscenes together"), function()

@@ -104,6 +104,7 @@ local function ler_leon()
     return J.ctx ~= nil
 end
 local function algum(lista)
+    if coop_leon_pronto and not coop_leon_pronto(J.ctx) then return true end -- corpo novo: conta como ocupado
     for _, m in ipairs(lista) do
         local ok, v = pcall(function() return J.ctx:call(m) end)
         if ok and v == true then return true end
@@ -179,7 +180,7 @@ end
 local P = { fase = nil, t0 = 0, orig = nil, pesos = nil }
 local ASSINATURA = "changeMotion(System.UInt32, System.UInt32, System.Single, System.Single, via.motion.InterpolationMode, via.motion.InterpolationCurve)"
 local function motor() return J.corpo:call("getComponent(System.Type)", sdk.typeof("via.motion.Motion")) end
-local info_mov, tem_mov, tem_mov_corpo = nil, false, nil
+local info_mov, tem_mov, tem_mov_corpo, tem_mov_em = nil, false, nil, -10
 local TEM = "getMotionInfo(System.UInt32, System.UInt32, via.motion.MotionInfo)"
 local function tem_todas(m, a)
     info_mov = info_mov or sdk.create_instance("via.motion.MotionInfo", true):add_ref()
@@ -200,8 +201,10 @@ local function pedir_lista()
 end
 local function tem_animacao() -- o corpo de agora tem os tres movimentos? (a Ashley jogavel, por exemplo, pode nao ter)
     local e = J.corpo:get_address()
-    if e == tem_mov_corpo then return tem_mov end
-    tem_mov_corpo, tem_mov = e, false
+    -- o "nao tem" vale so por 1 s: logo depois de carregar, os movimentos do Leon ainda estao sendo lidos (antes o reviver
+    -- ficava desligado ate o corpo trocar de novo)
+    if e == tem_mov_corpo and (tem_mov or os.clock() - tem_mov_em < 1) then return tem_mov end
+    tem_mov_corpo, tem_mov, tem_mov_em = e, false, os.clock()
     pcall(function() tem_mov = tem_todas(motor(), RESERVA) end)
     pedir_lista() -- ja deixa lida, para nao travar na hora da queda
     return tem_mov
@@ -260,6 +263,7 @@ local function soltar_pose()
 end
 local deitado = false
 local fim_no_chao = false -- morreu sem ninguem levantar: continua no chao ate a tela de game over
+local chao_corpo = nil    -- em qual corpo: o que volta do game over e outro, e nao pode deitar
 local function pose()
     if not J.ctx then P.fase, P.pesos, P.orig = nil, nil, nil; deitado = false; return end
     local quer = ((estado == 1 or fim_no_chao) and "chao") or (P.fase and estado == 0 and P.fase ~= "levanta" and "levantar") or nil
@@ -334,6 +338,7 @@ end
 local function morrer(motivo, id)
     if estado == 2 then return end
     fim_no_chao = estado == 1
+    chao_corpo = J.corpo and J.corpo:get_address()
     estado, letal, os_dois_desde = 2, false, nil
     go_id, go_em = id or numero_novo(), os.clock()
     fim = { motivo = motivo, desde = os.clock() }
@@ -524,6 +529,11 @@ local function quadro()
     local reviver, junto, _ = valendo()
     local d = dele()
     if trava_end and J.hp_end and trava_end ~= J.hp_end then minha_trava, trava_end = false, nil end -- corpo novo
+    if tem and coop_leon_pronto then coop_leon_pronto(J.ctx) end -- comeca a contar assim que o corpo aparece
+    if fim_no_chao and (not tem or J.corpo:get_address() ~= chao_corpo) then
+        fim_no_chao, deitado, posto, tirar_em = false, false, nil, nil
+        P.fase, P.orig, P.pesos, P.pedi = nil, nil, nil, nil
+    end
 
     -- game over do meu jogo (qualquer motivo)
     local work = game_over_do_jogo()
