@@ -45,14 +45,9 @@ function coop_lista_flags() return ligadas end
 local estavel_desde, ultima_pos = nil, nil
 local function em_cena()
     local ok, v = pcall(function()
-        local m = sdk.get_managed_singleton("chainsaw.TimelineEventManager")
-        if m then
-            for _, g in ipairs({ "get_IsPlaying", "get_IsPlayingEvent", "isPlaying" }) do
-                local ok2, x = pcall(function() return m:call(g) end)
-                if ok2 and x == true then return true end
-            end
-        end
-        return false
+        -- v98: antes perguntava ao TimelineEventManager por funcoes que ele nao tem, e a resposta era sempre "nao": inimigo e marca
+        -- da historia eram pedidos no meio da cutscene. Esta e a mesma pergunta que o resto do mod faz.
+        return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true
     end)
     return ok and v
 end

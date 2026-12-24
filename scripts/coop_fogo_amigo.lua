@@ -444,6 +444,7 @@ local function sem_dano(ctx, hp)
     local ok, r = pcall(function()
         if sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true then return "cutscene" end
         if sdk.get_managed_singleton("share.PauseManager"):call("isPaused()") == true then return "pausa" end
+        if coop_leon_pronto and not coop_leon_pronto(ctx) then return "corpo novo" end
         for _, m in ipairs({ "get_IsEventLocked", "get_IsDoorPass", "get_IsJacked", "get_IsInsideElevator" }) do
             if ctx:call(m) == true then return m end
         end

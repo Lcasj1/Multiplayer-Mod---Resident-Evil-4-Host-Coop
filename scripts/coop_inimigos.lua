@@ -556,7 +556,7 @@ local function processar_um(it, agora, tp, caiu)
     -- procura o inimigo vivo mais perto do lugar onde ele morreu, so entre os que o parceiro nao conhece
     if it.hp and it.hp <= 0 and it.x then
         local chave = string.format("%s|%d|%d", tostring(id), math.floor(it.x), math.floor(it.z))
-        local errado = not mortos_por_lugar[chave] and vezes(id) == 0 and not c
+        local errado = not minha_cena and not mortos_por_lugar[chave] and vezes(id) == 0 and not c
         if errado then
             local melhor, md, sm = nil, 12.25, nil -- ate 3,5 m
             for _, x in ipairs(todos_ctx) do
@@ -591,6 +591,9 @@ local function processar_um(it, agora, tp, caiu)
         elseif it.d and not (s.hit_t and agora - s.hit_t < 1) and not s.preso then definir(s, "ele", agora) -- parceiro com versao antiga
         end
         if it.k then s.k_dele = it.k end
+        -- v98: voce esta numa cutscene, e este inimigo pode ser um ator dela: o tiro e a morte que vem do parceiro esperam a cena
+        -- acabar (o dano vem somado e a morte se repete no pacote, entao nada se perde)
+        if minha_cena then return end
         local hp = ler_hp(c)
         local atual = hp and ler_vida(hp)
         local gd, gm = it.g or (it.hp and it.hp <= 0 and 1 or 0), vezes(id)
@@ -813,7 +816,7 @@ local function morrendo(s, c) -- esta tocando alguma animacao de morte?
 end
 -- morto pelo parceiro: confere que o jogo daqui terminou a morte; se ele continua agindo, da o golpe de verdade
 local function conferir_morto(id, s, c, hp)
-    if s.proc then return end
+    if s.proc or minha_cena then return end -- v98: nada de golpe nem de tirar do jogo no meio de uma cutscene
     local dq = frame - s.morto_em
     if dq > 10 and dq % 5 == 0 then s.proc = morte_processada(c); if s.proc then return end end
     if (s.mx or 0) >= GRANDE or s.chefe then
@@ -992,7 +995,7 @@ local function quadro()
             if s.morte_parceiro then conferir_morto(id, s, c, hp)
             elseif dq % 30 == 5 and not s.proc then s.proc = morte_processada(c) end
             if dq == 0 or dq == 5 or dq == 15 or dq == 30 or dq == 60 or dq == 120 then anotar_queda(id, s, c, dq) end
-            if s.morto_remoto and not s.resolvido and not s.chefe and agora - s.morto_remoto > 1.5 then
+            if s.morto_remoto and not s.resolvido and not s.chefe and not minha_cena and agora - s.morto_remoto > 1.5 then
                 if not s.proc and not morte_processada(c) then
                     if cfg.sumir then pcall(function() c:call("eliminate") end); sumiram = sumiram + 1; s.resolvido = true end
                 else caidos = caidos + 1; s.resolvido = true end

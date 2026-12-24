@@ -193,6 +193,7 @@ pcall(function() local c = json.load_file("coop/itens_opcoes.json"); if c and c.
 function coop_itens_auto_ligar(v) coop_itens_auto = v; pcall(json.dump_file, "coop/itens_opcoes.json", { auto = v }) end
 local parado_desde, quadro_auto, prox_auto = nil, 0, 0
 local function leon_parado(ctx)
+    if coop_leon_pronto and not coop_leon_pronto(ctx) then return false end
     local function q(m) local ok, v = pcall(function() return ctx:call(m) end); return ok and v end
     if q("get_IsIdle") ~= true or q("get_IsGround") ~= true then return false end
     for _, m in ipairs({ "get_IsEventLocked", "get_IsTerrainAction", "get_IsMoveGimmickRide", "get_IsDoorPass", "get_IsDamaging",

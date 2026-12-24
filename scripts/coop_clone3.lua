@@ -9,6 +9,8 @@ local cache_res = {}
 local seq_clone, alvo_t, alvo_chegou, vel, ping_ms, relogio_clone, relogio_pose = nil, nil, nil, nil, 0, nil, nil
 
 local function L(m) log.info("[coop_clone] " .. m) end
+local function objeto_vivo(o) local ok, v = pcall(function() return o:read_qword(0x10) ~= 0 end); return ok and v end
+local raiz_viva = false -- ja vi este boneco vivo
 local function tenta(o, n, ...) local a = {...}; local ok, r = pcall(function() return o:call(n, table.unpack(a)) end); if not ok then L(n .. " falhou: " .. tostring(r)) return nil end; return r end
 
 local function nlerp(q, x, y, z, w, t)
@@ -190,7 +192,7 @@ local function montar_raiz(base)
     apagar_velhos()
     for _, c in pairs(criadas) do apagar(c.go) end
     criadas, pares = {}, {}
-    raiz_go = criar("coop_parceiro")
+    raiz_go, raiz_viva = criar("coop_parceiro"), false
     raiz_tr = raiz_go:call("get_Transform")
     raiz_c = { go = raiz_go, mesh = por_mesh(raiz_go, base) or nil, criado_t = os.clock(), n = base.n, m = base.m }
     local mot = tenta(raiz_go, "createComponent(System.Type)", sdk.typeof("via.motion.Motion"))
@@ -445,6 +447,11 @@ re.on_frame(function()
             visual_antes, espera = nil, nil
             return
         end
+        -- o jogo apagou o boneco (area recarregada na mesma pasta): esquece antes de mexer nele
+        if raiz_go and raiz_viva and not objeto_vivo(raiz_go) then
+            raiz_go, raiz_tr, pares, criadas, base_atual, raiz_c, raiz_viva = nil, nil, {}, {}, nil, nil, false
+            visual_antes, espera = nil, nil; L("o boneco foi embora com a area, remontando")
+        elseif raiz_go then raiz_viva = objeto_vivo(raiz_go) end
         tr_fonte = corpo:call("get_Transform")
         pasta = corpo:call("get_Folder")
         -- mudou de area: o jogo pode ter apagado a copia junto com a area antiga, entao esquece tudo
@@ -645,7 +652,6 @@ local function copiar_pose_rapido()
     end
 end
 
-local function objeto_vivo(o) local ok, v = pcall(function() return o:read_qword(0x10) ~= 0 end); return ok and v end
 local function copiar_pose()
     if #pares == 0 then return end
     if not (raiz_go and objeto_vivo(raiz_go)) then pares = {}; return end -- a area foi embora neste quadro

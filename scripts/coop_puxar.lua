@@ -123,6 +123,7 @@ end
 local function ocupado()
     local ok, r = pcall(function()
         local ctx = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPlayerContextRef")
+        if coop_leon_pronto and not coop_leon_pronto(ctx) then return true end
         for _, m in ipairs({ "get_IsEventLocked", "get_IsLadder", "get_IsBoat", "get_IsMoveGimmickRide", "get_IsInsideElevator", "get_IsDoorPass", "get_IsJacked", "get_IsHookShot" }) do
             if ctx:call(m) == true then return true end
         end

@@ -99,6 +99,10 @@ local TABELA = {
     N_VWZYXSTUNABHKGJRMPI = "94b8da68ce18a84230d34917bdf121e31d7ab69108ed898712e8fe70966d",
 }
 local FICA = {
+    -- v98: cutscenes que usam o proprio inimigo do mapa como ator (lidas as 124 da campanha). Trocado por outro tipo, a cena
+    -- pega o ator errado: e a causa mais provavel do crash no binoculo da vila (10110). Na ordem: 10009 e 10010; 10026 (quatro); 10082; 10110 e
+    -- 10111; 10114; 10117 (dois).
+    ["ator de uma cutscene"] = "da7346" .. "5e151dc4894ae5cfb582f2ae" .. "20864e" .. "75a685" .. "1b9bc5" .. "e95ee1e9452a",
     ["faz parte de uma cena"] = "c6cfea6f400cef2feca9ba3b86dad917d48b69982bd0b4f431a937174e2d012274a4f658a341fa265cdb1a384e438eab6e9c147709a49c46d0470d9b8f329f0003dd092b7792fe90e2da885f0ddf8d24c2b4374c06f539a3a90471413d4adc14fb9eb2a28e8c93d176c88eeb8933af5cb0ab6a67f87fd8580556d8f93c4ef302fd1c4b25531541bd77f228e7495ebef84410ac74d3be52503a818f4cdb29b6a1b65d40c1f45a10a0af5121c7ce02a483728f2451a086a23f92c270b7c3b7f86014232eaaeee139dea5109fc3699d9d328d3609186f35a9baf130e4a2a5a2113142287ab025c6e2e805ffe968549e0f231c020ac97346c8e80d1b20caf9e7dbbd5a34",
     ["tem um papel so dele"] = "bacf674ab9f0284dedf0862cce5ca847abbd4bae7eedc2927a09125197f7103eb98f1a28442b762076e2da9b1592501d927d6126bd30d23c62938b40d5700b100f2813e5401f86ec493e2b2757ba90fa12858506cd744acc9144f955022722538a2f0744d87df9113b",
     ["carrega um objeto"] = "0c2ca0f44972",
@@ -349,9 +353,10 @@ pcall(function()
 end)
 local function salvar() pcall(json.dump_file, ARQ, dados); pcall(json.dump_file, COPIA, dados) end
 local linhas = {}
+pcall(function() local v = json.load_file("coop/aleatorio_log.json"); if type(v) == "table" and #v > 3 then json.dump_file("coop/aleatorio_log_antes.json", v) end end) -- v97: o da sessao passada
 local function L(m)
     linhas[#linhas + 1] = os.date("%H:%M:%S ") .. m
-    if #linhas > 200 then table.remove(linhas, 1) end
+    if #linhas > 240 then table.remove(linhas, 41) end -- v97: as 40 primeiras ficam (dizem quando e como a semente chegou)
     if coop_log_gravar then coop_log_gravar("coop/aleatorio_log.json", linhas) end
 end
 
@@ -403,23 +408,24 @@ local function dele()
     -- o primeiro pacote depois de abrir o mod e o que ficou no disco da ultima sessao: so vale a partir do segundo
     if not r or not coop_remoto_chegou or (coop_remoto_seq or 2) < 2 or os.clock() - coop_remoto_chegou > 3 then return nil end
     if type(r.al) ~= "table" then return false end
-    return { v = r.al[1], l = r.al[2] == 1, s = math.floor(tonumber(r.al[3]) or 0), f = r.al[4] == 1, k = type(r.al[5]) == "table" and r.al[5] or nil, c = tonumber(r.al[6]) }
+    return { v = r.al[1], l = r.al[2] == 1, s = math.floor(tonumber(r.al[3]) or 0), f = r.al[4] == 1, k = type(r.al[5]) == "table" and r.al[5] or nil, c = tonumber(r.al[6]), n = type(r.al[7]) == "table" and r.al[7] or nil }
 end
 coop_extras = coop_extras or {}
 local function minha() return not pausado and ativo or 0 end
 local parados = {}
 local mantidos, trocou = {}, {}  -- mantidos: lista de numeros que ficaram normais aqui; trocou: numero -> true, nasceu de outro tipo
 local tipos_diferem = false
-coop_extras.al = function() return { VERSAO, dados.ligado and 1 or 0, minha(), tipos_diferem and 1 or 0, #mantidos > 0 and minha() > 0 and mantidos or {}, conta_v } end
+coop_extras.al = function() return { VERSAO, dados.ligado and 1 or 0, minha(), tipos_diferem and 1 or 0, #mantidos > 0 and minha() > 0 and mantidos or {}, conta_v, { conta.trocados, conta.normais, conta.falhas } } end -- v97: o setimo diz se a troca aconteceu mesmo
 
 local function gerente(n) return sdk.get_managed_singleton("chainsaw." .. n) end
-local varrer
+local varrer, por_ganchos
 local function vincular(guid, semente, motivo, conta)
     conta_v = conta and conta > 0 and conta or VERSAO
     dados.saves[guid] = { s = semente, v = conta_v, em = os.date("%Y-%m-%d %H:%M") }
     esperando, ativo = nil, semente
     if recem then recem.s = semente end
     salvar()
+    por_ganchos()
     L("campanha " .. guid:sub(1, 8) .. " com a semente " .. semente .. ": " .. motivo)
     avisar(TR("Inimigos aleatórios ligados neste jogo", "Random enemies are on in this game"))
     varrer()
@@ -438,7 +444,8 @@ local function no_comeco()
     return ok and r
 end
 -- jogo novo desta sessao (ou de antes de reabrir o mod, se nenhum save foi carregado depois)
-local function nasceu_aqui(guid) return dados.novos[guid] ~= nil and origem ~= "save" end
+-- v97: quem entra e morreu no comeco, antes de a semente do host chegar, ainda espera por ela (o decidir confere o capitulo)
+local function nasceu_aqui(guid) return dados.novos[guid] ~= nil and (origem ~= "save" or sessao() == "entrar") end
 -- da para ligar no jogo aberto pelo botao do menu? volta a semente (0 = sortear aqui) ou nil
 local function pode_aqui()
     if ativo or pausado or not campanha or campanha:find("^0+%-") or not no_comeco() or not no_jogo() then return nil end
@@ -473,7 +480,7 @@ local function conferir_campanha()
         mantidos, trocou, tipos_diferem, parados, feito = {}, {}, false, {}, {}
         pausado = false -- a pausa vale para a campanha em que deu erro, nao para o resto da sessao
         conta = { trocados = 0, minis = 0, normais = 0, falhas = 0 }
-        if ativo then L("campanha " .. g:sub(1, 8) .. " aberta, semente " .. ativo); varrer() end
+        if ativo then por_ganchos(); L("campanha " .. g:sub(1, 8) .. " aberta, semente " .. ativo); varrer() end
     end
     if g:find("^0+%-") then return end
     if origem == "novo" and recem then
@@ -482,7 +489,7 @@ local function conferir_campanha()
             dados.novos[g] = os.date("%Y-%m-%d %H:%M"); salvar()
             L("jogo novo: " .. g:sub(1, 8))
         end
-    elseif origem == "save" and dados.novos[g] then dados.novos[g] = nil; salvar() end
+    elseif origem == "save" and dados.novos[g] and not (sessao() == "entrar" and (no_comeco() or not no_jogo())) then dados.novos[g] = nil; salvar() end
     if not ativo and nasceu_aqui(g) then decidir(g) end
 end
 
@@ -650,6 +657,27 @@ local function guardado(p)
     if not db or not ctx or db:call("ContainsKey", ctx:call("get_Code")) ~= true then return nil end
     return db:call("get_Item", ctx:call("get_Code")):get_type_definition():get_name():match("^(Ch%w-)Backup") or "?"
 end
+-- v98: um ator de cutscene que um save de antes guardou como outro tipo: apaga o que o save guardou so dele, e ele nasce de
+-- novo como no jogo. Morto ou fora do jogo continua como esta (senao voltaria a viver). true = apagou
+local function esquecer_guardado(p)
+    local ok, r = pcall(function()
+        local db = gerente("CharacterManager"):get_field("<CharacterBackupDB>k__BackingField")
+        local cod = p:call("get_ContextID"):call("get_Code")
+        local b = db:call("get_Item", cod)
+        if (tonumber(b:get_field("_HP")) or 0) <= 0 or b:get_field("_IsEliminated") == true then return false end
+        for _, m in ipairs(db:get_type_definition():get_methods()) do
+            if m:get_name():match("Remove$") then
+                local okp, ps = pcall(function() return m:get_param_types() end)
+                if okp and #ps == 1 and ps[1]:get_full_name() == "System.UInt32" then
+                    pcall(function() m:call(db, cod) end)
+                    if db:call("ContainsKey", cod) ~= true then return true end
+                end
+            end
+        end
+        return false
+    end)
+    return ok and r == true
+end
 -- v86: a ficha que o jogo entrega quando pedem o numero deste inimigo
 local function cadastrado(ctx) return gerente("CharacterManager"):call("getSpawnParamRef", ctx) end
 local function mesma(a, b) return a ~= nil and b ~= nil and a:get_address() == b:get_address() end
@@ -692,6 +720,11 @@ local function avaliar(p)
     local nb, pm = guardado(p), prefixo(tn)
     if nb and not (r and prefixo(r.t) == nb) then
         if nb == pm then return nil, "guardado como o original" end
+        if motivo == "ator de uma cutscene" then
+            local limpo = esquecer_guardado(p)
+            L(id .. " e ator de uma cutscene e o save guardava como " .. nb .. (limpo and ": voltou a ser o do jogo" or ": continua trocado"))
+            if limpo then return nil, motivo end
+        end
         r = do_save(ativo, id, p:get_field("_StageID"), nb)
         if not r then return nil, "guardado como outro tipo" end
     elseif not nb then
@@ -706,6 +739,7 @@ end
 local function soltar(a) if segura[a] then segura[a] = nil; n_segura = n_segura - 1 end end
 local function prender(a) if not segura[a] then segura[a] = true; n_segura = n_segura + 1 end end
 local seguidas = 0
+local julgado = {} -- v97: endereco -> true de quem ja passou pelo sorteio (trocado, normal ou recusado): a repescagem nao olha de novo
 -- fica como no jogo. Mas se o save guarda este inimigo como OUTRO tipo (ja tinha sido trocado), nascer como o original
 -- travaria o jogo: ele fica sem nascer.
 local function largar(x)
@@ -742,6 +776,7 @@ local function contar(r) seguidas = 0; conta.trocados = conta.trocados + 1; if r
 local motivos = {} -- por que ficaram como no jogo (vai no registro)
 local function comecar(x)
     local r, motivo
+    julgado[x.a] = true
     if pausado then motivo = "pausado" else r, motivo = avaliar(x.p) end
     local meu = r and x.p:get_type_definition():get_full_name()
     local mesmo = r and (meu == r.t or (r.t == ALDEAO and meu == "chainsaw.Ch1c0z0SpawnParam"))
@@ -960,18 +995,55 @@ local function enfileirar(p, a)
     prender(a)
     fila[#fila + 1] = { p = p:add_ref(), a = a }
 end
--- inimigos que a area ja tinha quando a semente chegou (so os que ainda nao nasceram)
-varrer = function()
-    local ok, e = pcall(function()
-        local na_fila = {}
-        for _, x in ipairs(fila) do na_fila[x.a] = true end
-        local db = gerente("CharacterManager"):call("get_CharacterSpawnParamDB")
-        for _, it in ipairs(db:get_field("_entries"):get_elements()) do
-            local p = it:get_field("value")
-            if p and not na_fila[p:get_address()] then enfileirar(p, p:get_address()) end
-        end
-    end)
-    if not ok then L("varrer: " .. tostring(e)) end
+-- inimigos que a area ja tinha quando a semente chegou (so os que ainda nao nasceram).
+-- v97: duas buscas, o cadastro do jogo e, se ele falhar ou vier vazio, a cena. Quem entra num jogo ja comecado depende so
+-- disto: os ganchos so pegam quem se cadastra depois. E ela se repete (repescagem) enquanto o jogo anda, entao ninguem fica
+-- de fora por causa do momento em que a semente chegou.
+local erro_busca = {}
+local function do_cadastro()
+    local l = {}
+    for _, it in ipairs(gerente("CharacterManager"):call("get_CharacterSpawnParamDB"):get_field("_entries"):get_elements()) do
+        local p = it:get_field("value")
+        if p then l[#l + 1] = p end
+    end
+    return l
+end
+local function da_cena()
+    local cena = sdk.call_native_func(sdk.get_native_singleton("via.SceneManager"), sdk.find_type_definition("via.SceneManager"), "get_CurrentScene()")
+    local c = cena and cena:call("findComponents(System.Type)", sdk.typeof("chainsaw.EnemySpawnParam"))
+    return c and c:get_elements() or {}
+end
+local function buscar(nome, f)
+    local ok, l = pcall(f)
+    if ok then return l end
+    if not erro_busca[nome] then erro_busca[nome] = true; L("busca pelo " .. nome .. ": " .. tostring(l):sub(1, 160)) end
+    return {}
+end
+varrer = function(repescagem)
+    local na_fila, novos, achou, de = {}, 0, 0, "cadastro"
+    for _, x in ipairs(fila) do na_fila[x.a] = true end
+    local l = buscar(de, do_cadastro)
+    if #l == 0 and (not repescagem or no_jogo()) then de = "cena"; l = buscar(de, da_cena) end
+    for _, p in ipairs(l) do
+        pcall(function()
+            local a = p:get_address()
+            achou = achou + 1
+            if na_fila[a] or (repescagem and julgado[a]) then return end
+            local antes = #fila
+            enfileirar(p, a)
+            novos = novos + #fila - antes
+        end)
+    end
+    if not repescagem or novos > 0 then L((repescagem and "repescagem" or "busca") .. " pelo " .. de .. ": " .. achou .. " fichas, " .. novos .. " para o sorteio") end
+end
+-- 2, 5 e 10 s depois de a semente chegar, e depois a cada 15 s (custa 1 ms)
+local repesca, repesca_n, repesca_c = 0, 0, nil
+local function repescar()
+    if repesca_c ~= campanha .. ativo then repesca_c, repesca_n, repesca = campanha .. ativo, 0, os.clock() + 2; return end
+    if pausado or #fila > 0 or os.clock() < repesca or not no_jogo() then return end
+    repesca_n = repesca_n + 1
+    repesca = os.clock() + (repesca_n == 1 and 3 or repesca_n == 2 and 5 or 15)
+    varrer(true)
 end
 
 -- os ganchos so entram quando existe algum jogo com sorteio (ou a opcao esta ligada): sem isso, custo zero
@@ -996,7 +1068,7 @@ local function conta_tipo(contador, tipo) -- o contador de mortos conta este tip
     end
     return false
 end
-local function por_ganchos()
+por_ganchos = function()
     if ganchos then return end
     ganchos = true
     local ok, e = pcall(function()
@@ -1005,6 +1077,7 @@ local function por_ganchos()
             local a = sdk.to_int64(args[3])
             if criando or criados[a] then nossos[a] = nil; return end -- v88: um componente nosso, em qualquer momento
             if segura[a] and not nossos[a] then soltar(a) end
+            julgado[a] = nil
             pcall(conferir_campanha)
             if nossos[a] then nossos[a] = nil; return end -- o componente novo se cadastrando
             if not ativo then return end
@@ -1070,18 +1143,34 @@ end
 if dados.ligado or next(dados.saves) then por_ganchos() end
 re.on_pre_application_entry("UpdateBehavior", function() if #fila > 0 then trabalhar() end end)
 
+-- v97: o registro daqui mostra o jogo dele: quantos trocou, e cada inimigo que la e de outro tipo
+local dele_txt, dele_em, dele_dito, tipo_dito = nil, 0, nil, {}
+local function anotar_parceiro(d)
+    local t = d and "semente " .. tostring(d.s) .. (d.n and ", " .. tostring(d.n[1]) .. " trocados, " .. tostring(d.n[2]) .. " normais, " .. tostring(d.n[3]) .. " falhas" or "") .. (d.k and ", " .. #d.k .. " ja tinham aparecido" or "") or d == false and "versao sem sorteio" or "sem sinal"
+    if t ~= dele_txt then dele_txt, dele_em = t, os.clock() end
+    if dele_txt ~= dele_dito and os.clock() - dele_em > 3 then dele_dito = dele_txt; L("no jogo do parceiro: " .. dele_txt) end
+    if not ativo or not d or type(coop_estado) ~= "function" then return end
+    for id, e in pairs((coop_estado())) do
+        local ch = campanha .. id
+        if e.k and e.k_dele and e.k ~= e.k_dele and tipo_dito[ch] ~= e.k_dele then
+            tipo_dito[ch] = e.k_dele
+            L("tipo diferente: " .. id .. " aqui " .. tostring(e.k) .. ", no parceiro " .. tostring(e.k_dele))
+        end
+    end
+end
 re.on_frame(function()
     quadro = quadro + 1
     dentro_do_save = false -- garantia: o jogo nunca desenha um quadro no meio dela
     if quadro % 30 == 0 then
         pcall(conferir_campanha)
-        if ativo then pcall(conferir_vivos) end
+        if ativo then pcall(repescar); pcall(conferir_vivos) end
         -- ligou a opcao com o jogo ja comecado e o mod nao viu ele nascer: diz onde ligar
         if campanha and not avisado[campanha] and quadro > 300 and origem ~= "save" and pode_aqui() then
             avisado[campanha] = true
             avisar(TR("Este jogo já tinha começado. Para sortear os inimigos nele: F10 > Inimigos", "This game had already started. To shuffle its enemies: F10 > Enemies"), 12, 0xFF66CCEE)
         end
         local d = dele()
+        if ativo or dados.ligado then pcall(anotar_parceiro, d) end
         local sementes = d ~= nil and ((d and d.s or 0) ~= minha() or (minha() > 0 and d and (d.v ~= VERSAO or ((d.c or 0) < 5) ~= (conta_v < 5)))) and campanha ~= nil
         tipos_diferem = false
         if d and d.k and ativo then
@@ -1160,7 +1249,9 @@ function coop_aleatorio_menu(U)
             U.info(TR("Seu parceiro está numa versão antiga do mod e não recebe o sorteio.", "Your partner has an older version of the mod and can't get the shuffle."), U.VERMELHO)
         elseif difere_avisado then
             U.info(TR("Vocês estão em jogos com inimigos diferentes. Comecem um jogo novo juntos.", "You're in games with different enemies. Start a new game together."), U.VERMELHO)
-        elseif d and ativo then
+        elseif d and ativo and d.n and (tonumber(d.n[1]) or 0) == 0 and conta.trocados > 0 then
+            U.info(TR("O jogo do seu parceiro recebeu o sorteio, mas ainda não trocou nenhum inimigo.", "Your partner's game got the shuffle but hasn't swapped any enemies yet."), U.AMARELO)
+        elseif d and ativo and not coop_aleatorio_difere then
             U.info(TR("Seu parceiro está com os mesmos inimigos.", "Your partner has the same enemies."), U.VERDE)
         end
     end)
@@ -1190,6 +1281,7 @@ local IDI = {
     ["Waiting for the host to start the new game."] = { "Esperando a que el anfitrión empiece la partida nueva.", "En attente que l'hôte commence la nouvelle partie.", "Warten, bis der Host das neue Spiel startet.", "In attesa che l'host inizi la nuova partita.", "Ожидание, пока хост начнёт новую игру." },
     ["Your partner has an older version of the mod and can't get the shuffle."] = { "Tu compañero tiene una versión antigua del mod y no recibe el sorteo.", "Ton partenaire a une ancienne version du mod et ne reçoit pas le mélange.", "Dein Partner hat eine ältere Mod-Version und bekommt die Mischung nicht.", "Il tuo compagno ha una versione vecchia della mod e non riceve il mix.", "У напарника старая версия мода, и он не получит перемешивание." },
     ["You're in games with different enemies. Start a new game together."] = { "Están en partidas con enemigos diferentes. Empiecen juntos una partida nueva.", "Vos parties ont des ennemis différents. Commencez ensemble une nouvelle partie.", "Eure Spiele haben unterschiedliche Gegner. Startet zusammen ein neues Spiel.", "Le vostre partite hanno nemici diversi. Iniziate insieme una nuova partita.", "У вас игры с разными врагами. Начните новую игру вместе." },
+    ["Your partner's game got the shuffle but hasn't swapped any enemies yet."] = { "La partida de tu compañero recibió el sorteo, pero aún no cambió ningún enemigo.", "La partie de ton partenaire a reçu le mélange, mais n'a encore échangé aucun ennemi.", "Das Spiel deines Partners hat die Mischung bekommen, aber noch keinen Gegner getauscht.", "La partita del tuo compagno ha ricevuto il mix, ma non ha ancora cambiato nessun nemico.", "Игра напарника получила перемешивание, но пока не заменила ни одного врага." },
     ["Your partner has the same enemies."] = { "Tu compañero tiene los mismos enemigos.", "Ton partenaire a les mêmes ennemis.", "Dein Partner hat dieselben Gegner.", "Il tuo compagno ha gli stessi nemici.", "У напарника те же враги." },
 }
 local idi_feito = false
