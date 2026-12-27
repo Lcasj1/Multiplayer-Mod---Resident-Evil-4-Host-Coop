@@ -46,16 +46,68 @@ local function sh_acabou(sh) return sh:call("get_IsFinished") == true end
 local no_ar = {}            -- { dele, p = saida, em, sh = granada do jogo, a = endereco, pos = ultimo ponto visto, fim }
 local function vivo(o) local ok, v = pcall(function() return o:read_qword(0x10) ~= 0 end); return ok and v end
 local function d2(a, b) return (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (a.z - b.z) ^ 2 end
-local function anotar_arremesso(dele, p) no_ar[#no_ar + 1] = { dele = dele, p = { x = p.x, y = p.y, z = p.z }, em = os.clock() } end
+local function anotar_arremesso(dele, p, n) no_ar[#no_ar + 1] = { dele = dele, n = n, p = { x = p.x, y = p.y, z = p.z }, em = os.clock() } end
+
+-- v112: o voo ja era igual (o arco vai junto), mas depois do primeiro quique a fisica de cada PC levava a granada para um lado, e se num
+-- dos jogos ela batia num inimigo, ia parar em outro lugar. Agora quem jogou manda por onde a dele esta rolando e onde ela explodiu, e a
+-- copia vai atras: um empurrao pequeno por pacote, ou direto para la se estiver longe.
+-- As duas contam o tempo desde que sairam da mao, entao o ponto que chega e o da mesma idade da copia: nao precisa descontar o atraso.
+local ajustes, maior_erro = 0, 0
+local function solta(sh) -- corpo da granada quando ela ja quicou e quem manda nela e a fisica; nil no voo
+    local rb = sh:get_field("_RigidBody")
+    if not rb then return nil end
+    local din = sh:get_field("STATE_DYNAMIC") -- o jogo guarda o nome do estado em numero
+    return (rb:call("get_StateNameHash") == din or rb:call("get_State") == din) and rb or nil
+end
+local function a3(x) return math.floor(x * 1000 + 0.5) / 1000 end
+local function lista_rolando()
+    local l, agora = {}, os.clock()
+    for _, g in ipairs(no_ar) do
+        if g.dele == false and g.n and g.pos and (g.v or g.fim) and not (g.fim and agora - g.fim > 1) then
+            local v = not g.fim and g.v or { 0, 0, 0 }
+            l[#l + 1] = { g.n, a3(g.pos.x), a3(g.pos.y), a3(g.pos.z), a3(v[1]), a3(v[2]), a3(v[3]), g.fim and 1 or 0 }
+        end
+    end
+    return #l > 0 and l or nil
+end
+local function corrigir(k, l)
+    if type(l) ~= "table" then return end
+    for _, d in ipairs(l) do
+        for _, g in ipairs(no_ar) do
+            if g.dele == k and g.n == d[1] and g.sh and not g.fim and not g.chegou and vivo(g.sh) then
+                local rb = solta(g.sh)
+                if rb then
+                    local tr = g.sh:call("get_GameObject"):call("get_Transform")
+                    local p, r = tr:call("get_Position"), rb:call("getPosition", 0)
+                    local dx, dy, dz = d[2] - p.x, d[3] - p.y, d[4] - p.z
+                    local erro = math.sqrt(dx * dx + dy * dy + dz * dz)
+                    local f = (d[8] == 1 or erro > 1.5) and 1 or erro > 0.05 and 0.4 or 0
+                    if f > 0 then
+                        r.x, r.y, r.z = r.x + dx * f, r.y + dy * f, r.z + dz * f
+                        rb:call("setPosition", 0, r)
+                    end
+                    rb:call("setLinearVelocity", 0, Vector3f.new(d[5], d[6], d[7]))
+                    ajustes = ajustes + 1
+                    if erro > maior_erro then maior_erro = erro end
+                    if not g.erro1 then g.erro1 = true; L(string.format("granada %s: a copia estava a %.2f m da original depois do quique", tostring(d[1]), erro)) end
+                    if d[8] == 1 then g.chegou = true end
+                end
+            end
+        end
+    end
+end
+local procurei_em = -1
 local function acompanhar()
     if #no_ar == 0 then return end
     local agora, resta, usadas, procurar = os.clock(), {}, {}, false
     for _, g in ipairs(no_ar) do
         if agora - (g.fim or g.em) < (g.fim and 3 or 12) then resta[#resta + 1] = g end
-        if g.a then usadas[g.a] = true elseif agora - g.em < 2 then procurar = true end
+        -- ela costuma aparecer no quadro seguinte; se demorar, procura 20 vezes por segundo, e nao em todo quadro
+        if g.a then usadas[g.a] = true elseif agora - g.em < 0.1 or (agora - g.em < 2 and agora - procurei_em >= 0.05) then procurar = true end
     end
     no_ar = resta
     if procurar then
+        procurei_em = agora
         local l = cena():call("findComponents(System.Type)", sdk.typeof("chainsaw.GrenadeShell"))
         for _, sh in ipairs(l and l:get_elements() or {}) do
             local a = sh:get_address()
@@ -72,7 +124,12 @@ local function acompanhar()
     for _, g in ipairs(no_ar) do
         if g.sh and not g.fim then
             if not vivo(g.sh) or sh_acabou(g.sh) then g.fim, g.sh = agora, nil
-            else local p = g.sh:call("get_GameObject"):call("get_Transform"):call("get_Position"); g.pos = { x = p.x, y = p.y, z = p.z } end
+            else local p = g.sh:call("get_GameObject"):call("get_Transform"):call("get_Position"); g.pos = { x = p.x, y = p.y, z = p.z }
+                if g.dele == false then
+                    g.v = nil
+                    pcall(function() local rb = solta(g.sh); if rb then local v = rb:call("getLinearVelocity", 0); g.v = { v.x, v.y, v.z } end end)
+                end
+            end
         end
     end
 end
@@ -155,8 +212,8 @@ local ok_gancho, erro_gancho = pcall(function()
                         pr:get_field("DistanceXZ"), hp.x, hp.y, hp.z, this:get_field("_IsLowThrow") and 1 or 0 }
                 end
             end)
-            anotar_arremesso(false, p)
             seq = seq + 1
+            anotar_arremesso(false, p, seq)
             saida[#saida + 1] = { n = seq, w = w, p = { p.x, p.y, p.z }, q = { q.x, q.y, q.z, q.w }, t = os.clock(), pd = pd }
             L(string.format("voce jogou %d em %.2f %.2f %.2f", w, p.x, p.y, p.z))
         end)
@@ -236,7 +293,7 @@ local function jogar(ev, k)
         g.ger:call(SIG_FOGO, Vector3f.new(p[1], p[2], p[3]), rot)
     end)
     replicando = false
-    if ok then anotar_arremesso(k, { x = p[1], y = p[2], z = p[3] }) end
+    if ok then anotar_arremesso(k, { x = p[1], y = p[2], z = p[3] }, ev[1]) end
     if ok then feitas = feitas + 1 else falhas = falhas + 1 end
     L(string.format("P" .. k .. " jogou %s em %.2f %.2f %.2f%s: %s", tostring(w), p[1], p[2], p[3],
         tem_arco and string.format(" (arco ate %.1f %.1f %.1f)", pd[6], pd[7], pd[8]) or " (sem arco: parceiro com versao antiga)", ok and "ok" or ("erro " .. tostring(e))))
@@ -258,6 +315,7 @@ re.on_frame(function()
         eco_ligado = false
         if coop_novos then
             coop_novos(vistos, function(k, r)
+                if ligado and r.gv then pcall(corrigir, k, r.gv) end
                 coop_eventos(ultimo_n, k, r.gr, function(ev)
                     if ligado and type(ev[3]) == "table" and type(ev[4]) == "table" and #fila_jogar < 12 then fila_jogar[#fila_jogar + 1] = { ev, k, os.clock() } end
                 end)
@@ -280,6 +338,7 @@ end)
 
 coop_extras = coop_extras or {}
 coop_extras.gr = coop_lista_granadas
+coop_extras.gv = function() return ligado and lista_rolando() or nil end
 
 -- v80: save carregado (o posicao.lua chama uns 2 s depois): esquece o que era da partida anterior,
 -- como o Reset scripts fazia. Opcoes e escolhas do menu ficam.

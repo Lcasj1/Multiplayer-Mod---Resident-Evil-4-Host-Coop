@@ -13,6 +13,8 @@ using System.Threading;
 //  * O host confere cada convidado (ele devolve um numero mandado ao endereco dele), da um lugar e manda a lista de quem esta.
 //  * Todo mundo recebe o pacote de todo mundo. Convidado para convidado vai DIRETO quando os dois PCs se alcancam (Radmin VPN,
 //    mesma rede) e o caminho nao e pior; senao o host repassa. O remetente diz no pacote para quem o host precisa repassar.
+//  * v7: um convidado pode vir pela Steam (Steam.cs). Ele aparece aqui como 127.0.0.1 numa porta so dele, entao os outros nao recebem
+//    esse endereco e o host repassa. Quem veio pela Steam e quem veio por IP jogam na mesma sessao.
 //  * O pacote vai comprimido (cai para menos da metade: menos pedacos na internet, menos perda) e numerado: repetido ou
 //    atrasado e jogado fora, venha pelo caminho que vier.
 //  * Quem cai e volta em ate 1 minuto fica com o mesmo numero de jogador.
@@ -83,13 +85,14 @@ static class Rede
         // numero que sempre cresce, tambem quando o programa e aberto de novo (menos de 64 pacotes por segundo)
         minhaSeq = (uint)((long)(DateTime.UtcNow - new DateTime(2026, 1, 1)).TotalSeconds * 64);
         try { udp.Client.ReceiveBufferSize = 1 << 21; udp.Client.SendBufferSize = 1 << 20; } catch { }
+        Canal.Abrir(pasta);
         LimparArquivos();
         var t = new Thread(Laco); t.IsBackground = true; t.Priority = ThreadPriority.AboveNormal; t.Start();
         var g = new Thread(Gravador); g.IsBackground = true; g.Start();
     }
 
     // tecla I: o mod foi para a pasta de outra copia do jogo
-    public static void TrocarPasta(string p) { Parar(); lock (trava) pasta = p; LimparArquivos(); }
+    public static void TrocarPasta(string p) { Parar(); lock (trava) pasta = p; Canal.Abrir(p); LimparArquivos(); }
     public static void LimparArquivos()
     {
         for (int i = 1; i <= MAX; i++) Arquivo.GravarInteiro(Path.Combine(pasta, "remote_" + i + ".json"), Encoding.ASCII.GetBytes("{}"));
@@ -346,7 +349,7 @@ static class Rede
             {
                 Par q = par[k]; int o = 13 + (k - 1) * 18;
                 w[o] = (byte)k; w[o + 1] = (byte)(k == 1 || Vivo(q) ? 1 : 0);
-                if (q.ep != null) { Array.Copy(q.ep.Address.GetAddressBytes(), 0, w, o + 2, 4); Array.Copy(BitConverter.GetBytes((ushort)q.ep.Port), 0, w, o + 6, 2); }
+                if (q.ep != null && !IPAddress.IsLoopback(q.ep.Address)) { Array.Copy(q.ep.Address.GetAddressBytes(), 0, w, o + 2, 4); Array.Copy(BitConverter.GetBytes((ushort)q.ep.Port), 0, w, o + 6, 2); }
                 Array.Copy(BitConverter.GetBytes((short)(q.medio < 0 ? -1 : Math.Min(5000, Math.Round(q.medio)))), 0, w, o + 8, 2);
                 Array.Copy(q.cid, 0, w, o + 10, 8);
                 int z = 13 + MAX * 18 + (k - 1) * 3;
@@ -432,6 +435,8 @@ static class Rede
     static int DeQuem() { int m = 0; for (int i = 1; i <= MAX; i++) if (i != Eu && Vivo(par[i]) && Agora() - par[i].dado < 3000) m |= 1 << i; return m; }
 
     // ---- para o Diagnostico
+    // o host que eu procuro e este processo da Steam?
+    public static bool VaiPara(int porta) { lock (trava) return host != null && host.Port == porta && IPAddress.IsLoopback(host.Address); }
     public static IPAddress IpHost() { lock (trava) return host == null ? null : host.Address; }
     public static bool Ligado() { lock (trava) { if (Eu == 0) return false; if (!Hospedando) return true; for (int i = 2; i <= MAX; i++) if (Vivo(par[i])) return true; return false; } }
     public static bool JaTeve() { return jaTeve; }
@@ -468,8 +473,8 @@ static class Rede
             int repassar = 0;
             for (int i = 1; i <= MAX; i++)
             {
-                if (i == Eu || i == 1 || !Vivo(par[i]) || par[i].ep == null) continue;
-                if (Hospedando || par[i].direto) MandarDado(d, par[i], Eu); else repassar |= 1 << i;
+                if (i == Eu || i == 1 || !Vivo(par[i])) continue;
+                if (par[i].ep != null && (Hospedando || par[i].direto)) MandarDado(d, par[i], Eu); else if (!Hospedando) repassar |= 1 << i; // sem endereco (veio pela Steam): so pelo host
             }
             if (!Hospedando && par[1].ep != null) { d[13] = (byte)repassar; MandarDado(d, par[1], Eu); }
         }
@@ -535,20 +540,28 @@ static class Rede
         string s = "{\"n\":["; for (int i = 1; i <= MAX; i++) s += (i > 1 ? "," : "") + par[i].gravados;
         return s + "]}";
     }
+    // Com o jogo lendo o canal, nada disto vai para arquivo. Os .json que sobraram ficam vazios, para um pacote velho nunca valer.
     static void Gravador()
     {
+        bool usava = false;
         while (true)
         {
             chegou.WaitOne(200);
-            bool algum = false;
+            bool usa = Canal.JogoUsa(), algum = false, arquivo = false;
+            if (usa && !usava) { try { LimparArquivos(); } catch { } }
+            usava = usa;
             for (int i = 1; i <= MAX; i++)
             {
                 byte[] p;
                 lock (trava) { p = par[i].pendente; par[i].pendente = null; }
                 if (p == null) continue;
-                if (Arquivo.GravarInteiro(Path.Combine(pasta, "remote_" + i + ".json"), p)) { lock (trava) par[i].gravados++; algum = true; }
+                long g; lock (trava) g = ++par[i].gravados;
+                bool cabe = Canal.Jogador(i, (uint)g, p);
+                if (!usa || !cabe) { Arquivo.GravarInteiro(Path.Combine(pasta, "remote_" + i + ".json"), p); arquivo = true; }
+                algum = true;
             }
-            if (algum) { string c; lock (trava) c = Contadores(); Arquivo.GravarInteiro(Path.Combine(pasta, "remote_n.json"), Encoding.ASCII.GetBytes(c)); }
+            if (algum) Canal.Cabeca();
+            if (arquivo) { string c; lock (trava) c = Contadores(); Arquivo.GravarInteiro(Path.Combine(pasta, "remote_n.json"), Encoding.ASCII.GetBytes(c)); }
         }
     }
 }

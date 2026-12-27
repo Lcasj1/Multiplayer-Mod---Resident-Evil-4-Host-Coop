@@ -156,9 +156,14 @@ end
 
 -- 3) tocar no Player 2 os sons que o parceiro mandou
 local cache_cont = {}   -- chave -> { cont, go, lista = { id -> SoundTriggerInfo } }
+-- O pedido de som e de clarao sai deste script e quem faz e outra parte do jogo, logo depois. Pedido com objeto que o jogo ja
+-- apagou pode fechar o jogo, e o REFramework nao segura. Peca do jogo apagada perde a ligacao com o objeto dela (0x10 = 0).
+-- So vale para peca que ja foi vista viva: se a conta nao servir neste jogo, tudo fica como antes.
+local function sumiu(comp) local ok, v = pcall(function() return comp:read_qword(0x10) == 0 end); return ok and v end
+local function morto(c) return c.viva and sumiu(c.cont) end -- c = o que container_de devolve
 local function container_de(go, chave)
     local c = cache_cont[chave]
-    if c and c.go_end == go:get_address() then return c end
+    if c and c.go_end == go:get_address() and not morto(c) then return c end
     c = { go_end = go:get_address(), lista = {} }
     pcall(function()
         for _, comp in ipairs(go:call("get_Components"):get_elements()) do
@@ -172,6 +177,7 @@ local function container_de(go, chave)
         end
         if c.cont then
             c.cont = c.cont:add_ref()
+            c.viva = not sumiu(c.cont)
             for _, ti in ipairs(c.cont:get_field("_TriggerInfoList"):get_field("_items"):get_elements()) do
                 if ti then c.lista[ti:get_field("_TriggerId")] = ti:add_ref() end
             end
@@ -220,11 +226,13 @@ end
 
 -- sua arma pelo nome (wp4000...): ha varios objetos com o mesmo nome, so serve o que tem a arma de verdade
 local armas_cache, armas_lidas_em = {}, -1000
+local armas_comp = {} -- nome -> a peca (Gun ou Melee) da arma, para saber se o jogo ja apagou ela
 local function arma_por_nome(nome)
+    for n, comp in pairs(armas_comp) do if sumiu(comp) then armas_comp[n], armas_cache[n], armas_lidas_em = nil, nil, -1000 end end
     local go = armas_cache[nome]
     if go and os.clock() - armas_lidas_em < 10 then return go end
     if os.clock() - armas_lidas_em < 1 then return go end
-    armas_lidas_em, armas_cache = os.clock(), {}
+    armas_lidas_em, armas_cache, armas_comp = os.clock(), {}, {}
     pcall(function()
         local eu = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPlayerContextRef"):call("get_BodyGameObject"):get_address()
         for _, tipo in ipairs({ "chainsaw.Gun", "chainsaw.Melee" }) do
@@ -235,6 +243,7 @@ local function arma_por_nome(nome)
                     if dono and dono:get_address() == eu then
                         local g = comp:call("get_GameObject")
                         armas_cache[nome_go(g)] = g:add_ref()
+                        armas_comp[nome_go(g)] = not sumiu(comp) and comp:add_ref() or nil
                     end
                 end)
             end
@@ -268,6 +277,7 @@ local function substituto(k, id)
     montar_por_gatilho()
     local l = por_gatilho[id]
     if not l or #l == 0 then return nil end
+    for i = #l, 1, -1 do if morto(l[i].c) then table.remove(l, i) end end -- arma guardada ou trocada ha pouco
     local fam, cat = k:sub(1, 4), k:sub(1, 3)
     for _, x in ipairs(l) do if x.nome:sub(1, 4) == fam then return x end end
     for _, x in ipairs(l) do if x.nome:sub(1, 3) == cat then return x end end
@@ -361,6 +371,7 @@ local ARQ_VOZ = {
     Luis = { "_Mercenaries" .. PASTA_VOZ .. "chi1.user", "_Chainsaw" .. PASTA_VOZ .. "cha3.user" },         -- reserva: o da campanha
     Krauser = { "_Mercenaries" .. PASTA_VOZ .. "chi2.user" },
     HUNK = { "_Mercenaries" .. PASTA_VOZ .. "chi3.user" },
+    Hunnigan = { "_Mercenaries" .. PASTA_VOZ .. "chi4.user" }, -- v112: o jogo nao tem gritos de dano dela (so as falas do radio): usa os da Ada
     Wesker = { "_Mercenaries" .. PASTA_VOZ .. "chi5.user" },
     Salazar = { "_Chainsaw" .. PASTA_VOZ .. "chf6.user" },                                                  -- o da luta com ele
 }
@@ -572,6 +583,7 @@ local function tocar(p2, ev, quem)
             end
         end
     end
+    if ti and morto(c) then ti = nil end
     if not ti then
         perdidos = perdidos + 1
         L(string.format("sem som %s %s (container %s)", tostring(k), tostring(id), c and c.cont and "ok" or "nao achado"))
@@ -624,7 +636,11 @@ end
 local claroes, boneco_sem_arma = 0, {}
 local T_CLARAO = "chainsaw.EPVExpertMuzzleFlashCustom"
 local SIG_EFEITO = "createEffectAutoDestroy(via.GameObject, via.effect.ProviderData, via.vec3, via.Quaternion, via.GameObject, System.String, via.effect.ExternParameter[])"
+-- v112: em algumas armas o jogo recusa criar o clarao fora da mao dela, e cada tentativa custava um erro no meio do tiroteio (135 numa
+-- partida). A arma recusada descansa 60 s e o clarao sai de outra
+local recusou = {}
 local function elemento_de(nome, go) -- o efeito de clarao desta arma sua, ou nil
+    if recusou[nome] and os.clock() < recusou[nome] then return nil end
     if ultimo_elemento[nome] then return ultimo_elemento[nome] end
     local ok, el = pcall(function()
         local comp = go:call("getComponent(System.Type)", sdk.typeof(T_CLARAO))
@@ -637,17 +653,18 @@ end
 local function elemento_para(k)
     local minha = not (coop_eco_ativo and coop_teste_dlc) and arma_por_nome(k) or nil
     local el = minha and elemento_de(k, minha)
-    if el then return el end
+    if el then return el, k end
     local fam, cat, nota, melhor = k:sub(1, 4), k:sub(1, 3), 0, nil
     arma_por_nome("")
+    local de = nil
     for nome, go in pairs(armas_cache) do
         local n = nome:sub(1, 4) == fam and 3 or nome:sub(1, 3) == cat and 2 or 1
         if n > nota then
             local x = elemento_de(nome, go)
-            if x then nota, melhor = n, x end
+            if x then nota, melhor, de = n, x, nome end
         end
     end
-    return melhor
+    return melhor, de
 end
 -- v95: depois do primeiro tiro de cada arma sua, le onde o jogo pendurou o clarao dela (junta, posicao e giro), para o do
 -- parceiro sair igual. So le. Ate la vale a ponta do cano (vfx_muzzle1)
@@ -674,8 +691,9 @@ local function aprender_lugar()
     end
 end
 local efeitos, sem_extras = nil, nil
-local function clarao(k, quem)
-    local el = elemento_para(k)
+local clarao
+function clarao(k, quem, de_novo)
+    local el, de = elemento_para(k)
     if not el then perdidos = perdidos + 1; return end
     local b = coop_bonecos and coop_bonecos[quem]
     local alvo = b and b.peca(k) or nil
@@ -696,8 +714,14 @@ local function clarao(k, quem)
         claroes = claroes + 1
         if claroes <= 3 then L("clarao na arma do boneco (" .. k .. (junta == "" and ", sem junta" or ", " .. junta) .. ")") end
     end)
-    if not ok then perdidos = perdidos + 1; efeitos = nil; L("erro no clarao " .. tostring(k) .. ": " .. tostring(err)) end
+    if not ok then
+        if de then recusou[de], ultimo_elemento[de] = os.clock() + 60, nil end
+        L("o jogo recusou o clarao da " .. tostring(de) .. " para a " .. tostring(k) .. ": " .. tostring(err):sub(1, 100))
+        if not de_novo then return clarao(k, quem, true) end -- tenta uma vez com outra arma
+        perdidos = perdidos + 1
+    end
 end
+local devo_armas = false
 local function evento(p2, ev, quem)
     if ev[3] == 0 then clarao(ev[2], quem) else tocar(p2, ev, quem) end
 end
@@ -731,7 +755,9 @@ re.on_frame(function()
         end
         registrar_dano(corpo)
         -- lista dos seus containers de som e dos claroes das suas armas (o gancho so compara enderecos)
-        if quadro % 120 == 1 or corpo:get_address() ~= corpo_end then
+        if quadro % 120 == 1 then devo_armas = true end
+        if corpo:get_address() ~= corpo_end or (devo_armas and (not coop_vez or coop_vez())) then
+            devo_armas = false
             pcall(function()
                 local novo, flash = {}, {}
                 corpo_end = corpo:get_address()
@@ -821,11 +847,11 @@ coop_extras.sa = coop_lista_sons_armas
 coop_ao_carregar = coop_ao_carregar or {}
 coop_ao_carregar[#coop_ao_carregar + 1] = function()
     pedidos, meu_corpo, dono_cache, meus_conts, meus_flash, corpo_end = {}, nil, {}, {}, {}, 0
-    cache_cont = {}
+    cache_cont, armas_comp = {}, {}
     armas_cache, armas_lidas_em, por_gatilho, por_gatilho_em = {}, -1000, {}, -1000
     -- as vozes carregadas ficam; so tenta de novo a que falhou. As caladas/trocadas do Leon ficam, para poder soltar depois
     for n, v in pairs(voz_cache) do if v.estado == "falhou" then voz_cache[n] = nil end end
-    ultimo_elemento, olhar_flash = {}, {} -- v95: o clarao guardado era da arma da partida anterior
+    ultimo_elemento, olhar_flash, recusou, efeitos = {}, {}, {}, nil -- v95: o clarao guardado era da arma da partida anterior
     voz_chave = "refazer" -- o corpo pode ter gatilhos novos: aplica de novo
     boneco_sem_arma = {}
 end

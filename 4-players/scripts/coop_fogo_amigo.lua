@@ -139,14 +139,14 @@ local function inimigo_no_meio(o, d, ate)
 end
 
 -- ===== os bonecos dos outros =====
-local bonecos = {} -- numero do jogador -> { tr, cabeca, juntas, em, baque }
+local bonecos = {} -- numero do jogador -> { go, tr, cabeca, juntas, em, baque }
+local function corpo_de(k) return coop_bonecos and coop_bonecos[k] and coop_bonecos[k].go() or nil end
 local function boneco_de(k)
-    local b = bonecos[k]
-    if b and os.clock() - b.em < 1 then return b.tr and b end
-    local novo = { em = os.clock(), baque = b and b.baque }
+    local b, go = bonecos[k], corpo_de(k)
+    if not go then bonecos[k] = nil; return nil end -- v107: nunca fica com um corpo que o jogo ja apagou
+    if b and b.go == go and os.clock() - b.em < 1 then return b.tr and b end
+    local novo = { go = go, em = os.clock(), baque = b and b.baque }
     pcall(function()
-        local go = coop_bonecos and coop_bonecos[k] and coop_bonecos[k].go()
-        if not go then return end
         novo.tr = go:call("get_Transform"):add_ref()
         local j = novo.tr:call("getJointByName", "Head")
         novo.cabeca = j and j:add_ref() or nil
@@ -255,12 +255,12 @@ local function girar(l, m, ex, ey, ez, ang)
     local inv = { w = m.w, x = -m.x, y = -m.y, z = -m.z }
     return qmul(l, qmul(qmul(inv, { w = c, x = ex * s, y = ey * s, z = ez * s }), m))
 end
-local function aplicar_baque(boneco)
+local function aplicar_baque(boneco, k)
     local baque = boneco.baque
     if not baque then return end
     local a = quanto(os.clock() - baque.t, baque.f)
     if a == 0 and os.clock() - baque.t > 0.05 then boneco.baque = nil; return end
-    if not boneco.tr then return end
+    if not boneco.tr or corpo_de(k) ~= boneco.go then return end
     pcall(function()
         if not boneco.juntas then
             boneco.juntas = {}
@@ -279,7 +279,7 @@ local function aplicar_baque(boneco)
         end
     end)
 end
-local function aplicar_baques() for _, b in pairs(bonecos) do aplicar_baque(b) end end
+local function aplicar_baques() for k, b in pairs(bonecos) do aplicar_baque(b, k) end end
 re.on_pre_application_entry("LateUpdateBehavior", aplicar_baques)
 re.on_pre_application_entry("PrepareRendering", aplicar_baques)
 local X_ate, X_forte = 0, false

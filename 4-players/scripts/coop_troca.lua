@@ -3,32 +3,103 @@
 -- As pecas novas ficam penduradas no corpo do Leon (mesmas juntas), entao o posicao.lua ja manda
 -- elas para o parceiro e o boneco dele mostra o personagem novo. O nome do personagem vai na placa (campo pc).
 -- Ideia: so malha (via.render.Mesh), nunca prefab de cabeca (prefab de cabeca solto fecha o jogo).
+-- v112: cada pessoa tem a lista de roupas dela (as montagens sao as do proprio jogo, lidas das tabelas de roupa dele). Peca:
+-- "malha" ou "malha=material" (mesma malha com outra textura). off = grupos da malha que o jogo deixa escondidos; mat = materiais fora.
 local PERS = {
-    { id = "leon", nome = "Leon" },
-    { id = "ashley", nome = "Ashley", raiz = "_Chainsaw", g = "cha1", b = "cha100", p = { "00", "01", "10", "20" } },
-    { id = "luis", nome = "Luis", raiz = "_Chainsaw", g = "cha3", b = "cha300", p = { "00", "10", "20" } },
-    { id = "ada", nome = "Ada", raiz = "_Mercenaries", g = "cha8", b = "cha800", p = { "00", "10", "20" } },
-    { id = "krauser", nome = "Krauser", raiz = "_Mercenaries", g = "chi2", b = "chi200", p = { "00", "10", "21" }, fora = { "l_arm_mat", "r_arm_mat", "body00_mat", "film2_mat", "film_mat" } },
-    { id = "hunk", nome = "HUNK", raiz = "_Mercenaries", g = "chi3", b = "chi300", p = { "00", "10" } },
+    -- Leon: a cabeca (e o cabelo, se a roupa nao trouxer outro) continua a do jogo, com o rosto mexendo; so o corpo e trocado
+    { id = "leon", nome = "Leon", leon = true, roupas = {
+        { id = "jogo", nome = "A do jogo", en = "The game's own" },
+        { id = "jaqueta", nome = "Jaqueta de couro", en = "Leather jacket", p = { "cha002_00", "cha002_01" }, off = { cha002_00 = { 3 } } },
+        { id = "colete", nome = "Colete tático", en = "Tactical vest", p = { "cha000_00", "cha001_00" }, off = { cha000_00 = { 3, 4 }, cha001_00 = { 0, 1, 2 } } },
+        { id = "colete_gasto", nome = "Colete (gasto)", en = "Vest (worn)", p = { "cha000_00=cha000_00e", "cha001_00=cha001_00e" }, off = { cha000_00 = { 3, 4 }, cha001_00 = { 0, 1, 2 } } },
+        { id = "camiseta", nome = "Camiseta", en = "T-shirt", p = { "cha000_00" }, off = { cha000_00 = { 3, 4 } } },
+        { id = "terno", nome = "Terno e chapéu", en = "Suit and hat", p = { "cha003_00", "cha003_20" } },
+        { id = "uniforme", nome = "Uniforme", en = "Uniform", p = { "cha008_00" }, off = { cha008_00 = { 3 } } },
+        { id = "dlc1", nome = "Extra 1", en = "Extra 1", dlc = true, p = { "cha004_00_TU1" } },
+        { id = "dlc2", nome = "Extra 2", en = "Extra 2", dlc = true, p = { "cha005_00_TU1", "cha005_10_TU1", "cha005_20_TU1" } },
+        { id = "dlc3", nome = "Extra 3", en = "Extra 3", dlc = true, p = { "cha006_00_TU1", "cha006_10_TU1", "cha006_20_TU1", "cha006_30_TU1" } },
+        { id = "dlc4", nome = "Extra 4", en = "Extra 4", dlc = true, p = { "cha007_00_TU1", "cha007_20_TU1" } },
+    } },
+    { id = "ashley", nome = "Ashley", roupas = {
+        { id = "casaco", nome = "Casaco", en = "Jacket", p = { "cha100_00", "cha100_01", "cha100_10", "cha100_20" } },
+        { id = "casaco_gasto", nome = "Casaco (gasto)", en = "Jacket (worn)", p = { "cha100_00=cha100_00c", "cha100_01=cha100_01c", "cha100_10=cha100_10b", "cha100_20" } },
+        { id = "sueter", nome = "Suéter", en = "Sweater", p = { "cha101_00", "cha101_01", "cha100_10", "cha100_20" } },
+        { id = "sueter_gasto", nome = "Suéter (gasto)", en = "Sweater (worn)", p = { "cha101_00=cha101_00c", "cha101_01", "cha100_10=cha100_10d", "cha100_20" } },
+        { id = "renda", nome = "Vestido de renda", en = "Lace dress", p = { "cha103_00", "cha100_10", "cha103_20" } },
+        { id = "armadura", nome = "Armadura", en = "Suit of armor", p = { "cha104_00", "cha104_01", "cha100_10" } },
+        { id = "dlc1", nome = "Extra 1", en = "Extra 1", dlc = true, p = { "cha102_00", "cha102_10", "cha102_20" } },
+    } },
+    { id = "hunnigan", nome = "Hunnigan", p = { "chb200_00", "chb200_01", "chb200_10", "chb200_20" } },
+    { id = "luis", nome = "Luis", roupas = {
+        { id = "jaqueta", nome = "Jaqueta", en = "Jacket", p = { "cha300_00", "cha300_10", "cha300_20" } },
+        { id = "colete", nome = "Colete", en = "Waistcoat", p = { "chi101_00", "cha300_10", "cha300_20" } },
+    } },
+    -- v111: alguns grupos o jogo deixa escondidos (lidos dos prefabs dela): o 98 do corpo sao os arranhoes no braco, e o 1 da cabeca e a
+    -- lente de contato por dentro dos olhos.
+    { id = "ada", nome = "Ada", roupas = {
+        { id = "tatica", nome = "Tática", en = "Tactical", p = { "cha800_00", "cha800_10", "cha800_20" }, off = { cha800_00 = { 98 }, cha800_10 = { 1 } } },
+        { id = "campanha", nome = "Suéter da campanha", en = "Campaign sweater", p = { "cha200_00", "cha200_10", "cha200_20" }, off = { cha200_00 = { 1 } } },
+        { id = "vestido", nome = "Vestido vermelho", en = "Red dress", p = { "cha801_00", "cha801_01", "cha800_10", "cha800_20" },
+            off = { cha801_00 = { 98 }, cha801_01 = { 0, 1 }, cha800_10 = { 1 } } },
+        { id = "casual", nome = "Casual", en = "Casual", p = { "cha803_00", "cha803_10", "cha800_20" }, off = { cha803_00 = { 98 }, cha803_10 = { 1 } } },
+        -- esta roupa traz uma mascara com capuz no lugar do rosto e do cabelo (material Props) e o cordao dela (String). O pedido foi so a
+        -- roupa: a mascara sai, e ficam o rosto e o cabelo da Ada
+        { id = "saia", nome = "Blusa clara e saia", en = "Light blouse and skirt", p = { "cha804_00", "cha800_10", "cha800_20" }, off = { cha800_10 = { 1 } },
+            mat = { cha804_00 = { "props_mat", "string_mat" } } },
+    } },
+    { id = "krauser", nome = "Krauser", roupas = {
+        { id = "merc", nome = "Mercenários", en = "Mercenaries", p = { "chi200_00", "chi200_10", "chi200_21" },
+            mat = { chi200_00 = { "l_arm_mat", "r_arm_mat", "body00_mat", "film2_mat", "film_mat" } } },
+        { id = "campanha", nome = "Campanha", en = "Campaign", p = { "chb700_00", "chb700_10", "chb700_21" } },
+    } },
+    { id = "hunk", nome = "HUNK", p = { "chi300_00", "chi300_10" }, off = { chi300_00 = { 3 } } }, -- v111: o jogo esconde esse grupo
     -- v90: a roupa do Wesker no Mercenarios (prefabs chi500) usa as malhas da pasta chj0 (feitas para o Separate Ways).
     -- A cabeca tem dois oculos: o grupo 1 e o normal; o grupo 2, de lente vermelha, ficaria por cima dele.
-    { id = "wesker", nome = "Wesker", raiz = "_Mercenaries", g = "chj0", b = "chj000", p = { "00", "10", "20" }, partes_fora = { head = { 2 } } },
+    { id = "wesker", nome = "Wesker", roupas = {
+        { id = "merc", nome = "Mercenários", en = "Mercenaries", p = { "chj000_00", "chj000_10", "chj000_20" }, off = { chj000_10 = { 2 } } },
+        { id = "jaqueta", nome = "Jaqueta", en = "Jacket", p = { "chj001_00", "chj000_10", "chj000_20" }, off = { chj000_10 = { 2 } } },
+        { id = "campanha", nome = "Colete da campanha", en = "Campaign vest", p = { "cha600_00", "cha600_10", "cha600_20" } },
+    } },
     -- v90: Salazar humano (o do chefe e outro, chf6). E bem mais baixo que o Leon (cabeca a 1,26 m, a do Leon a 1,64 m).
-    { id = "salazar", nome = "Salazar", raiz = "_Chainsaw", g = "chb6", b = "chb600", p = { "00", "01", "10", "20" }, baixinho = true },
+    { id = "salazar", nome = "Salazar", p = { "chb600_00", "chb600_01", "chb600_10", "chb600_20" }, baixinho = true },
 }
 local POR_ID = {}
 for _, p in ipairs(PERS) do POR_ID[p.id] = p end
 -- nome da peca igual ao do Leon, para o boneco do parceiro montar do mesmo jeito
 local function nome_peca(nn)
     if nn == "00" then return "body" elseif nn:sub(1, 1) == "0" then return "jacket" elseif nn:sub(1, 1) == "1" then return "head" end
-    return "hair"
+    return nn:sub(1, 1) == "3" and "hair2" or "hair"
+end
+-- "cha100_00=cha100_00c" -> caminho da malha, caminho do material (sem o final), nome da malha, numero da peca
+local function endereco_peca(peca)
+    local malha, mat = peca:match("^([^=]+)=?(.*)$")
+    if mat == "" then mat = malha end
+    local function c(n)
+        local b, nn = n:match("^(%w+)_(%d%d)")
+        local raiz = (b:find("^cha8") or b:find("^ch[ij]")) and "_Mercenaries" or "_Chainsaw"
+        return raiz .. "/Character/ch/" .. b:sub(1, 4) .. "/" .. b .. "/" .. nn .. "/" .. n, nn
+    end
+    local cm, nn = c(malha)
+    return cm, (c(mat)), malha, nn
 end
 
+local roupa = {}          -- pessoa -> roupa escolhida (nil = a primeira da lista)
+local ANTIGOS = { ada_vestido = { "ada", "vestido" }, ada_casual = { "ada", "casual" }, ada_saia = { "ada", "saia" } } -- ate a v111 cada roupa era uma pessoa
+local function roupa_de(id)
+    local p = POR_ID[id]
+    if not p.roupas then return p end
+    for _, r in ipairs(p.roupas) do if r.id == roupa[id] then return r end end
+    return p.roupas[1]
+end
 local escolhido = "leon"
 pcall(function()
     local c = json.load_file("coop/troca.json")
-    if c and type(c.id) == "string" and POR_ID[c.id] then escolhido = c.id end
+    if c and type(c.r) == "table" then for k, v in pairs(c.r) do if type(v) == "string" then roupa[k] = v end end end
+    local v = c and ANTIGOS[c.id]
+    if v then escolhido, roupa[v[1]] = v[1], v[2] elseif c and type(c.id) == "string" and POR_ID[c.id] then escolhido = c.id end
 end)
+local function sem_troca() return escolhido == "leon" and not roupa_de("leon").p end -- o Leon com a roupa que o jogo deu a ele
+local function chave_escolha() return escolhido .. "/" .. tostring(roupa_de(escolhido).id) end
 local frame = 0
 local criadas = {}        -- { end_go, mesh, n, m, criado }
 local montado_para = nil  -- id do personagem montado agora
@@ -64,7 +135,18 @@ local mk_fld = sdk.find_type_definition("via.GameObject"):get_method("create(Sys
 -- So mexe em objetos que estao vivos agora: sempre percorre os filhos do corpo do Leon,
 -- nunca guarda objeto velho para mexer depois (o jogo pode ter apagado ao trocar de area).
 local BASES = {}
-for _, p in ipairs(PERS) do if p.b then BASES[#BASES + 1] = "/" .. p.b .. "_" end end
+local PASTA_LEON = "/Character/ch/cha0/"
+do
+    local ja = {}
+    for _, p in ipairs(PERS) do
+        for _, r in ipairs(p.roupas or { p }) do
+            for _, x in ipairs(r.p or {}) do
+                local b = "/" .. x:match("^(%w+_)")
+                if not p.leon and not ja[b] then ja[b] = true; BASES[#BASES + 1] = b end
+            end
+        end
+    end
+end
 local function caminho_malha(go)
     local m = go:call("getComponent(System.Type)", sdk.typeof("via.render.Mesh"))
     if not m then return nil end
@@ -76,11 +158,21 @@ local function e_de_troca(p)
     for _, b in ipairs(BASES) do if p:find(b, 1, true) then return true end end
     return false
 end
+-- v112: o corpo de uma roupa do Leon e uma malha da pasta dele, igual as pecas de verdade. A diferenca: o nosso fica solto (sem copiar as
+-- juntas do corpo), e as do jogo copiam. Sem isso o mod apagaria a roupa de verdade.
+local function peca_nossa(go, p)
+    if not p then return false end
+    if e_de_troca(p) then return true end
+    if not p:find(PASTA_LEON, 1, true) or go:call("get_Name") ~= "body" then return false end
+    return go:call("get_Transform"):call("get_SameJointsConstraint") == false
+end
 local function enderecos_criadas()
     local s = {}
     for _, c in ipairs(criadas) do s[c.end_go] = true end
     return s
 end
+-- v111: o que nao esta aqui some sozinho (coop_0_pecas.lua)
+if coop_pecas_dono then coop_pecas_dono.eu = enderecos_criadas end
 local function cada_filho(tr, fn)
     local f = tr:call("get_Child")
     while f do
@@ -97,7 +189,7 @@ local function limpar_extras(tr)
     cada_filho(tr, function(go)
         if not minhas[go:get_address()] and go:call("get_DrawSelf") then
             local p = caminho_malha(go)
-            if p and e_de_troca(p) then
+            if peca_nossa(go, p) then
                 go:call("set_DrawSelf", false)
                 pcall(function() go:call("set_Name", "coop_apagado") end)
                 cada_filho(go:call("get_Transform"), function(f) f:call("set_DrawSelf", false) end)
@@ -110,14 +202,21 @@ end
 function e_acessorio(p) return (p:match("([^/]+)$") or ""):match("^ac%d") ~= nil end
 -- esconde as pecas de roupa do Leon (malhas da pasta ch/cha0) e os acessorios dele que estao no corpo
 local function esconder_leon(tr)
+    local minhas, do_leon, tem_cabeca, tem_cabelo = enderecos_criadas(), escolhido == "leon", false, false
+    if do_leon then for _, c in ipairs(criadas) do if c.n == "head" then tem_cabeca = true elseif c.n == "hair" then tem_cabelo = true end end end
     cada_filho(tr, function(go)
-        if go:call("get_DrawSelf") then
+        if go:call("get_DrawSelf") and not minhas[go:get_address()] then
             local p = caminho_malha(go)
+            if do_leon and p and p:find(PASTA_LEON, 1, true) then
+                -- v112: outra roupa do Leon: o rosto e o cabelo de verdade ficam (o rosto dele se mexe), a nao ser que a roupa traga os dela
+                local nn = p:match("_(%d)%d[%w_]*%.mesh$")
+                if (nn == "1" and not tem_cabeca) or (nn == "2" and not tem_cabelo) then return end
+            end
             -- v73: so esconde acessorio VESTIDO (oculos etc., preso com as mesmas juntas do corpo).
             -- Acessorio segurado numa junta (lanterna ac0000 na mao esquerda, lanterna da Ashley ac03xx) fica:
             -- antes a lanterna sumia com os outros personagens e a luz dela apagava junto (partes escuras).
             if p and (p:find("/Character/ch/cha0/", 1, true)
-                or (e_acessorio(p) and go:call("get_Transform"):call("get_SameJointsConstraint"))) then
+                or (not do_leon and e_acessorio(p) and go:call("get_Transform"):call("get_SameJointsConstraint"))) then
                 go:call("set_DrawSelf", false)
                 escondidas[go:get_address()] = go:call("get_Name") or ""
                 if salvar_estado then salvar_estado() end
@@ -167,7 +266,7 @@ local function devolver_pecas_do_jogo(tr)
     local mostradas, tiradas = 0, 0
     cada_filho(tr, function(go)
         local p = caminho_malha(go)
-        if not (p and e_de_troca(p)) then return end
+        if not peca_nossa(go, p) then return end
         local t = go:call("get_Transform")
         if t:call("get_SameJointsConstraint") then
             if go:call("get_Name") == "coop_apagado" and not go:call("get_DrawSelf") then
@@ -241,18 +340,21 @@ local function montar(pers, corpo, pasta)
     local tr = corpo:call("get_Transform")
     corpo_novo = nil
     local tr_corpo_novo = nil
-    for _, nn in ipairs(pers.p) do
-        local base = pers.raiz .. "/Character/ch/" .. pers.g .. "/" .. pers.b .. "/" .. nn .. "/" .. pers.b .. "_" .. nn
+    local r = roupa_de(pers.id)
+    for _, peca in ipairs(r.p or {}) do
+        local base, base_mat, malha, nn = endereco_peca(peca)
         local h = recurso(base .. ".mesh", "via.render.MeshResource")
         if h then
             local ok, e = pcall(function()
                 local nome = nome_peca(nn)
+                if nome == "body" and tr_corpo_novo then nome = "jacket" end -- colete: outra malha 00 por cima do corpo
                 local go = mk_fld:call(nil, nome, pasta):add_ref()
+                if coop_peca_nova then coop_peca_nova(go, "eu") end
                 go:call(".ctor")
                 local m = go:call("createComponent(System.Type)", sdk.typeof("via.render.Mesh")):add_ref()
                 m:call(".ctor()")
                 m:call("setMesh", h)
-                local mt = recurso(base .. ".mdf2", "via.render.MeshMaterialResource")
+                local mt = recurso(base_mat .. ".mdf2", "via.render.MeshMaterialResource")
                 if mt then m:call("set_Material", mt) end
                 local t = go:call("get_Transform")
                 if nome == "body" then
@@ -271,10 +373,11 @@ local function montar(pers, corpo, pasta)
                     t:call("set_Parent", tr_corpo_novo or tr)
                     t:call("set_SameJointsConstraint", true)
                 end
-                criadas[#criadas + 1] = { end_go = go:get_address(), mesh = m, n = nome, m = base, mt = mt and (base .. ".mdf2"), criado = frame }
+                criadas[#criadas + 1] = { end_go = go:get_address(), mesh = m, n = nome, m = base, mt = mt and (base_mat .. ".mdf2"), criado = frame,
+                    fora = r.mat and r.mat[malha], off = r.off and r.off[malha], dlc = r.dlc }
                 L("peca " .. nome .. " material=" .. tostring(mt ~= nil) .. " " .. ler_malha(m))
-                limpar_materiais(m, base, nome == "body" and pers.fora or nil)
-                criadas[#criadas].pe = tirar_partes(m, pers.partes_fora and pers.partes_fora[nome])
+                limpar_materiais(m, base, criadas[#criadas].fora)
+                criadas[#criadas].pe = tirar_partes(m, criadas[#criadas].off)
             end)
             if not ok then L("peca " .. base .. " falhou: " .. tostring(e)) end
         end
@@ -340,7 +443,7 @@ local function achar_quadril_ref(tr_leon)
         cada_filho(tr_leon, function(go)
             if go:call("get_Name") == "body" and not leon_quadril_ref then
                 local p = caminho_malha(go)
-                if p and p:find("/ch/cha0/", 1, true) then leon_quadril_ref = p end
+                if p and p:find("/ch/cha0/", 1, true) and not peca_nossa(go, p) then leon_quadril_ref = p end
             end
         end)
     end)
@@ -392,6 +495,7 @@ local function calcular_escala(pasta, tr_leon)
     if not ref_go and leon_quadril_ref then
         pcall(function()
             local go = mk_fld:call(nil, "coop_troca_ref", pasta):add_ref()
+            if coop_peca_nova then coop_peca_nova(go, "eu") end
             go:call(".ctor")
             go:call("set_DrawSelf", false)
             local m = go:call("createComponent(System.Type)", sdk.typeof("via.render.Mesh")):add_ref()
@@ -496,7 +600,7 @@ MAO_DO_ENCAIXE = { R_Wep = "R_Hand", L_Wep = "L_Hand" }
 local ajuste_mao = {}
 pcall(function() local a = json.load_file("coop/troca_ajuste.json"); if type(a) == "table" then ajuste_mao = a end end)
 local function ajuste_de(id)
-    local a = ajuste_mao[id]
+    local a = ajuste_mao[id] or (POR_ID[id] and POR_ID[id].pc and ajuste_mao[POR_ID[id].pc:lower()])
     if type(a) ~= "table" then return 0, 0, 0 end
     return (tonumber(a[1]) or 0) / 100, (tonumber(a[2]) or 0) / 100, (tonumber(a[3]) or 0) / 100
 end
@@ -559,6 +663,12 @@ local function ajustar_itens(tr_leon, na_luneta)
         if not par then return end
         -- arma na mao: o encaixe (R_Wep) de cada personagem nao serve de guia; a MAO sim
         local ref = (MAO_DO_ENCAIXE[pj] and corpo_novo.por_nome[MAO_DO_ENCAIXE[pj]]) or par
+        -- v111: em alguns movimentos o jogo pendura a arma na junta root e leva ela junto da mao. Vale a mao tambem
+        if pj == "root" and (go:call("get_Name") or ""):find("^wp") then
+            local m = corpo_novo.por_nome.R_Hand
+            local a1, a2 = t:call("get_Position"), m and m[1]:call("get_Position")
+            if a2 and (a1.x - a2.x) ^ 2 + (a1.y - a2.y) ^ 2 + (a1.z - a2.z) ^ 2 < 0.36 then ref = m end
+        end
         vistos[a] = true
         local lp = t:call("get_LocalPosition")
         local lr = t:call("get_LocalRotation")
@@ -645,16 +755,26 @@ end
 -- passa o giro do Leon para o esqueleto novo: novo = O_pai^-1 * leon_agora * O (O = diferenca de fabrica)
 -- (assim, se os ossos dos dois personagens apontam para lados diferentes na pose de fabrica, nao entorta)
 local Q_ID = { 0, 0, 0, 1 }
+-- v112: quanto do movimento de agora foi feito para o proprio personagem (coop_movimentos): esse vai direto, sem conversao de esqueleto
+local nativo = 0
 local function rot_novo(p, q)
     local o, op = p[7], p[8]
-    if not o then return q.x, q.y, q.z, q.w end
+    if not o or nativo >= 1 then return q.x, q.y, q.z, q.w end
     if troca_op.braco_leon then
         if p[9] then o = Q_ID end
         if p[10] then op = Q_ID end
     end
     local ax, ay, az, aw = qmul(-op[1], -op[2], -op[3], op[4], q.x, q.y, q.z, q.w)
-    return qmul(ax, ay, az, aw, o[1], o[2], o[3], o[4])
+    ax, ay, az, aw = qmul(ax, ay, az, aw, o[1], o[2], o[3], o[4])
+    if nativo <= 0 then return ax, ay, az, aw end
+    -- no meio da passagem de um movimento do Leon para um dele (ou de volta)
+    local m, n = 1 - nativo, nativo
+    if ax * q.x + ay * q.y + az * q.z + aw * q.w < 0 then n = -n end
+    ax, ay, az, aw = ax * m + q.x * n, ay * m + q.y * n, az * m + q.z * n, aw * m + q.w * n
+    local t = math.sqrt(ax * ax + ay * ay + az * az + aw * aw)
+    return ax / t, ay / t, az / t, aw / t
 end
+local function escala_agora() local k = escala or 1; return k + (1 - k) * nativo end
 
 -- v77: abre os bracos para os lados (o Krauser e mais largo que o Leon e os bracos entravam no corpo).
 -- Gira o braco em volta do eixo da frente do corpo, no sentido que leva o braco caido para fora.
@@ -771,6 +891,15 @@ local function levar_mao(lado, T, W)
     virar_mao(ph, pf, W)
 end
 local perto = false   -- camera colada na arma (mira de ferro ou luneta)
+-- v112: metralhadora fixa do mapa: o jogo prende as maos do Leon nos punhos dela e esconde pedacos dele para a camera ver. O personagem
+-- trocado nao sabia disso: as maos iam procurar uma arma que nao existe e a cabeca tampava a mira. Agora as duas maos vao para os
+-- punhos, a arma guardada fica onde o jogo pos, e a cabeca some so enquanto a camera estiver colada nela.
+local metralha_em = -10
+pcall(function()
+    sdk.hook(sdk.find_type_definition("chainsaw.GmInstalledMachineGun"):get_method("updatePlayerTurretPose"), function() metralha_em = os.clock() end, function(r) return r end)
+end)
+local function na_metralha() return os.clock() - metralha_em < 0.3 end
+function coop_na_metralhadora() return na_metralha() end
 local function camera_perto()
     local ok = pcall(function()
         local mao = corpo_novo.por_nome["R_Hand"]
@@ -838,10 +967,24 @@ local function maos_na_arma(abriu, corpo)
     local pn = corpo_novo.por_nome
     limpar_apoio()
     local baixinho = montado_para and POR_ID[montado_para].baixinho
-    if baixinho then esconder_cabeca(perto and not (coop_caido and coop_caido()) and troca_v.ok) end
+    local gm = na_metralha()
+    if gm or corpo_novo.sem_cabeca then
+        local tampa = false
+        if gm then pcall(function()
+            local cp = sdk.get_primary_camera():call("get_GameObject"):call("get_Transform"):call("get_Position")
+            local h = pn["Head"] and pn["Head"][2]:call("get_Position")
+            tampa = h ~= nil and (cp.x - h.x) ^ 2 + (cp.y - h.y) ^ 2 + (cp.z - h.z) ^ 2 < (corpo_novo.sem_cabeca and 0.36 or 0.25)
+        end) end
+        if tampa ~= (corpo_novo.sem_cabeca or false) then corpo_novo.sem_cabeca = tampa; esconder_cabeca(tampa) end
+    elseif baixinho then esconder_cabeca(perto and not (coop_caido and coop_caido()) and troca_v.ok) end
     if coop_caido and coop_caido() then return end
     for _, l in pairs(JUNTAS_BRACO) do for _, n in ipairs(l) do if not pn[n] then return end end end
     local rh, lh = pn["R_Hand"], pn["L_Hand"]
+    if gm then
+        levar_mao("R", jpos(rh[1]), giro_da_mao(rh))
+        levar_mao("L", jpos(lh[1]), giro_da_mao(lh))
+        return
+    end
     if perto then
         if baixinho then subir_ate_a_arma(corpo) end
         levar_mao("R", jpos(rh[1]), giro_da_mao(rh))
@@ -867,6 +1010,26 @@ local function maos_na_arma(abriu, corpo)
     levar_mao("L", T, giro_da_mao(lh))
 end
 
+-- v112: metodos da junta guardados. Pelo nome, o REFramework procura o metodo em cada chamada, e aqui sao centenas por quadro
+local J_giro, J_por_giro = nil, nil
+pcall(function()
+    local tj = sdk.find_type_definition("via.Joint")
+    local a, b = tj:get_method("get_LocalRotation"), tj:get_method("set_LocalRotation")
+    if a and b then J_giro, J_por_giro = a, b end
+end)
+local function girar_juntas(pares, k, rapido)
+    for _, p in ipairs(pares) do
+        local q
+        if rapido then q = J_giro:call(p[1]) else q = p[1]:call("get_LocalRotation") end
+        q.x, q.y, q.z, q.w = rot_novo(p, q)
+        if rapido then J_por_giro:call(p[2], q) else p[2]:call("set_LocalRotation", q) end
+        if p[3] then
+            local v = p[1]:call("get_LocalPosition")
+            v.x, v.y, v.z = v.x * k, v.y * k, v.z * k
+            p[2]:call("set_LocalPosition", v)
+        end
+    end
+end
 -- todo quadro, depois da animacao: o corpo novo copia so a ROTACAO das juntas do Leon
 local function copiar_pose(com_itens)
     if not corpo_novo or not corpo_novo.pares then return end
@@ -879,7 +1042,8 @@ local function copiar_pose(com_itens)
         local vivo = corpo_novo.tr:read_qword(0x10) ~= 0
         if corpo_novo.viu_vivo and not vivo then return end
         corpo_novo.viu_vivo = vivo
-        local k = escala or 1
+        nativo = coop_mov_nativo and coop_mov_nativo() or 0
+        local k = escala_agora()
         -- o corpo novo fica sempre alinhado com o corpo do Leon (sem giro nem deslocamento proprio)
         local tn = corpo_novo.tr
         local lr = tn:call("get_LocalRotation")
@@ -892,15 +1056,9 @@ local function copiar_pose(com_itens)
             lp0.x, lp0.y, lp0.z = 0, 0, 0
             tn:call("set_LocalPosition", lp0)
         end
-        for _, p in ipairs(corpo_novo.pares) do
-            local q = p[1]:call("get_LocalRotation")
-            q.x, q.y, q.z, q.w = rot_novo(p, q)
-            p[2]:call("set_LocalRotation", q)
-            if p[3] then
-                local v = p[1]:call("get_LocalPosition")
-                v.x, v.y, v.z = v.x * k, v.y * k, v.z * k
-                p[2]:call("set_LocalPosition", v)
-            end
+        if not (J_giro and pcall(girar_juntas, corpo_novo.pares, k, true)) then
+            J_giro = nil -- falhou uma vez: fica no jeito antigo
+            girar_juntas(corpo_novo.pares, k, false)
         end
         local ab = montado_para and tonumber(troca_op.abrir[montado_para]) or 0
         local abriu = math.abs(ab) > 0.05
@@ -918,7 +1076,7 @@ local function copiar_pose(com_itens)
             if not erro_maos then erro_maos = true; L("maos na arma falhou: " .. tostring(em)) end
         end
         -- armas so no fim do quadro, quando as juntas do corpo novo ja estao no lugar (senao ficam atrasadas)
-        if com_itens and coop_troca_mover_itens ~= false then ajustar_itens(corpo:call("get_Transform"), perto) end
+        if com_itens and coop_troca_mover_itens ~= false then ajustar_itens(corpo:call("get_Transform"), perto or na_metralha()) end
     end)
 end
 re.on_pre_application_entry("LateUpdateBehavior", function() copiar_pose(false) end)
@@ -930,7 +1088,17 @@ local function jp_novo()
     local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
     local tr = cm:call("getPlayerContextRef"):call("get_BodyGameObject"):call("get_Transform")
     local jp = {}
-    local k = escala or 1
+    local k = escala_agora()
+    local lidas = coop_minhas_juntas and coop_minhas_juntas.jp -- lidas agora mesmo pelo posicao.lua, para este pacote
+    if lidas then
+        for i = 1, #lidas // 3 do
+            local par, b = corpo_novo and corpo_novo.por_indice and corpo_novo.por_indice[i], i * 3 - 3
+            local x, y, z = lidas[b + 1], lidas[b + 2], lidas[b + 3]
+            if par and not par[3] then x, y, z = par[4][1], par[4][2], par[4][3] elseif par then x, y, z = x * k, y * k, z * k end
+            jp[b + 1], jp[b + 2], jp[b + 3] = r3(x), r3(y), r3(z)
+        end
+        return jp
+    end
     for i, j in ipairs(tr:call("get_Joints"):get_elements()) do
         local par = corpo_novo and corpo_novo.por_indice and corpo_novo.por_indice[i]
         local x, y, z
@@ -946,13 +1114,21 @@ local function jp_novo()
     return jp
 end
 
+local indices = {}
+local function lidas_i(n) -- 1, 2, ..., n
+    if #indices ~= n then indices = {}; for i = 1, n do indices[i] = i end end
+    return indices
+end
 local function jr_novo()
     local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
     local tr = cm:call("getPlayerContextRef"):call("get_BodyGameObject"):call("get_Transform")
     local jr = {}
-    for i, j in ipairs(tr:call("get_Joints"):get_elements()) do
+    local lidas, qt4 = coop_minhas_juntas and coop_minhas_juntas.jr, {}
+    for i, j in ipairs(lidas and lidas_i(#lidas // 4) or tr:call("get_Joints"):get_elements()) do
         local par = corpo_novo and corpo_novo.por_indice and corpo_novo.por_indice[i]
-        local q = j:call("get_LocalRotation")
+        local q = qt4
+        if lidas then q.x, q.y, q.z, q.w = lidas[i * 4 - 3], lidas[i * 4 - 2], lidas[i * 4 - 1], lidas[i * 4]
+        else q = j:call("get_LocalRotation") end
         local x, y, z, w = q.x, q.y, q.z, q.w
         if par then
             x, y, z, w = rot_novo(par, q)
@@ -973,7 +1149,7 @@ meu_pv = function(tr)
     local l = pv_original(tr)
     if montado_para and not troca_v.ok then
         -- v84: enquanto o personagem novo carrega, o parceiro continua vendo o Leon (e nao uma peca que ainda nao existe)
-        for i = #l, 1, -1 do if l[i].m and e_de_troca(l[i].m) then table.remove(l, i) end end
+        for i = #l, 1, -1 do if l[i].m and (e_de_troca(l[i].m) or (l[i].n == "body" and l[i].s == false and l[i].m:find(PASTA_LEON, 1, true))) then table.remove(l, i) end end
     elseif montado_para then
         -- o parceiro monta as armas nas juntas do boneco (que ja tem o tamanho certo): manda a posicao original
         local base_por_nome = {}
@@ -1075,21 +1251,76 @@ local function remontar(tr, corpo, pasta)
     mostrar_leon(tr)
     troca_v.ok, troca_v.em, troca_v.falta, troca_v.refazer = false, os.clock(), 0, false
 end
+-- v114: o corpo novo aparecia uns 0,1 s antes de a pose e o tamanho dele estarem calculados, torto. Agora aparece ja certo
+local function mostrar_novo(sim)
+    if not corpo_novo or corpo_novo.a_vista == sim then return end
+    corpo_novo.a_vista = sim
+    for _, c in ipairs(criadas) do pcall(function() c.mesh:call("get_GameObject"):call("set_DrawSelf", sim) end) end
+end
 local function desistir_da_troca()
-    falhou[montado_para] = true
-    msg, msg_cor = POR_ID[montado_para].nome .. (coop_tr and coop_tr(" não carregou neste jogo. Voltei para o Leon.", " didn't load in this game. Switched back to Leon.") or ""), 0xFF5A5AE6
-    escolhido = "leon"
+    local r, p = roupa_de(escolhido), POR_ID[escolhido]
+    falhou[chave_escolha()] = true
+    local base = p.roupas and p.roupas[1]
+    if base and r ~= base then
+        -- v112: a roupa nao carregou: volta para a primeira roupa da mesma pessoa
+        roupa[escolhido] = nil
+        msg = r.dlc and (coop_tr and coop_tr("Essa roupa é de um DLC que não está neste jogo.", "That outfit comes from a DLC this game doesn't have.") or "")
+            or (coop_tr and coop_tr("Essa roupa não carregou neste jogo.", "That outfit didn't load in this game.") or "")
+        msg_cor = 0xFF5A5AE6
+        troca_v.refazer, troca_v.tent, troca_v.quedas = true, 0, 0
+        conferido_leon = nil
+        return
+    end
+    msg, msg_cor = p.nome .. (coop_tr and coop_tr(" não carregou neste jogo. Voltei para o Leon.", " didn't load in this game. Switched back to Leon.") or ""), 0xFF5A5AE6
+    escolhido, roupa.leon = "leon", nil
     conferido_leon = nil
 end
+-- v105: escolheu um personagem: desfaz tudo da troca de antes, como o Reset scripts do REFramework fazia, e so entao monta o novo
+local troca_do_zero = false
+local function zerar_troca(tr)
+    troca_do_zero = false
+    criadas = {}
+    limpar_extras(tr)
+    mostrar_leon(tr)
+    soltar_itens(tr)
+    falhou, montado_para, corpo_novo, escala = {}, nil, nil, nil
+    if ref_go and not pcall(function() if ref_go:read_qword(0x10) == 0 then error("foi embora") end end) then ref_go = nil end
+end
+-- v110: a textura marrom. A malha fica pronta antes das texturas: a peca montada nessa hora guarda a textura provisoria (marrom) e
+-- nunca pega a de verdade. O Reset scripts resolvia porque montava tudo de novo, com os arquivos ja lidos (log de 25/12: Ada montada
+-- 17:09:29 marrom, Reset scripts 17:09:49, certa). Agora o mod faz isso sozinho: monta de novo 2, 6 e 15 s depois de o personagem
+-- aparecer, com os arquivos pedidos outra vez, como no Reset scripts. Cada vez custa uns 3 ms e nada pisca.
+-- v114: uma vez so, 4 s depois (a segunda so quando o disco demorou a ler). Roupa que ja foi renovada nesta sessao nao precisa outra vez.
+local RENOVAR, renovada = { 4, 15 }, {}
 local function apareceu()
     if not todas_prontas() then return false end
+    -- v112: a malha chega antes dos materiais; quem foi montado nessa hora ficava uns 2 s com as pecas que deviam sumir (mascara, braco mutante)
+    for _, c in ipairs(criadas) do if c.fora or c.off then limpar_materiais(c.mesh, c.m, c.fora); c.pe = tirar_partes(c.mesh, c.off) end end
     troca_v.ok = true
+    if not troca_v.nasceu then troca_v.nasceu, troca_v.passo, troca_v.lento = os.clock(), renovada[chave_escolha()] and 9 or 1, troca_v.tent >= 4 end
     for _, c in ipairs(criadas) do L("conferir " .. c.n .. " " .. tostring(c.m) .. " -> " .. ler_malha(c.mesh)) end
     L(montado_para .. " apareceu, tentativa " .. (troca_v.tent + 1))
     return true
 end
+local function renovar(tr, corpo, pasta)
+    local q = troca_v.nasceu and RENOVAR[troca_v.passo or 9]
+    if not q or os.clock() - troca_v.nasceu < q then return false end
+    local ok, cena = pcall(function() return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true end)
+    if ok and cena then return false end -- no meio de uma cutscene espera ela acabar
+    troca_v.passo = troca_v.lento and troca_v.passo + 1 or #RENOVAR + 1
+    if troca_v.passo > #RENOVAR then renovada[chave_escolha()] = true end
+    local antes = cache_res
+    cache_res = {} -- pede os arquivos de novo; os de antes ficam vivos ate o fim desta conta
+    cache_res[leon_quadril_ref or ""] = antes[leon_quadril_ref or ""]
+    local okr, er = pcall(function() remontar(tr, corpo, pasta); apareceu() end)
+    if #criadas == 0 then for k, h in pairs(antes) do cache_res[k] = h end; troca_v.passo = #RENOVAR + 1; troca_v.refazer = true end
+    L("texturas de " .. chave_escolha() .. " renovadas" .. (okr and "" or ": " .. tostring(er)) .. (troca_v.ok and "" or ", esperando ficar pronta"))
+    antes = nil
+    return true
+end
 -- roda a cada 10 quadros com o personagem montado; volta true quando ele esta aparecendo (o Leon pode sumir)
 local function conferir(tr, corpo, pasta)
+    if troca_v.ok and renovar(tr, corpo, pasta) then return troca_v.ok end
     if troca_v.ok then
         -- depois da troca continua olhando: se o corpo novo sumir, o Leon volta e monta de novo
         local vivo = false
@@ -1119,34 +1350,71 @@ local function conferir(tr, corpo, pasta)
     return false
 end
 
-function coop_troca_escolher(id)
+function coop_troca_escolher(id, qual)
     if not POR_ID[id] then return end
     escolhido = id
+    if qual then roupa[id] = qual end
     msg = nil
-    falhou[id] = nil -- v75: clicar de novo tenta de novo (antes ficava marcado com (x) ate dar Reset scripts)
+    falhou[chave_escolha()] = nil -- v75: clicar de novo tenta de novo (antes ficava marcado com (x) ate dar Reset scripts)
     -- v84: toda escolha zera a troca e monta do zero, mesmo clicando no mesmo personagem
-    troca_v.refazer, troca_v.tent, troca_v.quedas = true, 0, 0
+    troca_v.refazer, troca_v.tent, troca_v.quedas, troca_v.nasceu, troca_v.passo = true, 0, 0, nil, 1
     conferido_leon = nil
-    pcall(json.dump_file, "coop/troca.json", { id = id })
+    pcall(json.dump_file, "coop/troca.json", { id = id, r = roupa })
+    troca_do_zero = true
+    if coop_reset_pela_troca then coop_reset_pela_troca() end
 end
-function coop_troca_atual() return POR_ID[escolhido].nome end
+-- v105: o personagem escolhido ja esta na tela (ou desistiu e voltou para o Leon)?
+function coop_troca_pronta()
+    if not jogador_leon then return true end
+    if troca_do_zero then return false end
+    if sem_troca() or falhou[chave_escolha()] then return montado_para == nil end
+    return montado_para == escolhido and troca_v.ok == true and not troca_v.refazer
+end
+local function nome_pessoa() return POR_ID[escolhido].nome end -- a pessoa, sem a roupa (placa e voz)
+function coop_troca_atual() return nome_pessoa() end
 
+local pc_de = {} -- personagem de cada um dos outros
 -- o parceiro recebe o nome do personagem para a placa
 coop_extras = coop_extras or {}
 coop_extras.pc = function()
     if not jogador_leon and jogador_nome then return jogador_nome end -- v72: na parte da Ashley a placa diz Ashley
-    return POR_ID[escolhido].nome
+    return nome_pessoa()
 end
+-- v114: trocando de personagem ou de roupa agora (o novo ainda nao esta inteiro na tela)
+coop_extras.tm = function()
+    if not jogador_leon then return nil end
+    if troca_do_zero or troca_v.refazer and not falhou[chave_escolha()] then return 1 end
+    if montado_para and not (troca_v.ok and corpo_novo and corpo_novo.pares and escala) then return 1 end
+end
+coop_extras.pci = function() if jogador_leon and POR_ID[escolhido].roupas then return chave_escolha() end end -- v111: qual roupa, quando ha mais de uma
 
+local sem_corpo = nil
 re.on_frame(function()
     frame = frame + 1
     if estado_sujo and frame % 30 == 0 then gravar_estado() end
     if frame % 10 ~= 0 then return end
     local ok, e = pcall(function()
+        -- v105: um dos outros trocou de personagem: o boneco dele esquece as pecas que nao tinham carregado
+        if frame % 30 == 0 and coop_outros then
+            for _, o in ipairs(coop_outros(3)) do
+                local dele = o.r.pci or o.r.pc
+                if type(dele) == "string" and dele ~= pc_de[o.k] then
+                    local b = coop_bonecos and coop_bonecos[o.k]
+                    if pc_de[o.k] and b and b.trocou then b.trocou() end
+                    pc_de[o.k] = dele
+                end
+            end
+        end
         local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
         local ctx = cm and cm:call("getPlayerContextRef")
         local corpo = ctx and ctx:call("get_BodyGameObject")
-        if not corpo then return end
+        if not corpo then
+            -- v111: tela inicial ou jogo carregando: esquece as pecas, e o coop_0_pecas.lua some com elas
+            sem_corpo = sem_corpo or os.clock()
+            if #criadas > 0 and os.clock() - sem_corpo > 1 then criadas, montado_para, corpo_novo, ref_go, escala = {}, nil, nil, nil, nil end
+            return
+        end
+        sem_corpo = nil
         local pasta = corpo:call("get_Folder")
         local tr = corpo:call("get_Transform")
         local ce, pe = corpo:get_address(), pasta and pasta:get_address()
@@ -1168,6 +1436,7 @@ re.on_frame(function()
             limpar_extras(tr)
             restaurar_pendente(tr)
         end
+        if troca_do_zero then zerar_troca(tr) end
         if ce ~= corpo_end then escondidas, itens_base = {}, {}; salvar_estado() end
         if ce ~= corpo_end or pe ~= pasta_end then
             -- corpo novo ou area nova: esquece o que foi criado (sem mexer) e monta de novo
@@ -1179,25 +1448,30 @@ re.on_frame(function()
         local pronto = montado_para and troca_v.ok and corpo_novo and corpo_novo.pares and escala
         coop_extras.jp = pronto and jp_novo or nil
         coop_extras.jr = pronto and jr_novo or nil
-        if escolhido == "leon" or falhou[escolhido] then
+        if sem_troca() or falhou[chave_escolha()] then
             criadas, montado_para, corpo_novo = {}, nil, nil
             limpar_extras(tr)
             mostrar_leon(tr)
             soltar_itens(tr)
-            if escolhido == "leon" then garantir_leon_visivel(tr, ce) end
+            if sem_troca() then garantir_leon_visivel(tr, ce) end
             return
         end
         if montado_para ~= escolhido or troca_v.refazer then
-            troca_v.tent = 0
+            troca_v.tent, troca_v.nasceu = 0, nil
             remontar(tr, corpo, pasta)
         end
         limpar_extras(tr)
         local aparecendo = conferir(tr, corpo, pasta)
         if coop_troca_mover_itens == false then soltar_itens(tr) end
-        -- v75: o Leon so some quando o corpo novo ja apareceu (antes sumia na hora e ficava invisivel enquanto carregava)
-        if aparecendo then esconder_leon(tr) end
         mapear(tr)
         calcular_escala(pasta, tr)
+        local certo = corpo_novo and corpo_novo.pares and escala
+        if aparecendo and corpo_novo and not certo then
+            corpo_novo.torto = corpo_novo.torto or os.clock()
+            certo = os.clock() - corpo_novo.torto > 1.5
+        end
+        -- v75: o Leon so some quando o corpo novo ja apareceu (antes sumia na hora e ficava invisivel enquanto carregava)
+        if aparecendo and (certo or not corpo_novo) then mostrar_novo(true); esconder_leon(tr) else mostrar_novo(false) end
     end)
     if not ok then L("erro: " .. tostring(e)) end
 end)
@@ -1205,6 +1479,27 @@ end)
 -- desenhado dentro do F10 > Voce (o coop_menu.lua chama e passa as pecas do menu em U)
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
 local ajustes_abertos = false
+-- v112: janelinha por cima do menu com as roupas da pessoa
+local function janela_roupas(U, id)
+    if not U.popup then return end
+    local p = POR_ID[id]
+    U.popup(TR("Roupas: ", "Outfits: ") .. TR(p.nome, p.en or p.nome), function()
+        local l, d = {}, {}
+        for _, r in ipairs(p.roupas) do
+            local t = r.dlc and d or l
+            t[#t + 1] = { r.id, TR(r.nome, r.en) .. (falhou[id .. "/" .. r.id] and " (x)" or ""), escolhido == id and roupa_de(id) == r and "marcado" or nil }
+        end
+        local c = U.botoes(l, 2, 40)
+        if #d > 0 then
+            U.info(TR("Roupas de DLC (só aparecem se o DLC estiver instalado):", "DLC outfits (they need the DLC installed):"))
+            c = U.botoes(d, 2, 36) or c
+        end
+        if c then coop_troca_escolher(id, c) end
+        if msg then U.info(msg, U.VERMELHO) end
+        if U.botoes({ { "roupa_ok", TR("Pronto", "Done") } }, 1, 34) then U.popup(nil) end
+    end)
+end
+function coop_troca_montado() return corpo_novo and troca_v.ok == true and montado_para or nil end -- v112: quem esta na tela (coop_movimentos)
 function coop_troca_menu(U)
     U.cartao("troca", TR("Seu personagem", "Your character"), function()
         if not jogador_leon then
@@ -1212,10 +1507,18 @@ function coop_troca_menu(U)
                 "You are not playing as Leon right now. The swap comes back with Leon."), U.AMARELO)
         end
         local l = {}
-        for i, p in ipairs(PERS) do l[i] = { p.id, p.nome .. (falhou[p.id] and " (x)" or ""), escolhido == p.id and "marcado" or nil } end
+        for i, p in ipairs(PERS) do l[i] = { p.id, TR(p.nome, p.en or p.nome) .. (falhou[p.id .. "/" .. tostring(roupa_de(p.id).id)] and " (x)" or ""), escolhido == p.id and "marcado" or nil } end
         local c = U.botoes(l, 3, 38)
-        if c then coop_troca_escolher(c) end
-        U.info(TR("Só a aparência muda. Você se mexe como o Leon.", "Only the look changes. You still move like Leon."))
+        if c then
+            coop_troca_escolher(c)
+            if POR_ID[c].roupas then janela_roupas(U, c) end -- v112: quem tem mais de uma roupa abre a janela para escolher
+        end
+        if POR_ID[escolhido].roupas then
+            local r = roupa_de(escolhido)
+            if U.botoes({ { "abrir_roupas", TR("Escolher a roupa", "Choose the outfit") .. ": " .. TR(r.nome, r.en), "cheio" } }, 1, 36) then janela_roupas(U, escolhido) end
+        end
+        if montado_para and coop_mov_menu then coop_mov_menu(U) end
+        U.info(TR("Seu parceiro vê o mesmo personagem e a mesma roupa.", "Your partner sees the same character and outfit."))
         if msg then U.info(msg, U.VERMELHO) end
         if not montado_para then return end
         if U.botoes({ { "abrir_aj", ajustes_abertos and TR("Esconder os ajustes da arma", "Hide weapon adjustments") or TR("Ajustar a arma e os braços", "Adjust weapon and arms") } }, 1, 30) then
@@ -1234,7 +1537,8 @@ function coop_troca_menu(U)
         if m then troca_op.abrir[montado_para] = v; salvar_troca_op() end
         if coop_troca_mover_itens ~= false then
             U.info(TR("Se a arma ficar fora da mão, mexa aqui até o cabo entrar na palma.", "If the weapon sits outside the hand, move it here until the grip is in the palm."))
-            local a = ajuste_mao[montado_para] or { 0, 0, 0 }
+            local a = ajuste_mao[montado_para] or { ajuste_de(montado_para) }
+            if not ajuste_mao[montado_para] then for i = 1, 3 do a[i] = a[i] * 100 end end
             local mudou = false
             for i, eixo in ipairs({ TR("Para os lados (X)", "Sideways (X)"), TR("Altura (Y)", "Height (Y)"), TR("Frente e trás (Z)", "Forward and back (Z)") }) do
                 m, v = U.barra("ajmao" .. i, eixo, tonumber(a[i]) or 0, -10, 10, 0.1, " cm")

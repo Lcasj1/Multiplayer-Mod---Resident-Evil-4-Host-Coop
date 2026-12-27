@@ -97,6 +97,7 @@ end
 -- animais carregados agora: { o, id, tipo }
 local function animais()
     if quadro - cache_q < 60 then return cache end
+    if cache_q >= 0 and coop_vez and not coop_vez() then return cache end -- outra busca neste quadro: fica para a proxima
     cache_q = quadro
     local r = {}
     local comps = cena():call("findComponents(System.Type)", sdk.typeof("chainsaw.GmAnimal"))
@@ -193,7 +194,7 @@ local function golpear(a)
     return pcall(function()
         local info = sdk.create_instance("chainsaw.HitController.DamageInfo"):add_ref()
         info:call("copy(chainsaw.HitController.DamageInfo)", modelo)
-        if coop_tiro_conferir then coop_tiro_conferir(info) end
+        if not coop_tiro_conferir or not coop_tiro_conferir(info) then error("tiro velho") end
         pcall(function() info:call("set_Damage", math.max(info:call("get_Damage") or 0, 999)) end)
         pcall(function() info:call("set_IsKill", true) end)
         pcall(function() info:set_field("<DamageGameObject>k__BackingField", a.o:call("get_GameObject")) end)

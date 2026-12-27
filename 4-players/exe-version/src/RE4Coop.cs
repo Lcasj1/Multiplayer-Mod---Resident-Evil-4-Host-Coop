@@ -13,14 +13,14 @@ using System.Collections.Generic;
 [assembly: AssemblyProduct("RE4 Coop 4P (Multiplayer Mod - Resident Evil 4)")]
 [assembly: AssemblyCompany("Kovacs")]
 [assembly: AssemblyCopyright("Mod by Kovacs. Includes REFramework by praydog (MIT License).")]
-[assembly: AssemblyVersion("4.3.104.0")]
-[assembly: AssemblyFileVersion("4.3.104.0")]
-[assembly: AssemblyInformationalVersion("4P v3 (v104)")]
+[assembly: AssemblyVersion("4.11.114.0")]
+[assembly: AssemblyFileVersion("4.11.114.0")]
+[assembly: AssemblyInformationalVersion("4P v11 (v114)")]
 
 class RE4Coop
 {
     const int Porta = 27400;
-    const int Versao = 4003; // a mesma do coop_versao no posicao.lua (4003 = 4 jogadores, versao 3, feita da v104, com o conserto do Regenerador da v107)
+    const int Versao = 4011; // a mesma do coop_versao no posicao.lua (4011 = 4 jogadores, versao 11, com o que a v114 trouxe)
     // v74: relogio do Windows em 1 ms (sem isso o Sleep do laco dormia ~15 ms e o pacote saia ate 15 ms atrasado)
     [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
     // Clicar dentro da janela preta (selecao rapida do Windows) parava o Console.WriteLine e, com ele, a conexao inteira.
@@ -57,8 +57,9 @@ class RE4Coop
 
     static void Main(string[] args)
     {
-        Console.Title = "RE4 Coop 4P";
-        Console.WriteLine("=== RE4 Coop 4P v3 (4 jogadores / 4 players, v104) ===\n");
+        if (args.Length >= 4 && args[0] == "--steam") { SteamRede.Rodar(args); return; } // o segundo processo, que fala com a Steam
+        Console.Title = "RE4 Coop 4P v11";
+        Console.WriteLine("=== RE4 Coop 4P v11 (4 jogadores / 4 players, Steam / IP) ===\n");
         try
         {
             // v92: abre a porta antes de instalar. Com outro RE4Coop aberto, avisa e nao troca os scripts por baixo dele
@@ -223,15 +224,33 @@ class RE4Coop
         }
         // sobras do RE4Coop-Multi antigo (ate 8 bonecos)
         try { foreach (string f in Directory.GetFiles(auto, "coop_clone_j*.lua")) File.Delete(f); } catch { }
-        // v96: a corrida propria (v94 e v95) saiu do mod; sem apagar, ela continuaria rodando
-        try { File.Delete(Path.Combine(auto, "coop_corrida.lua")); } catch { }
+        try { File.Delete(Path.Combine(auto, Medidor)); } catch { } // o medidor comeca sempre desligado
+        // scripts do proprio mod que nao sao desta versao: continuariam rodando junto. So estes nomes, nunca os de outro mod. Nada se
+        // perde: vao para reframework\coop_guardados, e a versao que usa um deles poe de novo quando e aberta.
+        int sobras = 0;
+        foreach (string f in new[] { "coop_corrida.lua", "coop_clone3.lua", "coop_lobby.lua", "coop_teste.lua", "coop_dev.lua", "coop_dev_arm.lua" })
+        {
+            try
+            {
+                string p = Path.Combine(auto, f);
+                if (!File.Exists(p)) continue;
+                string bk = Path.Combine(jogo, @"reframework\coop_guardados");
+                Directory.CreateDirectory(bk);
+                string d = Path.Combine(bk, f);
+                if (File.Exists(d)) File.Delete(d);
+                File.Move(p, d); sobras++;
+            }
+            catch { }
+        }
+        if (sobras > 0) Console.WriteLine(sobras + T(" scripts de outras versoes sairam de cena (guardados em reframework\\coop_guardados).", " scripts from other versions were taken out (kept in reframework\\coop_guardados)."));
         File.WriteAllBytes(Path.Combine(auto, "posicao.lua"), Recurso("posicao.lua"));
-        // 4 jogadores: um boneco por jogador. Mesmo arquivo, com o numero do jogador trocado. O boneco unico da versao de 2 sai
+        // 4 jogadores: um boneco por jogador. Mesmo arquivo, com o numero do jogador trocado. O boneco unico da versao de 2 saiu acima
         // (a versao de 2 poe de novo quando for aberta, e apaga estes)
-        try { File.Delete(Path.Combine(auto, "coop_clone3.lua")); } catch { }
         string molde = System.Text.Encoding.UTF8.GetString(Recurso("coop_clone_multi.lua"));
         for (int i = 1; i <= Rede.MAX; i++) File.WriteAllBytes(Path.Combine(auto, "coop_clone_j" + i + ".lua"), new System.Text.UTF8Encoding(false).GetBytes(molde.Replace("__SLOT__", i.ToString())));
         File.WriteAllBytes(Path.Combine(auto, "coop_inimigos.lua"), Recurso("coop_inimigos.lua"));
+        // v6: a segunda fase dos inimigos igual em todos os jogos
+        File.WriteAllBytes(Path.Combine(auto, "coop_fases.lua"), Recurso("coop_fases.lua"));
         File.WriteAllBytes(Path.Combine(auto, "coop_spawns.lua"), Recurso("coop_spawns.lua"));
         File.WriteAllBytes(Path.Combine(auto, "coop_flags.lua"), Recurso("coop_flags.lua"));
         File.WriteAllBytes(Path.Combine(auto, "coop_menu.lua"), Recurso("coop_menu.lua"));
@@ -256,8 +275,14 @@ class RE4Coop
         File.WriteAllBytes(Path.Combine(auto, "coop_cutscene.lua"), Recurso("coop_cutscene.lua"));
         File.WriteAllBytes(Path.Combine(auto, "coop_aleatorio.lua"), Recurso("coop_aleatorio.lua"));
         File.WriteAllBytes(Path.Combine(auto, "coop_armas.lua"), Recurso("coop_armas.lua"));
+        File.WriteAllBytes(Path.Combine(auto, "coop_itens_aleatorios.lua"), Recurso("coop_itens_aleatorios.lua"));
+        File.WriteAllBytes(Path.Combine(auto, "coop_partilha.lua"), Recurso("coop_partilha.lua"));
         File.WriteAllBytes(Path.Combine(auto, "coop_fogo_amigo.lua"), Recurso("coop_fogo_amigo.lua"));
         File.WriteAllBytes(Path.Combine(auto, "coop_reviver.lua"), Recurso("coop_reviver.lua"));
+        // v111: seeds iguais em jogo novo, pecas do mod que ninguem usa mais, elevadores e manivelas, e o Verdugo
+        foreach (string f in new[] { "coop_0_semente.lua", "coop_0_pecas.lua", "coop_mundo.lua", "coop_verdugo.lua",
+            // v112: parede, bondinho e relogio; jogo sem pausa; movimentos de cada personagem
+            "coop_mundo2.lua", "coop_online.lua", "coop_movimentos.lua" }) File.WriteAllBytes(Path.Combine(auto, f), Recurso(f));
         File.WriteAllBytes(Path.Combine(auto, "coop_idiomas.lua"), Recurso("coop_idiomas.lua"));
         try
         {
@@ -309,6 +334,21 @@ class RE4Coop
             try { if (guardado != null && File.Exists(guardado)) { File.Delete(dll); File.Move(guardado, dll); } } catch { }
             Console.WriteLine(T("Nao deu para trocar, ficou como estava: ", "Could not swap it, left as it was: ") + e.Message);
         }
+    }
+
+    // tecla M: liga ou desliga o medidor (quanto cada script gasta). Desligado, ele nem existe na pasta do jogo.
+    const string Medidor = "coop_0_medidor.lua"; // o nome faz ele abrir antes dos outros scripts do mod
+    static void LigarMedidor(string jogo)
+    {
+        try
+        {
+            string p = Path.Combine(jogo, @"reframework\autorun\" + Medidor);
+            bool tem = File.Exists(p);
+            if (tem) File.Delete(p); else File.WriteAllBytes(p, Recurso("coop_0_medidor.lua"));
+            Console.WriteLine(tem ? T("Medidor desligado. No REFramework do jogo, clique em Reset scripts.", "Meter off. In the game's REFramework menu, click Reset scripts.")
+                : T("Medidor ligado. No REFramework do jogo, clique em Reset scripts. Ele mostra na tela o que mais pesa.", "Meter on. In the game's REFramework menu, click Reset scripts. It shows on screen what costs the most."));
+        }
+        catch (Exception e) { Console.WriteLine(T("Nao deu para mudar o medidor: ", "Could not change the meter: ") + e.Message); }
     }
 
     static char Tecla()
@@ -419,6 +459,7 @@ class RE4Coop
         string modo = "parado", alvo = "";
         string pedidoAntes = "";
         try { File.Delete(conexao); } catch { }
+        try { File.Delete(Path.Combine(data, "steam_pedido.json")); File.Delete(Path.Combine(data, "steam.json")); File.Delete(Path.Combine(data, "steam_fotos.json")); } catch { }
         // sobra da versao de 2 jogadores: o ultimo pacote de la nao pode parecer um parceiro
         Arquivo.GravarInteiro(Path.Combine(data, "remote.json"), System.Text.Encoding.ASCII.GetBytes("{}"));
         long statusN = Environment.TickCount & 0x7FFFFFFF; // v81: muda a cada gravacao; parado = este programa fechou (o menu avisa)
@@ -430,20 +471,31 @@ class RE4Coop
         Console.WriteLine(T("\nPonte ligada na porta UDP ", "\nBridge running on UDP port ") + Porta + T(". Seus IPs: ", ". Your IPs: ") + meusIps);
         Console.WriteLine(T("No jogo, aperte F10 para abrir o menu do co-op (Hospedar ou Entrar). Ate 4 jogadores.", "In the game, press F10 to open the co-op menu (Host or Join). Up to 4 players."));
         Console.WriteLine(T("Deixe esta janela aberta enquanto joga. Feche para parar.\n", "Keep this window open while you play. Close it to stop.\n"));
+        Console.WriteLine(T("Tecla M: liga ou desliga o medidor de peso do mod.\n", "M key: turns the mod cost meter on or off.\n"));
         // v53: o laco roda por tempo e manda o pacote assim que o jogo grava um novo
         var relogioPonte = System.Diagnostics.Stopwatch.StartNew();
         long ultStatus = -100000, ultPing = -100000, ultConsole = 0, ultEnvio = -100000, movAntes = -1;
-        byte[] ultimoEnviado = null;
-        long marcaLocal = 0;
+        byte[] ultimoEnviado = null, doCanal = null;
+        long marcaLocal = 0, ultCabeca = -100000, ultSteam = -100000;
         while (true)
         {
             long agora = relogioPonte.ElapsedMilliseconds;
+            // conexao pela Steam (Steam.cs): convites, sala e quem chegou por ela
+            if (agora - ultSteam >= 100)
+            {
+                ultSteam = agora;
+                string ms = null;
+                try { ms = SteamPonte.Passo(jogo, data, Porta); } catch (Exception e) { Diagnostico.Anotar("Steam: " + e.GetType().Name + " " + e.Message); }
+                // o pedido antigo do menu ja nao vale: apagado, o mesmo botao funciona de novo depois
+                if (ms != null) { modo = ms; alvo = ""; pedidoAntes = ""; try { File.Delete(conexao); } catch { } ultStatus = -100000; }
+            }
             // pedido do menu do jogo: {"modo":"hospedar"} ou {"modo":"entrar","ip":"26.x.x.x"} ou {"modo":"parar"}
             if (agora - ultStatus >= 500)
             {
                 ultStatus = agora;
                 char tecla = Tecla();
                 if (tecla == 'T') TrocarRefw(jogo);
+                if (tecla == 'M') LigarMedidor(jogo);
                 string outra = Diagnostico.OutraPasta;
                 if (tecla == 'I' && outra.Length > 0 && File.Exists(Path.Combine(outra, "re4.exe"))) return outra;
                 meusIps = Diagnostico.MeusIps;
@@ -460,6 +512,8 @@ class RE4Coop
                         Match mm = Regex.Match(p, "\"modo\"\\s*:\\s*\"(\\w+)\"");
                         Match mi = Regex.Match(p, "\"ip\"\\s*:\\s*\"([0-9.]+)\"");
                         string novo = mm.Success ? mm.Groups[1].Value : "";
+                        // Hospedar por IP com a sala da Steam aberta: a sala fica, os dois jeitos valem ao mesmo tempo
+                        if (novo == "parar" || (novo == "entrar" && mi.Success) || (novo == "hospedar" && !Rede.Hospedando)) SteamPonte.Parar();
                         if (novo == "hospedar") { Rede.Hospedar(); modo = "hospedar"; alvo = ""; Console.WriteLine(T("Hospedando: esperando ate 3 jogadores.", "Hosting: waiting for up to 3 players.")); }
                         else if (novo == "entrar" && mi.Success)
                         {
@@ -490,13 +544,34 @@ class RE4Coop
                         }
                     }
                     // v80: inteiro de uma vez (os scripts leem quem hospeda daqui)
-                    Arquivo.GravarInteiro(statusArq, System.Text.Encoding.UTF8.GetBytes("{\"n\":" + (++statusN) + ",\"versao\":" + Versao + ",\"modo\":\"" + modo + "\",\"parceiro\":\"" + alvo + "\"," + Rede.StatusJson() + ",\"meus_ips\":\"" + meusIps + "\"" + Diagnostico.Campos() + "}"));
+                    byte[] stb = System.Text.Encoding.UTF8.GetBytes("{\"n\":" + (++statusN) + ",\"versao\":" + Versao + ",\"modo\":\"" + modo + "\",\"parceiro\":\"" + alvo + "\"," + Rede.StatusJson() + ",\"meus_ips\":\"" + meusIps + "\"" + Diagnostico.Campos() + "}");
+                    Canal.Status(stb);
+                    Disco.Depois(statusArq, stb);
                 }
                 catch { }
             }
+            // v5: o pacote do jogo pelo canal, na hora em que ele escreve
+            byte[] novoCanal = Canal.Ler();
+            if (novoCanal != null) doCanal = novoCanal;
+            if (agora - ultCabeca >= 100) { ultCabeca = agora; Canal.Cabeca(); }
             try
             {
-                if (Rede.AlguemOuve())
+                bool alguem = Rede.AlguemOuve();
+                if (alguem && novoCanal != null)
+                {
+                    Rede.MandarPacote(novoCanal);
+                    ultimoEnviado = novoCanal; ultEnvio = agora;
+                }
+                else if (alguem && doCanal != null && (Canal.PacoteHa() < 60 || File.GetLastWriteTimeUtc(local) <= Canal.PacoteUtc))
+                {
+                    // o jogo parou de escrever (carregando): repete o ultimo a cada 100 ms, com as mesmas regras do arquivo
+                    if (agora - ultEnvio >= 100)
+                    {
+                        ultEnvio = agora;
+                        if (Diagnostico.JogoAberto && (DateTime.UtcNow - Canal.PacoteUtc).TotalSeconds < 60) { Rede.MandarPacote(doCanal); ultimoEnviado = doCanal; }
+                    }
+                }
+                else if (alguem)
                 {
                     // v65: so abre o local.json quando o jogo gravou de novo, e abre sem trancar
                     var fi = new FileInfo(local);
@@ -528,7 +603,9 @@ class RE4Coop
                 ultPing = agora;
                 Rede.Manter();
                 // v79: inteiro de uma vez (o jogo as vezes lia o ping.json vazio)
-                try { Arquivo.GravarInteiro(pingArq, System.Text.Encoding.ASCII.GetBytes(Rede.PingJson())); } catch { }
+                byte[] pib = System.Text.Encoding.ASCII.GetBytes(Rede.PingJson());
+                Canal.Ping(pib);
+                if (!Canal.JogoUsa()) Disco.Depois(pingArq, pib);
             }
             if (agora - ultConsole >= 5000)
             {

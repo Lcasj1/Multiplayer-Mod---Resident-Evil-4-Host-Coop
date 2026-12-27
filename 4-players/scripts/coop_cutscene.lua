@@ -1,9 +1,12 @@
--- RE4 Coop 4P: cutscene em grupo.
---  * Votar para pular: quem esta na MESMA cutscene vota segurando o botao de pular do jogo ("Pular 2/3"). A cena so pula
+-- v81: cutscene em dupla ou em grupo (o mesmo arquivo nas versoes de 2 e de 4 jogadores).
+--  * Votar para pular: quem esta na MESMA cutscene vota segurando o botao de pular do jogo ("Pular 1/2"). A cena so pula
 --    quando todos os que estao nela votaram, e pula em todos os jogos. Quem nao esta na cena nao entra na conta.
---  * Esperar os outros (teste, desligado de fabrica): quem chega primeiro na cutscene fica com ela pausada em
---    "Esperando jogadores 2/4" ate todos chegarem. F6 comeca sem esperar; depois de 60 s comeca sozinha.
--- Ninguem fica preso: quem saiu, esta sem sinal ha 3 s, fora da cena, ou ja viu essa cena nunca segura os outros. As duas coisas usam as funcoes do proprio jogo
+--  * Esperar os outros (desligado de fabrica): quem chega primeiro na cutscene fica com ela pausada em
+--    "Esperando o parceiro 1/2" ate todos chegarem. F6 comeca sem esperar; depois de 5 min comeca sozinha (a contagem aparece na tela).
+--    v110: basta UM ligar (campo w do pacote). Antes cada um valia so para si: na partida de 25/12 o convidado, com a
+--    opcao desligada, chegava uns 10 s antes, a cena dele tocava sozinha, e no host ela ja contava como vista: ninguem esperava.
+-- Ninguem fica preso: sem parceiro, com o parceiro numa versao antiga, sem sinal ha 3 s, fora da cena, ou se ele ja
+-- viu essa cena, tudo funciona como no jogo normal. As duas coisas usam as funcoes do proprio jogo
 -- (EventPauseSkipGuiBehavior: exitEvent, requestPause e requestResume, as mesmas do botao de pular e de pausar).
 local op = { votar = true, esperar = false }
 pcall(function()
@@ -14,15 +17,20 @@ pcall(function()
     end
 end)
 local TECLA = 0x75 -- F6
-local ESPERA_MAX = 60
+local ESPERA_MAX = 300
+local ESPERA_VELHA = 20 -- a cena so esta na lista de antes do save que ele carregou: pode ser que ele ja tenha passado dela
 local gui, gui_em = nil, -10        -- tela de pausar/pular do jogo e quando ela rodou pela ultima vez
 local cena = nil                    -- { ids = {..}, desde, voto, espera, pausou, liberada, pulou }
 local vistas = {}                   -- ids das ultimas cenas que ja vi
+local vistas_antes = {}             -- as que eu tinha visto antes de carregar um save (campo so)
+local soltar_vez = 0
+local soltar_ate = {}               -- id -> ate quando conferir se a cena que eu parei voltou a andar
 local segurou = false               -- este exitEvent virou so um voto
 local passar = false                -- deixa o exitEvent do jogo passar (todos votaram)
 local frame, tecla_antes = 0, false
 local log_linhas = {}
 local espera_de = nil               -- quem esta parado numa cutscene me esperando
+local so_dele = nil                 -- v112: { ids, k, desde }: cutscene tocando no jogo de outro que aqui nao comecou
 
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
 local function L(m)
@@ -31,6 +39,14 @@ local function L(m)
     if coop_log_gravar then coop_log_gravar("coop/cutscene_log.json", log_linhas) end
 end
 local function salvar() pcall(json.dump_file, "coop/cutscene.json", op) end
+-- v110: o Reset scripts nao apaga o que ja foi visto (senao o parceiro que vem atras ficava esperando por uma cena que eu ja vi)
+local function guid_aberto()
+    local ok, g = pcall(function() return sdk.get_managed_singleton("chainsaw.CampaignManager"):call("get_CampaignUniqueGuid"):call("ToString()") end)
+    return ok and type(g) == "string" and not g:find("^0+%-") and g or nil
+end
+local guardadas = nil
+pcall(function() local v = json.load_file("coop/cutscene_vistas.json"); if v and type(v.g) == "string" and type(v.s) == "table" then guardadas = v end end)
+local function guardar_vistas() local g = guid_aberto(); if g then pcall(json.dump_file, "coop/cutscene_vistas.json", { g = g, s = vistas }, -1) end end
 
 -- cenas tocando agora (so o numero de cada uma, igual nos dois jogos)
 local function tocando()
@@ -46,6 +62,36 @@ local function tocando()
     end)
     return l
 end
+-- v110: parar e soltar a cena pelo comando do proprio jogo (TimelineEventMediator.requestPause/requestResume). Ele so aceita parar uma
+-- cena que esta tocando e so solta uma que esta parada: chamado fora de hora, nao faz nada.
+local function mediador() local ok, o = pcall(function() return sdk.get_managed_singleton("chainsaw.TimelineEventMediator") end); return ok and o or nil end
+local function situacao(ids) -- "parada", "tocando" ou nil
+    local r = nil
+    pcall(function()
+        local p = sdk.get_managed_singleton("chainsaw.TimelineEventManager"):get_field("_PlayerInfoList")
+        for i = 0, math.min(p:call("get_Count"), 8) - 1 do
+            local x = p:call("get_Item", i)
+            local id, s = x:call("get_Identifier"):call("get_ID"), x:call("get_CurrentStatus")
+            for _, q in ipairs(ids) do
+                if q == id then if s == 3 or s == 4 then r = "parada" elseif s == 2 and not r then r = "tocando" end end
+            end
+        end
+    end)
+    return r
+end
+local function parar(ids)
+    local m = mediador()
+    if not m then return false end
+    for _, id in ipairs(ids) do pcall(function() m:call("requestPause", id) end) end
+    return true
+end
+local function soltar(ids)
+    local m = mediador()
+    for _, id in ipairs(ids) do
+        if m then pcall(function() m:call("requestResume", id) end) end
+        soltar_ate[id] = os.clock() + 5
+    end
+end
 local function numa_cutscene()
     if os.clock() - gui_em > 0.5 or not gui then return false end
     local ok, v = pcall(function()
@@ -59,10 +105,18 @@ local function em_comum(a, b)
     for _, x in pairs(a) do for _, y in pairs(b) do if x == y then return true end end end
     return false
 end
--- como esta cada um dos outros (com sinal nos ultimos 3 s) em relacao a minha cena
+-- os outros jogadores com sinal nos ultimos 3 s: na versao de 4 vem do coop_outros; na de 2, do pacote do parceiro
+local GRUPO = (coop_max_jog or 2) > 2
+local function outros()
+    if coop_outros then return coop_outros(3) end
+    local r = coop_ler_remoto and coop_ler_remoto()
+    if r and (coop_remoto_seq or 0) >= 2 and coop_remoto_chegou and os.clock() - coop_remoto_chegou < 3 then return { { k = 2, r = r } } end
+    return {}
+end
+-- como esta cada um em relacao a minha cena
 local function grupo()
-    local g = { n = 0, na_cena = 0, votos = 0, viram = 0, fora = 0 }
-    for _, J in ipairs(coop_outros and coop_outros(3) or {}) do
+    local g = { n = 0, na_cena = 0, votos = 0, viram = 0, fora = 0, velhas = 0 }
+    for _, J in ipairs(outros()) do
         local d = J.r.cs
         if type(d) == "table" then
             g.n = g.n + 1
@@ -70,8 +124,13 @@ local function grupo()
                 g.na_cena = g.na_cena + 1
                 if d.v == 1 then g.votos = g.votos + 1; g.quer = g.quer or J.k end
             elseif cena and em_comum(cena.ids, d.s) then g.viram = g.viram + 1
-            else g.fora = g.fora + 1 end
+            else
+                g.fora = g.fora + 1
+                if cena and em_comum(cena.ids, d.so) then g.velhas = g.velhas + 1 end
+            end
             if d.e == 1 then g.espera = g.espera or J.k end
+            if type(d.i) == "table" and #d.i > 0 and not (cena and em_comum(cena.ids, d.i)) and not em_comum(vistas, d.i) and not em_comum(vistas_antes, d.i) then g.so = g.so or { J.k, d.i, J.r } end
+            if d.w == 1 then g.liga = true end
         end
     end
     return g
@@ -79,7 +138,8 @@ end
 
 coop_extras = coop_extras or {}
 coop_extras.cs = function()
-    return { i = cena and cena.ids or nil, v = cena and cena.voto and 1 or nil, e = cena and cena.espera and 1 or nil, s = vistas }
+    return { i = cena and cena.ids or nil, v = cena and cena.voto and 1 or nil, e = cena and cena.espera and 1 or nil, s = vistas,
+        so = #vistas_antes > 0 and vistas_antes or nil, w = op.esperar and 1 or nil }
 end
 
 -- botao de pular segurado ate o fim: o jogo chama exitEvent. Aqui vira voto quando ha mais alguem na mesma cena.
@@ -123,17 +183,39 @@ end)
 
 local function continuar(motivo)
     if not (cena and cena.espera) then return end
-    cena.espera, cena.liberada, cena.retomar = false, true, os.clock()
+    cena.espera, cena.liberada = false, true
     L("comecando: " .. motivo)
-    pcall(function() gui:call("requestResume") end)
+    soltar(cena.parei or cena.ids)
+    if cena.pela_tela then pcall(function() gui:call("requestResume") end) end
 end
 
 local function passo()
     local agora = os.clock()
+    if guardadas then
+        local g = guid_aberto()
+        if g then if g == guardadas.g and #vistas == 0 then vistas = guardadas.s end; guardadas = nil end
+    end
+    if next(soltar_ate) and agora - soltar_vez > 0.3 then
+        soltar_vez = agora
+        for id, ate in pairs(soltar_ate) do
+            if agora > ate or (cena and cena.espera) then soltar_ate[id] = nil
+            elseif situacao({ id }) == "parada" then
+                local m = mediador()
+                if m then pcall(function() m:call("requestResume", id) end) end
+                if agora - (ate - 5) > 1 then pcall(function() gui:call("requestResume") end) end
+            end
+        end
+    end
     if not numa_cutscene() then
         if cena and agora - (cena.vista_em or 0) > 0.7 then
-            for _, id in ipairs(cena.ids) do vistas[#vistas + 1] = id end
-            while #vistas > 12 do table.remove(vistas, 1) end
+            continuar("a cena saiu da tela") -- nunca deixa uma cena parada para tras
+            for _, id in ipairs(cena.ids) do
+                for i = #vistas, 1, -1 do if vistas[i] == id then table.remove(vistas, i) end end
+                for i = #vistas_antes, 1, -1 do if vistas_antes[i] == id then table.remove(vistas_antes, i) end end
+                vistas[#vistas + 1] = id
+            end
+            while #vistas > 24 do table.remove(vistas, 1) end
+            guardar_vistas()
             L("fim da cena " .. table.concat(cena.ids, ","))
             cena = nil
         end
@@ -149,31 +231,38 @@ local function passo()
     local g = grupo()
 
     -- esperar os outros no comeco da cena
-    if op.esperar and not cena.liberada and not cena.espera and agora - cena.desde > 0.5 then
+    if not cena.liberada and not cena.espera and agora - cena.desde > 0.4 then
         cena.liberada = true
-        if g.fora > 0 then
-            local pode = false
-            pcall(function() pode = gui:call("canPause") == true end)
-            if pode then
-                pcall(function() gui:call("requestPause") end)
-                cena.espera, cena.liberada, cena.esperando_desde = true, false, agora
-                L("esperando os outros")
-            else L("o jogo nao deixa pausar esta cena") end
+        local porque = not (op.esperar or g.liga) and "ninguem ligou a espera" or g.n == 0 and "parceiro sem sinal"
+            or g.fora == 0 and (g.viram > 0 and "ele ja viu esta cena" or "todos ja estao nela") or nil
+        if porque then L("sem esperar: " .. porque)
+        else
+            cena.espera, cena.liberada, cena.esperando_desde, cena.parei = true, false, agora, cena.ids
+            cena.velha = g.velhas == g.fora
+            parar(cena.ids)
+            L("esperando o parceiro" .. (cena.velha and " (ele viu esta cena antes de carregar o save)" or ""))
         end
     end
     if cena.espera then
-        if g.fora == 0 then continuar("todos chegaram, ja viram ou estao sem sinal")
-        elseif agora - cena.esperando_desde > ESPERA_MAX then continuar("passou de " .. ESPERA_MAX .. " s") end
-    elseif cena.retomar and agora - cena.retomar < 5 and frame % 30 == 0 then
-        -- garantia: se a cena ainda estiver parada, pede de novo
-        pcall(function()
-            local tm = sdk.get_managed_singleton("chainsaw.TimelineEventManager")
-            local p = tm:get_field("_PlayerInfoList")
-            for i = 0, math.min(p:call("get_Count"), 8) - 1 do
-                local s = p:call("get_Item", i):call("get_CurrentStatus")
-                if s == 3 or s == 4 then gui:call("requestResume"); L("ainda parada, pedi de novo"); break end
+        if g.fora == 0 then continuar(g.n == 0 and "parceiro sem sinal" or g.viram > 0 and "todos chegaram ou ja viram esta cena" or "todos chegaram")
+        elseif agora - cena.esperando_desde > (cena.velha and ESPERA_VELHA or ESPERA_MAX) then continuar("passou do tempo de espera")
+        elseif agora - (cena.confere or cena.esperando_desde) > 0.4 then
+            -- a cena esta mesmo parada? se nao (ou se o menu de pausa do jogo soltou), para de novo; em ultimo caso, pela tela de pausa
+            cena.confere = agora
+            if situacao(cena.ids) == "tocando" then
+                cena.parei = cena.ids
+                parar(cena.ids)
+                cena.falhas = (cena.falhas or 0) + 1
+                if cena.falhas == 3 then
+                    local ok, pode = pcall(function() return gui:call("canPause") == true end)
+                    if ok and pode then cena.pela_tela = true; pcall(function() gui:call("requestPause") end) end
+                    L("a cena nao parou pelo comando" .. (cena.pela_tela and ", parei pela tela de pausa" or ", e o jogo nao deixa pausar"))
+                elseif cena.falhas >= 8 and not cena.parou then continuar("nao consegui parar esta cena") end
+            elseif not cena.parou then
+                cena.parou = situacao(cena.ids) == "parada"
+                if cena.parou then L("cena parada, a mensagem esta na tela") end
             end
-        end)
+        end
     end
 end
 
@@ -340,35 +429,66 @@ re.on_frame(function()
     tecla_antes = tecla
     pcall(function()
         if not cena then
-            if frame % 10 == 0 then espera_de = nil; local g = grupo(); espera_de = g.espera end
+            if frame % 10 == 0 then
+                local g = grupo()
+                espera_de = g.espera
+                if not g.so then so_dele = nil
+                elseif not so_dele or not em_comum(so_dele[1], g.so[2]) then so_dele = { g.so[2], g.so[1], os.clock() }
+                elseif not so_dele.dito and os.clock() - so_dele[3] > 3 then
+                    so_dele.dito = true
+                    L("P" .. tostring(g.so[1]) .. " esta na cena " .. table.concat(g.so[2], ",") .. ", que aqui nao comecou")
+                end
+            end
             if aviso_cena and os.clock() < aviso_ate then faixa(aviso_cena, nil)
-            elseif espera_de then faixa(coop_nome_de(espera_de) .. TR(" está esperando você numa cutscene", " is waiting for you at a cutscene"), nil) end
+            elseif espera_de then
+                faixa(GRUPO and coop_nome_de(espera_de) .. TR(" está esperando você numa cutscene", " is waiting for you at a cutscene")
+                    or TR("Seu parceiro está esperando você na cutscene", "Your partner is waiting for you at a cutscene"), nil)
+            elseif so_dele and so_dele.dito and os.clock() - so_dele[3] < 14 then
+                faixa(GRUPO and coop_nome_de(so_dele[2]) .. TR(" está numa cutscene que ainda não começou aqui", " is in a cutscene that hasn't started here yet")
+                    or TR("Seu parceiro está numa cutscene que ainda não começou aqui", "Your partner is in a cutscene that hasn't started here yet"),
+                    TR("Vá até onde ele está para ela começar (F10 leva você até lá)", "Go to where they are to start it (F10 can take you there)"))
+            end
             return
         end
         espera_de = nil
         local g = grupo()
         if cena.espera then
-            local aqui = 1 + g.na_cena + g.viram
-            faixa(TR("Esperando jogadores ", "Waiting for players ") .. aqui .. "/" .. (1 + g.n), TR("F6 começa sem esperar", "F6 starts without waiting"))
+            faixa(GRUPO and TR("Esperando jogadores ", "Waiting for players ") .. (1 + g.na_cena + g.viram) .. "/" .. (1 + g.n)
+                or TR("Esperando o parceiro 1/2", "Waiting for player 1/2"),
+                TR("O jogo não travou. Começa sozinha em ", "The game isn't frozen. It starts by itself in ") .. math.max(0, math.ceil((cena.velha and ESPERA_VELHA or ESPERA_MAX) - (os.clock() - (cena.esperando_desde or os.clock()))))
+                .. TR(" s, ou aperte F6 para começar agora", " s, or press F6 to start now"))
         elseif op.votar and g.na_cena > 0 and not cena.pulou then
-            local votos, total = g.votos + (cena.voto and 1 or 0), 1 + g.na_cena
-            local conta = TR("Pular ", "Skip ") .. votos .. "/" .. total
-            if cena.voto then faixa(conta, TR("Esperando os outros votarem", "Waiting for the others to vote"))
-            elseif g.votos > 0 then faixa(conta, coop_nome_de(g.quer) .. TR(" quer pular. Segure o botão de pular para aceitar.", " wants to skip. Hold the skip button to agree.")) end
+            local conta = TR("Pular ", "Skip ") .. (g.votos + (cena.voto and 1 or 0)) .. "/" .. (1 + g.na_cena)
+            if cena.voto then faixa(conta, GRUPO and TR("Esperando os outros votarem", "Waiting for the others to vote") or TR("Esperando o voto do parceiro", "Waiting for your partner's vote"))
+            elseif g.votos > 0 then faixa(conta, GRUPO and coop_nome_de(g.quer) .. TR(" quer pular. Segure o botão de pular para aceitar.", " wants to skip. Hold the skip button to agree.")
+                or TR("Seu parceiro quer pular. Segure o botão de pular para aceitar.", "Your partner wants to skip. Hold the skip button to agree.")) end
+        elseif aviso_cena and os.clock() < aviso_ate then faixa(aviso_cena, nil)
         end
     end)
 end)
 
 coop_ao_carregar = coop_ao_carregar or {}
-coop_ao_carregar[#coop_ao_carregar + 1] = function() cena, vistas = nil, {}; vigia.cenas, vigia.dito = {}, {} end
+coop_ao_carregar[#coop_ao_carregar + 1] = function()
+    vigia.cenas, vigia.dito, so_dele = {}, {}, nil
+    if coop_reset_manual then return end -- v110: botao ou troca de personagem: a historia nao voltou, o que foi visto continua visto
+    if cena and cena.espera then continuar("save carregado") end
+    cena = nil
+    for _, id in ipairs(vistas) do vistas_antes[#vistas_antes + 1] = id end
+    while #vistas_antes > 24 do table.remove(vistas_antes, 1) end
+    vistas = {}
+    guardar_vistas()
+end
 
 function coop_cutscene_menu(U)
-    U.cartao("cutscene", TR("Cutscenes em grupo", "Cutscenes together"), function()
-        local m, v = U.chave("cs_votar", TR("Pular só quando todos votam", "Skip only when everyone votes"),
-            TR("Cada um que está na cena segura o botão de pular do jogo. Com o voto de todos, pula para todos.", "Everyone in the scene holds the game's skip button. With all the votes, it skips for everyone."), op.votar)
+    U.cartao("cutscene", TR("Cutscenes em dupla", "Cutscenes together"), function()
+        local m, v = U.chave("cs_votar", GRUPO and TR("Pular só quando todos votam", "Skip only when everyone votes") or TR("Pular só com os dois (voto 1/2)", "Skip only when both agree (1/2 vote)"),
+            GRUPO and TR("Cada um que está na cena segura o botão de pular do jogo. Com o voto de todos, pula para todos.", "Everyone in the scene holds the game's skip button. With all the votes, it skips for everyone.")
+            or TR("Cada um segura o botão de pular do jogo. Com 2/2, pula nos dois.", "Each of you holds the game's skip button. At 2/2 it skips for both."), op.votar)
         if m then op.votar = v; salvar() end
-        m, v = U.chave("cs_esperar", TR("Esperar os outros para começar (teste)", "Wait for the others to start (test)"),
-            TR("Quem chega primeiro espera até 60 s. F6 começa sem esperar.", "Whoever gets there first waits up to 60 s. F6 starts without waiting."), op.esperar)
+        m, v = U.chave("cs_esperar", GRUPO and TR("Esperar os outros para começar", "Wait for the others to start") or TR("Esperar o parceiro para começar", "Wait for your partner to start"),
+            GRUPO and TR("Basta um ligar: vale para todos. F6 começa sem esperar.", "If one of you turns it on, it works for everyone. F6 starts without waiting.")
+            or TR("Basta um ligar: vale para os dois. F6 começa sem esperar.", "If one of you turns it on, it works for both. F6 starts without waiting."), op.esperar)
         if m then op.esperar = v; salvar() end
+        if not op.esperar and grupo().liga then U.info(GRUPO and TR("Alguém do grupo ligou a espera: ela está valendo.", "Someone in the group turned waiting on: it is active.") or TR("Seu parceiro ligou a espera: ela está valendo.", "Your partner turned waiting on: it is active.")) end
     end)
 end

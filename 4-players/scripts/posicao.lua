@@ -1,5 +1,5 @@
 -- RE4 Coop 4P: posicao, pacote e leitura dos outros jogadores (ate 4 no total).
--- Arquivos em reframework\data\coop\: local.json = voce; remote_1..4.json = cada jogador (o host e o 1).
+-- Os dados vao e vem do programa pelos canais (ver "v5 da 4P"). Reserva, em reframework\data\coop\: local.json = voce; remote_1..4.json = cada jogador (o host e o 1).
 local status = "procurando jogador..."
 local parceiro_txt = "jogadores: sem dados"
 local frame = 0
@@ -44,6 +44,160 @@ local function esquecer_jogador(k)
     coop_jog[k] = { k = k, seq = coop_jog[k].seq, ping = -1, cid = coop_jog[k].cid }
     for _, f in ipairs(coop_ao_trocar_jogador) do pcall(f, k) end
 end
+
+-- ===== v5 da 4P: dados do programa sem abrir arquivo =====
+-- Ate a v4 o jogo abria um arquivo novo a cada pacote de cada jogador, mais o contador em todo quadro, e o Windows (e o antivirus)
+-- fazia o quadro esperar cada abertura. Agora ha dois arquivos que ficam abertos o tempo todo: canal_exe.bin (o programa escreve)
+-- e canal_jogo.bin (o jogo escreve). Cada lado confere que o outro esta lendo; se nao estiver, volta sozinho aos arquivos .json.
+-- O desenho dos dois arquivos esta no Canal.cs.
+local arq_ler, arq_gravar = json.load_file, json.dump_file
+local BANCO, BASE, MAGIA = 131072, 65536, 0x35433452
+local canal = { n = { 0, 0, 0, 0 }, tentou = -10 }
+local meu_c = (os.time() * 64) % 0x7FFFFFFF
+local meu_np, meu_nv, meu_na = meu_c, meu_c, meu_c
+local function canal_abrir()
+    if canal.de then return true end
+    if os.clock() - canal.tentou < 2 then return false end
+    canal.tentou = os.clock()
+    local ok, a = pcall(io.open, "coop/canal_exe.bin", "rb")
+    if not ok or not a then return false end
+    local ok2, b = pcall(io.open, "coop/canal_jogo.bin", "r+b")
+    if not ok2 or not b then pcall(a.close, a); return false end
+    a:setvbuf("no"); b:setvbuf("no") -- sem copia guardada: cada leitura ve o que esta no arquivo agora
+    canal.de, canal.meu = a, b
+    return true
+end
+local function canal_soltar(e)
+    pcall(function() canal.de:close() end)
+    pcall(function() canal.meu:close() end)
+    canal.de, canal.meu, canal.b_em, canal.eco_em = nil, nil, nil, nil
+    pcall(function() log.info("[coop] canal: " .. tostring(e)) end)
+end
+-- o programa esta escrevendo no canal agora?
+local function canal_vivo() return canal.de ~= nil and canal.b_em ~= nil and os.clock() - canal.b_em < 1.5 end
+-- o programa esta lendo o que eu escrevo?
+local function canal_me_le() return canal_vivo() and canal.eco_em ~= nil and os.clock() - canal.eco_em < 1.5 end
+-- um bloco inteiro: { numero, tamanho, dados, numero de novo }. nil = ainda pela metade; false = grande demais, esta no .json
+local function canal_bloco(pos, num)
+    local f = canal.de
+    f:seek("set", pos)
+    local h = f:read(8)
+    if not h or #h < 8 then return nil end
+    local c, tam = string.unpack("<I4I4", h)
+    if c ~= num then return nil end
+    if tam == 0xFFFFFFFF then return false end
+    if tam > BANCO - 12 then return nil end
+    local d = f:read(tam + 4)
+    if not d or #d < tam + 4 or string.unpack("<I4", d, tam + 1) ~= num then return nil end
+    return d:sub(1, tam)
+end
+local function canal_cabeca()
+    meu_c = (meu_c + 1) % 0x7FFFFFFF
+    canal.escrevi = os.clock()
+    canal.meu:seek("set", 0)
+    canal.meu:write(string.pack("<I4I4I4I4I4I4I4", MAGIA, meu_c, canal.b or 0, meu_np, meu_nv, meu_na, meu_c))
+end
+local function canal_mandar(pos, num, s)
+    canal.meu:seek("set", pos)
+    canal.meu:write(string.pack("<I4I4", num, #s) .. s .. string.pack("<I4", num))
+end
+local function canal_passo()
+    if not canal_abrir() then return end
+    local agora = os.clock()
+    canal.de:seek("set", 0)
+    local h = canal.de:read(48)
+    if h and #h == 48 then
+        local m, b, eco, n1, n2, n3, n4, ns, np, _, _, b2 = string.unpack("<I4I4I4I4I4I4I4I4I4I4I4I4", h)
+        if m == MAGIA and b == b2 then
+            -- so conta como vivo o que MUDA: o que ficou no arquivo de outra vez nunca vale
+            if b ~= canal.b then if canal.b then canal.b_em = agora end; canal.b = b end
+            if eco ~= canal.eco then if canal.eco then canal.eco_em = agora end; canal.eco = eco end
+            local n = canal.n
+            n[1], n[2], n[3], n[4] = n1, n2, n3, n4
+            if canal_vivo() then
+                if ns ~= canal.ns then
+                    local s = canal_bloco(4096 + (ns % 2) * 8192, ns)
+                    if s then canal.ns, canal.status = ns, json.load_string(s) or canal.status end
+                end
+                if np ~= canal.np then
+                    local s = canal_bloco(24576 + (np % 2) * 1024, np)
+                    if s then canal.np, canal.ping = np, json.load_string(s) or canal.ping end
+                end
+            end
+        end
+    end
+    if agora - (canal.escrevi or -10) >= 0.1 then canal_cabeca() end
+end
+local function canal_quadro()
+    local ok, e = pcall(canal_passo)
+    if not ok then canal_soltar(e) end
+end
+-- o pacote mais novo do jogador k pelo canal; nil = nada novo
+local function canal_jogador(k, num)
+    local ok, s = pcall(canal_bloco, BASE + ((k - 1) * 4 + num % 4) * BANCO, num)
+    if not ok then canal_soltar(s); return nil end
+    if s == nil then return nil end
+    if s == false then return arq_ler("coop/remote_" .. k .. ".json") end
+    return json.load_string(s)
+end
+-- true = foi pelo canal; false = precisa do arquivo
+local function canal_pacote(pacote)
+    if not canal_me_le() then return false end
+    local ok, foi = pcall(function()
+        local s = json.dump_string(pacote, -1)
+        if type(s) ~= "string" or #s < 13 or #s > BANCO - 12 then return false end
+        local num = (meu_np + 1) % 0x7FFFFFFF
+        canal_mandar(BASE + (num % 4) * BANCO, num, s)
+        meu_np = num
+        canal_cabeca()
+        return true
+    end)
+    if not ok then canal_soltar(foi); return false end
+    return foi
+end
+-- status.json e ping.json: varios scripts pedem estes dois pelo nome. Com o canal ligado a resposta sai da memoria.
+json.load_file = function(p)
+    if p == "coop/ping.json" then if canal.ping and canal_vivo() then return canal.ping end
+    elseif p == "coop/status.json" then if canal.status and canal_vivo() then return canal.status end end
+    return arq_ler(p)
+end
+-- Registros (os *_log.json): antes saiam todos juntos no mesmo quadro, a cada 2 s. Agora sai um por vez, e quem grava no disco e o
+-- programa. Sem o canal, o jogo grava, um por vez e mais espacado.
+local reg_pend, reg_ult, reg_vez = {}, {}, -10
+function coop_log_gravar(arq, t) reg_pend[arq] = t end
+local function gravar_registros()
+    if next(reg_pend) == nil then return end
+    local agora, pelo = os.clock(), canal_me_le()
+    if agora - reg_vez < (pelo and 0.05 or 0.5) then return end
+    for arq, t in pairs(reg_pend) do
+        if agora - (reg_ult[arq] or -100) >= (pelo and 2 or 6) then
+            reg_vez, reg_ult[arq], reg_pend[arq] = agora, agora, nil
+            local s = pelo and json.dump_string(t, -1) or ""
+            local nome = arq:match("^coop/([%w_]+%.json)$")
+            if nome and #s > 0 and #s < BANCO - 200 then
+                local num = (meu_na + 1) % 0x7FFFFFFF
+                canal_mandar(BASE + (4 + num % 8) * BANCO, num, nome .. "\n" .. s)
+                meu_na = num
+                canal_cabeca()
+            else arq_gravar(arq, t, -1) end
+            return
+        end
+    end
+end
+-- estes dois registros nao passam pelo coop_log_gravar: entram na mesma fila
+local SO_REGISTRO = { ["coop/mortes.json"] = true, ["coop/golpes_log.json"] = true }
+json.dump_file = function(p, t, ...)
+    if SO_REGISTRO[p] then reg_pend[p] = t; return true end
+    return arq_gravar(p, t, ...)
+end
+-- As buscas de objetos no mapa pesam: no maximo uma por quadro. true = pode agora; false = tenta no proximo
+local vez_q = -1
+function coop_vez()
+    if vez_q == frame then return false end
+    vez_q = frame
+    return true
+end
+
 local function ler_status()
     if os.clock() - st_lido < 0.4 then return end
     st_lido = os.clock()
@@ -79,6 +233,12 @@ local function conferir_pacote(J, r)
     local agora = os.clock()
     if J.vivo and agora - J.chegou > 10 then J.vivo, J.andou_em, J.r = false, nil, nil; esquecer_jogador(J.k); return end
     if not r or type(r.t) ~= "number" or r.t == J.t then return end
+    -- v8: recado da tela inicial (so a seed combinada): nao conta como jogador. O primeiro pode ser o que ficou no arquivo
+    if r.so == 1 then
+        if J.so_t and r.t ~= J.so_t and J.k == 1 and coop_eu_slot ~= 1 and coop_semente_recebi then pcall(coop_semente_recebi, r.sp) end
+        J.so_t = r.t
+        return
+    end
     -- v87: pacote que chegou fora de ordem ja passou (o jogo dele reaberto volta o relogio muito mais)
     if J.t and r.t < J.t and J.t - r.t < 3 then return end
     local primeiro = J.t == nil -- o que ja estava no arquivo quando o script abriu
@@ -89,6 +249,7 @@ local function conferir_pacote(J, r)
     end
     if type(r.x) ~= "number" or type(r.y) ~= "number" or type(r.z) ~= "number" then r.x, r.y, r.z = nil, nil, nil end
     r.ps = J.k
+    if J.k == 1 and coop_eu_slot ~= 1 and coop_semente_recebi then pcall(coop_semente_recebi, r.sp) end
     J.r, J.seq, J.chegou = r, J.seq + 1, agora
     if type(r.nm) == "string" and #r.nm > 0 then J.nome = coop_cortar and coop_cortar(r.nm, 16) or r.nm:sub(1, 16) end
     J.pers = type(r.pc) == "string" and #r.pc > 0 and r.pc:sub(1, 12) or "Leon"
@@ -97,9 +258,24 @@ local lido_em, contadores, sem_exe_ate = nil, {}, -1
 local function ler_todos()
     local agora = os.clock()
     lido_em = agora
+    canal_quadro()
     ler_status()
+    if canal_vivo() then
+        for k = 1, coop_max_jog do
+            if k ~= coop_eu_slot then
+                local novo, u, r = canal.n[k], contadores[k], nil
+                if not u then u = { em = -10 }; contadores[k] = u end
+                if novo > 0 and novo ~= u.n then
+                    r = canal_jogador(k, novo)
+                    if type(r) == "table" then u.n, u.em = novo, agora else r = nil end
+                end
+                conferir_pacote(coop_jog[k], r)
+            end
+        end
+        return
+    end
     if agora < sem_exe_ate then return end -- sem o arquivo do exe: olha 4 vezes por segundo (cada falha enche o log)
-    local c = json.load_file("coop/remote_n.json")
+    local c = arq_ler("coop/remote_n.json")
     if not c then sem_exe_ate = agora + 0.25 end
     local n = type(c) == "table" and type(c.n) == "table" and c.n or nil
     for k = 1, coop_max_jog do
@@ -110,7 +286,7 @@ local function ler_todos()
             if not u then u = { em = -10 }; contadores[k] = u end
             -- contador mudou; ou, de garantia, parado ha 0,25 s com o jogador ainda ligado
             if (novo ~= nil and novo ~= u.n) or (J.vivo and agora - u.em > 0.25) then
-                local lido = json.load_file("coop/remote_" .. k .. ".json")
+                local lido = arq_ler("coop/remote_" .. k .. ".json")
                 -- arquivo pela metade (o exe estava gravando): fica com o ultimo pacote bom e le de novo no proximo quadro
                 if type(lido) == "table" then r = lido; u.n, u.em = novo, agora end
             end
@@ -193,7 +369,7 @@ end)
 -- valendo (inimigos morriam sozinhos no jogo do parceiro). A campanha nova tem outro CampaignUniqueGuid.
 local campanha_vista = nil
 -- v92: numero da versao no pacote (campo vm), para avisar quando os dois jogadores estao em versoes diferentes
-coop_versao, coop_versao_txt = 4003, "4P v3 (v104)"
+coop_versao, coop_versao_txt = 4011, "4P v11 (v114)"
 local versao_desde, versao_avisada, versao_aviso_ate = nil, false, 0
 coop_extras = coop_extras or {}
 coop_extras.vm = function() return coop_versao end
@@ -229,19 +405,35 @@ function coop_leon_pronto(ctx)
 end
 
 local aviso_manual = false
+local troca_pedida = nil
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
 local function reset_automatico()
     for _, f in ipairs(coop_ao_carregar) do pcall(f) end
     for _, J in ipairs(coop_jog) do J.suave = nil end
+    troca_pedida = nil
     aviso_reset_ate = os.clock() + 4
     pcall(function() log.info("[coop] save carregado: estado do co-op reiniciado (" .. #coop_ao_carregar .. " scripts)") end)
 end
 
 -- v81: botao "Reiniciar o co-op" do F10 > Jogo
-function coop_reset_agora()
-    aviso_manual, coop_reset_manual = true, true -- coop_reset_manual: foi o botao, e nao um save (o reviver nao levanta ninguem)
+function coop_reset_agora(da_troca)
+    aviso_manual, coop_reset_manual = da_troca and "troca" or true, true -- coop_reset_manual: foi o botao, e nao um save (o reviver nao levanta ninguem)
+    coop_reset_da_troca = da_troca == true -- v105: o coop_clone3 remonta tambem o boneco do parceiro
     reset_automatico()
-    coop_reset_manual = false
+    coop_reset_manual, coop_reset_da_troca = false, false
+end
+-- v105: trocou de personagem no F10: o co-op reinicia sozinho, uma vez, quando o personagem novo ja apareceu. Conexao, personagem
+-- escolhido, listas sorteadas, opcoes e o que ja foi combinado com o parceiro ficam. Nada no reset escolhe personagem, entao nao ha volta.
+function coop_reset_pela_troca() troca_pedida = os.clock() end
+local function conferir_troca(ctx)
+    if not troca_pedida then return end
+    local ha = os.clock() - troca_pedida
+    if ha < 1 or not coop_leon_pronto(ctx) then return end
+    if ha < 15 and coop_troca_pronta and not coop_troca_pronta() then return end
+    local ok, cena = pcall(function() return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true end)
+    if ok and cena then return end -- no meio de uma cena, espera ela acabar
+    troca_pedida = nil
+    coop_reset_agora(true)
 end
 
 local function tentar(obj, nome)
@@ -274,6 +466,64 @@ local function bits(m, contar, ler)
     return ok and s or nil
 end
 local bits_cache, chamadas_visual = {}, 0
+-- v111: grupos com numero acima de 63 (lente e laser das pistolas, arranhoes do corpo): "bits" so olha ate o 63
+local GRUPOS_ALTOS = { 98, 99, 200, 201, 202, 203 }
+local function altos_fora(m)
+    local ok, s = pcall(function()
+        local n, l = m:call("getPartsEnableCount") or 0, {}
+        for _, i in ipairs(GRUPOS_ALTOS) do if i < n and m:call("getPartsEnable", i) == false then l[#l + 1] = i end end
+        return #l > 0 and l or nil
+    end)
+    return ok and s or nil
+end
+-- v111: a arma mexe pecas por dentro (ferrolho, carregador, o pente que fica em cima da Red9 ao recarregar). A copia que o parceiro ve
+-- nao tem essa animacao: as pecas ficavam onde o arquivo guarda, e o pente da Red9 aparecia em cima dela o tempo todo.
+-- Vao so as juntas fora do lugar de fabrica: { nome, px, py, pz, rx, ry, rz, rw, tamanho }
+local function r4(v) return math.floor(v * 10000 + 0.5) / 10000 end
+local function juntas_arma(f)
+    local ok, l = pcall(function()
+        local js, l = f:call("get_Joints"), {}
+        if not js then return nil end
+        for i, j in ipairs(js:get_elements()) do
+            local nome = j:call("get_Name")
+            if i > 45 then break end
+            if nome:find("^_%d") and not nome:find("^_10[01]$") then
+                local p, q, s = j:call("get_LocalPosition"), j:call("get_LocalRotation"), j:call("get_LocalScale")
+                local bp, bq, bs = j:call("get_BaseLocalPosition"), j:call("get_BaseLocalRotation"), j:call("get_BaseLocalScale")
+                local dq = math.abs(q.x * bq.x + q.y * bq.y + q.z * bq.z + q.w * bq.w)
+                if math.abs(p.x - bp.x) + math.abs(p.y - bp.y) + math.abs(p.z - bp.z) > 0.0008 or dq < 0.99996 or math.abs(s.x - bs.x) > 0.01 then
+                    l[#l + 1] = { nome, r4(p.x), r4(p.y), r4(p.z), r4(q.x), r4(q.y), r4(q.z), r4(q.w), r3(s.x) }
+                    if #l >= 14 then break end
+                end
+            end
+        end
+        return #l > 0 and l or nil
+    end)
+    return ok and l or nil
+end
+-- v111: a arma as vezes fica pendurada na junta root (o corpo inteiro) e o jogo leva ela junto da mao, quadro a quadro. Com o lugar em
+-- relacao ao corpo indo 6 vezes por segundo, a do parceiro ficava para tras e para a frente da mao (a Matilda era a que mais aparecia).
+-- Aqui o lugar vira "em relacao a mao", que e como todas as outras vao.
+local function qmul(a, b)
+    return { a[4] * b[1] + a[1] * b[4] + a[2] * b[3] - a[3] * b[2], a[4] * b[2] - a[1] * b[3] + a[2] * b[4] + a[3] * b[1],
+        a[4] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[4], a[4] * b[4] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3] }
+end
+local function gira(q, x, y, z) local r = qmul(qmul(q, { x, y, z, 0 }), { -q[1], -q[2], -q[3], q[4] }); return r[1], r[2], r[3] end
+function coop_arma_na_mao(tr, p)
+    if p.pai or p.s or not p.lp or not p.n:find("^wp") or not (p.pj == "root" or p.pj == "" or p.pj == nil) then return end
+    pcall(function()
+        local raiz = p.pj == "root" and tr:call("getJointByName", "root") or tr
+        local mao = tr:call("getJointByName", "R_Wep")
+        if not raiz or not mao then return end
+        local rp, rr = raiz:call("get_Position"), raiz:call("get_Rotation")
+        local mp, mr = mao:call("get_Position"), mao:call("get_Rotation")
+        local r, m = { rr.x, rr.y, rr.z, rr.w }, { -mr.x, -mr.y, -mr.z, mr.w }
+        local x, y, z = gira(r, p.lp[1], p.lp[2], p.lp[3])
+        x, y, z = gira(m, rp.x + x - mp.x, rp.y + y - mp.y, rp.z + z - mp.z)
+        if x * x + y * y + z * z > 0.36 then return end -- longe da mao: esta guardada, no chao ou na outra mao
+        p.lp, p.lr, p.pj = { x, y, z }, qmul(m, qmul(r, p.lr)), "R_Wep"
+    end)
+end
 local function ler_peca(f, go, nome, pai)
     local m = go:call("getComponent(System.Type)", TIPO_MESH or sdk.typeof("via.render.Mesh"))
     if not (m and m:call("get_Enabled")) then return nil end
@@ -284,10 +534,12 @@ local function ler_peca(f, go, nome, pai)
     local b = bits_cache[chave]
     if not b or chamadas_visual % 3 == 0 then
         b = { pe = bits(m, "getPartsEnableCount", "getPartsEnable"), me = bits(m, "getMaterialsEnableCount", "getMaterialsEnable") }
+        if nome:find("^wp") or nome == "body" then b.px = altos_fora(m) end
         bits_cache[chave] = b
     end
     return {
-        n = nome, m = mp, mt = mt, pai = pai, pe = b.pe, me = b.me,
+        n = nome, m = mp, mt = mt, pai = pai, pe = b.pe, me = b.me, px = b.px,
+        jo = not pai and nome:find("^wp") and juntas_arma(f) or nil,
         s = f:call("get_SameJointsConstraint") and true or false,
         pj = f:call("get_ParentJoint"),
         lp = { lp.x, lp.y, lp.z }, lr = { lr.x, lr.y, lr.z, lr.w },
@@ -364,12 +616,55 @@ local function sinal_de_vida()
     if os.clock() - vivo_em < 2 then return end
     vivo_em, vivo_n = os.clock(), vivo_n + 1
     local e = status:match("^erro: (.*)") or ""
-    json.dump_file("coop/vivo.json", { n = vivo_n, v = coop_versao, e = e:gsub('[%c"\\\x80-\xff]', " "):sub(1, 160) }, -1)
+    local vivo = { n = vivo_n, v = coop_versao, e = e:gsub('[%c"\\\x80-\xff]', " "):sub(1, 160) }
+    if canal_me_le() then
+        local num = (meu_nv + 1) % 0x7FFFFFFF
+        canal_mandar(1024 + (num % 2) * 1024, num, json.dump_string(vivo, -1))
+        meu_nv = num
+        canal_cabeca()
+    else arq_gravar("coop/vivo.json", vivo, -1) end
 end
 
+-- v110: seed dos aleatorios embaixo do ping. Cada save tem a sua, e quem hospeda manda para os outros (campos al, ia e wr do pacote):
+-- o numero mostrado e o que esta valendo neste save. Inimigos, itens e armas sao sorteados em separado, entao cada um tem o seu.
+local SEEDS = {
+    { "al", function(x) return (tonumber(x[3]) or 0) > 0 and x[3] or nil end, "inimigos", "enemies" },
+    { "ia", function(x) return x[2] == 1 and (tonumber(x[3]) or 0) > 0 and x[3] or nil end, "itens", "items" },
+    { "wr", function(x) return x[2] == 1 and (tonumber(x[3]) or 0) > 0 and x[3] or nil end, "armas", "weapons" },
+}
+local so_em = -10
+local seed_txt, seed_cor, seed_em, seed_difere_desde = nil, 0xC0FFB060, -10, nil
+local function linha_da_seed()
+    local agora = os.clock()
+    if agora - seed_em < 1 then return end
+    seed_em = agora
+    local l, difere, um = {}, false, nil
+    for _, s in ipairs(SEEDS) do
+        local f = coop_extras and coop_extras[s[1]]
+        local ok, x = pcall(function() return f and f() end)
+        local minha = ok and type(x) == "table" and s[2](x) or nil
+        if minha then
+            um = string.format("%d", math.floor(minha))
+            l[#l + 1] = TR(s[3], s[4]) .. " " .. um
+            for _, r in ipairs(coop_outros(3)) do
+                local d = type(r.r[s[1]]) == "table" and s[2](r.r[s[1]])
+                if d and math.floor(d) ~= math.floor(minha) then difere = true end
+            end
+        end
+    end
+    if #l == 0 then seed_txt, seed_difere_desde = nil, nil; return end
+    seed_txt = #l == 1 and "Seed: " .. l[1] or "Seed: " .. table.concat(l, "   |   ")
+    seed_difere_desde = difere and (seed_difere_desde or agora) or nil
+    seed_cor = 0xC0FFB060
+    if seed_difere_desde and agora - seed_difere_desde > 5 then
+        seed_txt, seed_cor = seed_txt .. "   (" .. TR("diferente da de outro jogador", "different from another player's") .. ")", 0xFF66CCEE
+    end
+end
 re.on_frame(function()
     frame = frame + 1
+    canal_quadro()
     pcall(sinal_de_vida)
+    pcall(gravar_registros)
     pcall(ler_status) -- tambem na tela inicial: o F10 mostra ali o que falta em cada jogador
     if frame % 30 == 0 then conferir_campanha_nova() end
     local ok, err = pcall(function()
@@ -377,7 +672,15 @@ re.on_frame(function()
         if not cm then status = "CharacterManager nao encontrado"; return end
         local ctx = tentar(cm, "getPlayerContextRef")
         local pos = ctx and tentar(ctx, "get_Position")
-        if not pos then status = "jogador nao carregado"; leon_voltou_em = nil; return end
+        if not pos then
+            status = "jogador nao carregado"; leon_voltou_em = nil
+            ler_todos()
+            if os.clock() - so_em >= 0.5 and coop_extras.sp then -- v111: na tela inicial vai so a seed combinada para o proximo jogo novo
+                so_em = os.clock()
+                canal_pacote({ t = os.clock(), so = 1, vm = coop_versao, sp = coop_extras.sp() })
+            end
+            return
+        end
         status = string.format("Leon: X %.2f  Y %.2f  Z %.2f", pos.x, pos.y, pos.z)
         -- v80: Leon de volta depois do save carregado: espera 2 s com ele na tela e zera o estado do co-op
         if save_carregado_em then
@@ -388,6 +691,7 @@ re.on_frame(function()
                 reset_automatico()
             end
         end
+        conferir_troca(ctx)
 
         if hora_do_pacote() then
             -- passo 5: manda tambem a rotacao do corpo e a pose (juntas do esqueleto)
@@ -408,6 +712,7 @@ re.on_frame(function()
                     end
                     if not okj then jr, jp = ler_juntas(elems, false) end
                     pacote.jr, pacote.jp = jr, jp
+                    coop_minhas_juntas = { jr = jr, jp = jp } -- v112: a troca de aparencia usa estas em vez de ler tudo de novo
                     local okk, jk = pcall(chave_juntas, corpo, elems)
                     if okk and jk then
                         pacote.jk = jk
@@ -420,7 +725,11 @@ re.on_frame(function()
                 -- v79: a lista vai no pacote so quando e recalculada (1 a cada 5 pacotes); o boneco do parceiro
                 -- guarda a ultima que recebeu. O pacote fica ~25% menor para gravar, mandar e ler.
                 local visual_novo = not visual or n_pacote % 5 == 0
-                if visual_novo then visual = pecas_visiveis(tr); pacote.v = visual end
+                if visual_novo then
+                    visual = pecas_visiveis(tr)
+                    for _, p in ipairs(visual) do coop_arma_na_mao(tr, p) end
+                    pacote.v = visual
+                end
                 coop_meu_visual = visual -- v53: os coop_clone_jN usam esta lista em vez de percorrer o corpo de novo
             end
             if coop_lista_inimigos then pacote.e = coop_lista_inimigos() end
@@ -430,7 +739,7 @@ re.on_frame(function()
             -- v53: campos extras de outros scripts (sn = sons do coop_som, gr = granadas do coop_granadas)
             if coop_extras then for k, f in pairs(coop_extras) do local okx, vx = pcall(f); if okx then pacote[k] = vx end end end
             if coop_meu_nome and #coop_meu_nome > 0 then pacote.nm = coop_meu_nome end
-            json.dump_file("coop/local.json", pacote, -1) -- v79: sem recuo (13 KB -> 6 KB; o exe tirava os espacos depois)
+            if not canal_pacote(pacote) then arq_gravar("coop/local.json", pacote, -1) end -- v79: sem recuo (13 KB -> 6 KB; o exe tirava os espacos depois)
         end
         -- os pacotes dos outros, em todo quadro
         ler_todos()
@@ -502,7 +811,8 @@ re.on_frame(function()
         draw.text(coop_nome_de(coop_versao_outra[1]) .. TR(" está com outra versão do mod. Todos precisam da mesma. Veja F10.", " has a different version of the mod. Everyone needs the same one. See F10."), 20, 478, 0xFF66CCEE)
     end
     if os.clock() < aviso_reset_ate then
-        draw.text(aviso_manual and TR("Co-op reiniciado", "Co-op restarted") or TR("Save carregado: co-op reiniciado", "Save loaded: co-op state reset"), 20, 60, 0xC0FFB060)
+        draw.text(aviso_manual == "troca" and TR("Personagem trocado: co-op reiniciado", "Character changed: co-op restarted")
+            or aviso_manual and TR("Co-op reiniciado", "Co-op restarted") or TR("Save carregado: co-op reiniciado", "Save loaded: co-op state reset"), 20, 60, 0xC0FFB060)
     end
     if coop_hud_limpo and coop_hud_linha == false then
         -- v81: linha desligada no F10 > Tela
@@ -512,8 +822,13 @@ re.on_frame(function()
         if parceiro_dist and (coop_vistos or 0) > 0 then linha = linha .. "   |   " .. TR("mais perto", "closest") .. string.format(": %.1f m", parceiro_dist) end
         if coop_ping_txt then linha = linha .. "   |   " .. (coop_ping_txt:match("ping: %d+ ms") or coop_ping_txt) end
         draw.text(linha, 20, 20, 0xC0FFB060)
+        pcall(linha_da_seed)
+        if seed_txt then draw.text(seed_txt, 20, 40, seed_cor) end
     else
         draw.text(status, 20, 20, 0xFFFFFFFF)
         draw.text(parceiro_txt, 20, 40, 0xFF00FFFF)
     end
 end)
+
+-- v5: com o medidor ligado, ele para de contar aqui (o que abre depois e de outros mods)
+if coop_medidor_fim then coop_medidor_fim() end

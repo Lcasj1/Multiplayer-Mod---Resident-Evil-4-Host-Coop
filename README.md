@@ -7,9 +7,10 @@ game data between the two PCs.
 Author: Kovacs. This is the source code of `RE4Coop-v107.exe` (version 1.1.25). Version 1.0 on
 Nexus Mods is `RE4Coop-v73.exe`; see "Changes" below for what is different.
 
-This repository also has two other programs, each in its own folder:
+This repository also has, each in its own folder:
 
-- [`4-players`](4-players): the beta for up to 4 players (`RE4Coop-4P-v3.exe`), based on v104.
+- [`4-players`](4-players): the version for up to 4 players (4P v11), as a REFramework plugin (`re4_coop_4p.dll`) with nothing to run
+  outside the game, and as a program (`RE4Coop-4P-v11.exe`).
 - [`uninstaller`](uninstaller): `RE4Coop-Uninstall.exe`, which removes any version of the mod from the PC.
 
 ## Changes

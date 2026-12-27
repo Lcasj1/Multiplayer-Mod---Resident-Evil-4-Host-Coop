@@ -263,7 +263,10 @@ local function suave(id, alvo, vel)
     return a
 end
 local livre = false -- fora da area de rolagem (barra lateral, cabecalho)
+local pop, atras = nil, false -- v112: janelinha por cima do menu (U.popup); atras = desenhando o que esta por baixo dela
+function U.popup(titulo, fn) pop = titulo and { t = titulo, fn = fn, novo = true, rol = 0 } or nil end
 local function em_cima(x, y, w, h)
+    if atras then return false end
     if P.x < x or P.y < y or P.x > x + w or P.y > y + h then return false end
     if livre then return true end
     return P.x >= V.x and P.x <= V.x + V.w and P.y >= V.y and P.y <= V.y + V.h
@@ -498,7 +501,7 @@ local function n_ligados()
     return n
 end
 local function status_txt()
-    if not exe_aberto() then return TR("Abra o RE4Coop-4P", "Open RE4Coop-4P"), AMARELO end
+    if not exe_aberto() then return TR("Falta a .dll do mod", "The mod's .dll is missing"), AMARELO end
     local modo, n = st.modo or "parado", n_ligados()
     if modo == "hospedar" then
         if n > 1 then return TR("Hospedando", "Hosting") .. "  " .. n .. "/4", VERDE end
@@ -506,7 +509,7 @@ local function status_txt()
     elseif modo == "entrar" then
         if st.motivo == "cheio" then return TR("Sala cheia", "Session full"), VERMELHO end
         if st.motivo == "versao" then return TR("Versões diferentes", "Different versions"), VERMELHO end
-        if st.d == "sem_resposta" and st.h and st.h ~= "" or st.d == "seu_ip" then return TR("Sem resposta", "No answer"), VERMELHO end
+        if st.d == "sem_resposta" and st.h and st.h ~= "" and st.h ~= "steam" or st.d == "seu_ip" then return TR("Sem resposta", "No answer"), VERMELHO end
         if n > 1 then return TR("Conectado", "Connected") .. "  " .. n .. "/4", VERDE end
         return TR("Conectando...", "Connecting..."), AMARELO
     end
@@ -546,9 +549,9 @@ end
 
 local function aviso_exe()
     if exe_aberto() then return end
-    cartao("sem_exe", TR("RE4Coop-4P fechado", "RE4Coop-4P is closed"), function()
-        info(TR("Abra o RE4Coop-4P e deixe a janela dele aberta enquanto joga. É ele que conecta vocês.",
-            "Open RE4Coop-4P and keep its window open while you play. It's what connects you."), AMARELO)
+    cartao("sem_exe", TR("A .dll do mod não está rodando", "The mod's .dll isn't running"), function()
+        info(TR("Veja se o arquivo re4_coop_4p.dll está em reframework\\plugins, na pasta do jogo. Se não estiver, o antivírus pode ter tirado. Extraia o zip de novo e reabra o jogo.",
+            "Check that re4_coop_4p.dll is in reframework\\plugins, in the game folder. If it isn't, the antivirus may have removed it. Extract the zip again and restart the game."), AMARELO)
     end)
 end
 
@@ -557,8 +560,8 @@ local function aviso_versao()
     local minha = coop_versao
     if exe_aberto() and tonumber(st.versao) and minha and tonumber(st.versao) ~= minha then
         cartao("ver_exe", TR("Reabra o jogo", "Restart the game"), function()
-            info(TR("O jogo ainda está com os scripts de outra versão do mod. Feche o jogo e abra de novo, com o RE4Coop-4P aberto.",
-                "The game is still running scripts from another version of the mod. Close the game and open it again, with RE4Coop-4P running."), AMARELO)
+            info(TR("Os scripts e a .dll são de versões diferentes. Feche o jogo e o programa RE4Coop antigo, se estiver aberto, e extraia o zip inteiro de novo.",
+                "The scripts and the .dll are from different versions. Close the game and the old RE4Coop program, if it's open, and extract the whole zip again."), AMARELO)
         end)
     elseif exe_aberto() and st.motivo == "cheio" then
         cartao("ver_cheio", TR("Sala cheia", "Session full"), function() info(TR("Já tem 4 jogadores nesse jogo.", "There are already 4 players in that game."), AMARELO) end)
@@ -579,14 +582,17 @@ local function jogando(k) local J = coop_jogador and coop_jogador(k); return J a
 local function falta_para_conectar()
     local d, h = st.d, st.h
     if d == "esperando" then
-        if h == "2p" then return TR("Alguém está tentando entrar com o RE4Coop de 2 jogadores. Todos precisam deste mesmo RE4Coop-4P.", "Someone is trying to join with the 2-player RE4Coop. Everyone needs this same RE4Coop-4P.")
-        elseif h == "saiu" then return TR("Todos saíram ou a conexão caiu. Esperando voltarem.", "Everyone left or the connection dropped. Waiting for them to come back.") end
+        if h == "2p" then return TR("Alguém está tentando entrar com a versão de 2 jogadores. Todos precisam desta mesma versão, a de 4.", "Someone is trying to join with the 2-player version. Everyone needs this same 4-player version.")
+        elseif h == "saiu" then return TR("Todos saíram ou a conexão caiu. Esperando voltarem.", "Everyone left or the connection dropped. Waiting for them to come back.")
+        elseif h == "ligando" then return TR("Tem gente na sala da Steam. Ligando os PCs...", "Someone is in the Steam room. Connecting the PCs...")
+        elseif h == "steam" then return TR("A sala da Steam está aberta. Falta alguém aceitar o convite. Também dá para entrar pelo seu IP.", "The Steam room is open. Someone still has to accept the invite. Joining with your IP works too.") end
         return TR("Ninguém entrou ainda. Passe o seu IP e peça para os outros clicarem em Entrar. Só um dos 4 clica em Hospedar.", "Nobody has joined yet. Share your IP and ask the others to click Join. Only one of you clicks Host.")
     elseif d == "seu_ip" then return TR("Esse IP é o deste PC. Use o IP de quem hospeda.", "That IP is this PC's own. Use the host's IP.")
     elseif d == "sem_resposta" then
+        if h == "steam" then return TR("Ligando com quem hospeda pela Steam...", "Connecting to the host through Steam...") end
         if h == "radmin" then return TR("Esse IP é do Radmin, mas o Radmin VPN está desligado neste PC. Ligue e entre na mesma rede dos outros.", "That's a Radmin IP, but Radmin VPN is off on this PC. Turn it on and join the same network as the others.")
         elseif h == "casa" then return TR("Sem resposta. Esse IP é de rede de casa e só funciona na mesma casa. Peça o que começa com 26.", "No answer. That's a home network IP and only works in the same house. Ask for the one that starts with 26.")
-        elseif h == "responde" then return TR("O PC de quem hospeda está na rede, mas o RE4Coop-4P dele não respondeu. Ele precisa abrir este mesmo programa e clicar em Hospedar. Se já fez isso, o Firewall do Windows dele pode estar bloqueando.", "The host's PC is on the network, but their RE4Coop-4P didn't answer. They need to open this same program and click Host. If they already did, their Windows Firewall may be blocking it.")
+        elseif h == "responde" then return TR("O PC de quem hospeda está na rede, mas o jogo dele não respondeu. Ele precisa estar com o jogo aberto, nesta mesma versão do mod, e clicar em Hospedar. Se já fez isso, o Firewall do Windows dele pode estar bloqueando.", "The host's PC is on the network, but their game didn't answer. They need the game open with this same version of the mod, and to click Host. If they already did, their Windows Firewall may be blocking it.")
         elseif h == "mudo" then return TR("Nenhuma resposta desse IP. Confira o número e se vocês estão na mesma rede do Radmin.", "No answer from that IP. Check the number and that you're all on the same Radmin network.") end
         return TR("Procurando quem hospeda...", "Looking for the host...")
     end
@@ -595,7 +601,7 @@ end
 local function falta_de(est)
     if est == "menu" then return TR("na tela inicial ou carregando", "on the title screen or loading")
     elseif est == "fechado" then return TR("com o jogo fechado", "their game is closed")
-    elseif est == "mod" then return TR("sem o mod rodando no jogo. A janela do RE4Coop dele diz o que fazer", "the mod isn't running in their game. Their RE4Coop window says what to do")
+    elseif est == "mod" then return TR("sem o mod rodando no jogo. Precisa instalar o zip de novo", "the mod isn't running in their game. They need to install the zip again")
     elseif est == "chegando" then return TR("jogando, mas os dados não chegam. O mod está tentando de outro jeito", "playing, but the data isn't arriving. The mod is trying another way")
     elseif est == "ligando" then return TR("vendo como está o jogo dele...", "checking their game...") end
 end
@@ -645,7 +651,8 @@ local function aba_inicio()
         L.y = y + 110 * S
     end)
     local ligado = exe_aberto() and st.modo and st.modo ~= "parado"
-    if grande("h", TR("Hospedar", "Host"), TR("Até 3 pessoas entram no seu jogo.", "Up to 3 people join your game."), not ligado) then pedir({ modo = "hospedar" }) end
+    if (not ligado or st.modo == "hospedar" and n_ligados() < 4) and grande("s", TR("Convidar pela Steam", "Invite through Steam"), TR("Chame até 3 amigos da sua lista, sem IP e sem Radmin.", "Pick up to 3 people from your friends list. No IP, no Radmin."), not ligado) then aba = "conexao" end
+    if grande("h", TR("Hospedar", "Host"), TR("Até 3 pessoas entram com o seu IP.", "Up to 3 people join with your IP.")) then pedir({ modo = "hospedar" }) end
     if grande("e", TR("Entrar com IP", "Join with IP"), TR("Use o IP de quem está hospedando.", "Use the host's IP.")) then aba = "conexao" end
     if coop_puxar and n_ligados() > 1 then
         if grande("p", TR("Puxar todos (F5)", "Pull everyone (F5)"), TR("Traz os outros para perto de você, mesmo de outra área.", "Brings the others next to you, even from another area.")) then coop_puxar() end
@@ -655,10 +662,194 @@ local function aba_inicio()
     end
 end
 
+-- conexao pela Steam: quem faz tudo e o RE4Coop-4P; ele grava steam.json e le o pedido em steam_pedido.json
+local sv, sv_em, convidados, busca_amigo, mais_amigos = nil, -1, {}, "", false
+local function pedir_steam(a, id) json.dump_file("coop/steam_pedido.json", { a = a, id = id or "" }) end
+-- fotos dos amigos: o RE4Coop-4P transforma cada foto da Steam em ate 360 retangulos (x, y, largura, altura em letras, e a cor).
+-- So as linhas que aparecem na lista sao desenhadas, e so com esta aba aberta.
+local fotos_txt, fotos_n, fotos_prontas = {}, -1, {}
+local CORES_INICIAL = { { 96, 125, 214 }, { 72, 160, 132 }, { 196, 110, 84 }, { 150, 96, 190 }, { 190, 146, 62 }, { 92, 146, 176 } }
+local function foto_de(id)
+    local f = fotos_prontas[id]
+    if f == nil then
+        local t = fotos_txt[id]
+        if type(t) ~= "string" then return nil end
+        f = {}
+        for i = 1, #t - 9, 10 do
+            local x, y, w, h = t:byte(i, i + 3)
+            local c = tonumber(t:sub(i + 4, i + 9), 16) or 0
+            f[#f + 1] = { x - 48, y - 48, x + w - 96, y + h - 96, rgba(c >> 16, c >> 8 & 255, c & 255) }
+        end
+        fotos_prontas[id] = f
+    end
+    return f
+end
+local function rosto_amigo(a, cx, cy, r, cor)
+    local f = D and foto_de(a.i)
+    if f then
+        -- as contas so sao refeitas quando a linha muda de lugar (rolagem)
+        if f.x ~= cx or f.y ~= cy or f.r ~= r then
+            local x0, y0, k, fl = cx - r + 0.5, cy - r + 0.5, r * 2 / 32, math.floor
+            for i = 1, #f do
+                local q = f[i]
+                q.a, q.b = { fl(x0 + q[1] * k), fl(y0 + q[2] * k) }, { fl(x0 + q[3] * k), fl(y0 + q[4] * k) }
+            end
+            f.x, f.y, f.r = cx, cy, r
+        end
+        for i = 1, #f do
+            local q = f[i]
+            D:add_rect_filled(q.a, q.b, q[5], 0, 0)
+        end
+    else
+        local c = CORES_INICIAL[(tonumber(a.i:sub(-4)) or 0) % #CORES_INICIAL + 1]
+        bola(cx, cy, r, rgba(c[1], c[2], c[3]))
+        local l = coop_cortar(a.n, 1):upper()
+        local tw, th = medir(l, r * 1.05, true)
+        escrever(l, cx - tw / 2, cy - th / 2, BRANCO, r * 1.05, true)
+    end
+    aro(cx, cy, r + 0.5 * S, cor, 2.6 * S) -- o aro esconde o serrilhado da borda e mostra a situacao, como na Steam
+end
+
+-- por que a ligacao caiu, em palavras. O numero e o da Steam (1 e 2 sao do mod)
+local function motivo_txt(m)
+    if m == 1 then return TR("o outro PC demorou demais para responder", "the other PC took too long to answer")
+    elseif m == 2 or m == 1002 then return TR("ligou, mas nada chegou do outro lado", "it connected, but nothing arrived from the other side")
+    elseif m == 5003 then return TR("o outro PC parou de responder", "the other PC stopped answering")
+    elseif m == 5008 then return TR("a Steam não conseguiu juntar os dois PCs", "Steam couldn't bring the two PCs together")
+    elseif m == 5009 then return TR("o roteador ou o firewall bloqueou", "the router or the firewall blocked it")
+    elseif m >= 3000 and m < 4000 then return TR("a Steam deste PC está sem rede", "Steam on this PC is offline")
+    elseif m >= 1000 and m < 2000 then return TR("o outro lado recomeçou", "the other side started over") end
+    return TR("a Steam encerrou a ligação", "Steam ended the connection")
+end
+-- pede dois cliques: este botao aparece no lugar do Entrar, e um clique repetido tirava o jogador da sala
+local desligar_ate = 0
+local function botao_desconectar(rotulo, de_novo)
+    local confirma = os.clock() < desligar_ate
+    if not botoes({ { "s_par", confirma and de_novo or rotulo, "perigo" } }) then return end
+    if confirma then desligar_ate = 0; pedir({ modo = "parar" }) else desligar_ate = os.clock() + 4 end
+end
+
+local function cartao_steam()
+    if not exe_aberto() then return end
+    if os.clock() - sv_em > 0.4 then
+        sv_em = os.clock()
+        local n = json.load_file("coop/steam.json")
+        if type(n) == "table" and n.e then sv = n end
+        if sv and (sv.nf or 0) ~= fotos_n then
+            local f = (sv.nf or 0) > 0 and json.load_file("coop/steam_fotos.json") or {}
+            if type(f) == "table" then fotos_txt, fotos_n = f, sv.nf or 0 end
+        end
+    end
+    cartao("con_steam", TR("Jogar pela Steam", "Play through Steam"), function()
+        if not sv or sv.e == "espera" or sv.e == "abrindo" then info(TR("Ligando com a Steam...", "Connecting to Steam...")); return end
+        if sv.e ~= "pronto" then
+            if sv.m == "init" then info(TR("O jogo não conectou com a Steam. Feche o jogo e abra pela Steam, na conta que tem o RE4.",
+                "The game didn't connect to Steam. Close the game and open it from Steam, on the account that owns RE4."), AMARELO)
+            else info(TR("Não deu para usar a conexão da Steam neste PC. A conexão por IP, logo abaixo, funciona normalmente.",
+                "The Steam connection couldn't be used on this PC. The IP connection below works as usual."), AMARELO) end
+            return
+        end
+        local ps, h = type(sv.ps) == "table" and sv.ps or {}, st.modo == "hospedar"
+        if sv.papel == "c" then
+            local a = ps[1]
+            if a and a.rx and n_ligados() > 1 then
+                info(TR("Conectado pela Steam com ", "Connected through Steam with ") .. a.n .. ".", VERDE)
+                if a.rota == "direta" then info(TR("Caminho: direto entre os dois PCs.", "Route: direct between the two PCs."))
+                elseif a.rota and a.rota ~= "" then info(TR("Caminho: servidor da Steam em ", "Route: Steam server in ") .. a.rota .. ".") end
+            else
+                info(TR("Ligando com quem hospeda pela Steam...", "Connecting to the host through Steam..."))
+                if a and (a.mt or 0) ~= 0 then
+                    info(TR("A última tentativa caiu: ", "The last attempt dropped: ") .. motivo_txt(a.mt) .. " (" .. a.mt .. ").", AMARELO)
+                    info(TR("O mod tenta de novo sozinho, trocando o caminho a cada vez. Tentativa ", "The mod keeps retrying on its own, switching routes each time. Attempt ") .. (a.tn or 1) .. ".")
+                end
+            end
+            botao_desconectar(TR("Desconectar", "Disconnect"), TR("Clique de novo para confirmar", "Click again to confirm"))
+            return
+        end
+        if sv.entrando then info(TR("Entrando na sala...", "Joining the room...")); return end
+        if sv.cs ~= "" then
+            info(sv.cn .. TR(" chamou você para jogar.", " invited you to play."), VERDE)
+            local c = botoes({ { "s_ac", TR("Entrar", "Join"), "cheio" }, { "s_nao", TR("Agora não", "Not now") } })
+            if c == "s_ac" then pedir_steam("entrar", sv.cs) elseif c == "s_nao" then pedir_steam("recusar") end
+        end
+        if sv.f ~= "" then
+            info(sv.f == "cheia" and TR("A sala já está com quatro pessoas.", "That room already has four people.")
+                or sv.f == "sumiu" and TR("Essa sala não existe mais. Peça um convite novo.", "That room no longer exists. Ask for a new invite.")
+                or sv.f == "outra" and TR("Essa sala é de outra versão do mod. Todos precisam da mesma versão.", "That room is from another version of the mod. Everyone needs the same version.")
+                or sv.f == "criar" and TR("A Steam não abriu a sala. O mod tenta de novo sozinho.", "Steam didn't open the room. The mod keeps trying on its own.")
+                or TR("Não deu para entrar na sala. Peça um convite novo.", "Couldn't join the room. Ask for a new invite."), AMARELO)
+        end
+        if st.modo == "entrar" and n_ligados() > 1 then
+            info(TR("Você está conectado por IP. Para trocar para a Steam, clique em Desconectar e entre por um convite.", "You're connected by IP. To switch to Steam, click Disconnect and join through an invite."))
+            return
+        end
+        if sv.papel == "h" then
+            for _, a in ipairs(ps) do
+                if a.rx and a.rota == "direta" then info(a.n .. TR(": conectado, direto entre os dois PCs.", ": connected, direct between the two PCs."), VERDE)
+                elseif a.rx then info(a.n .. TR(": conectado pela Steam.", ": connected through Steam.") .. (a.rota and a.rota ~= "" and " " .. TR("Caminho: servidor da Steam em ", "Route: Steam server in ") .. a.rota .. "." or ""), VERDE)
+                elseif (a.mt or 0) ~= 0 then info(a.n .. TR(": tentando de novo, ", ": retrying, ") .. motivo_txt(a.mt) .. " (" .. a.mt .. ").", AMARELO)
+                else info(a.n .. TR(": ligando...", ": connecting...")) end
+            end
+            if #ps == 0 then
+                info(sv.sala and TR("Sala aberta. Falta alguém aceitar o convite.", "Room open. Someone still has to accept the invite.")
+                    or TR("Abrindo a sala...", "Opening the room..."), sv.sala and VERDE or nil)
+            end
+        end
+        if h and math.max(n_ligados(), 1 + #ps) >= 4 then
+            info(TR("Já são 4 jogadores.", "You already have 4 players."))
+            if sv.papel == "h" then botao_desconectar(TR("Fechar a sala", "Close the room"), TR("Clique de novo: desliga todos", "Click again: disconnects everyone")) end
+            return
+        end
+        info(TR("O convite chega no chat da Steam. Todos precisam desta mesma versão do mod. Com a sala aberta, seus amigos da Steam também podem entrar.",
+            "The invite arrives in Steam chat. Everyone needs this same version of the mod. While the room is open, your Steam friends can join it too."))
+        if h then info(TR("Steam e IP funcionam juntos: cada um pode entrar de um jeito.", "Steam and IP work together: each person can join either way.")) end
+        if sv.perto and sv.perto ~= "" then info(TR("Servidor da Steam mais perto de você: ", "Closest Steam server to you: ") .. sv.perto) end
+        local todos = type(sv.am) == "table" and sv.am or {}
+        if #todos > 8 then
+            local m, v = campo("amigo", TR("Procurar amigo", "Find a friend"), busca_amigo, 24, nil, TR("nome na Steam", "Steam name"))
+            if m then busca_amigo = v end
+        else busca_amigo = "" end
+        local lista, q = {}, busca_amigo:lower()
+        for _, a in ipairs(todos) do if q == "" or a.n:lower():find(q, 1, true) then lista[#lista + 1] = a end end
+        if #lista == 0 then info(#todos == 0 and TR("Nenhum amigo conectado na Steam agora.", "None of your Steam friends are online right now.") or TR("Ninguém com esse nome.", "Nobody by that name.")) end
+        for i = 1, math.min(#lista, (mais_amigos or q ~= "") and 200 or 8) do
+            local a = lista[i]
+            local h = 50 * S
+            if visivel(L.y, h) then
+                local bw, r = 108 * S, 19.5 * S
+                local cor = a.s == 1 and rgba(87, 166, 222) or rgba(140, 200, 66) -- as cores da propria Steam: azul conectado, verde jogando
+                local b = suave("la" .. a.i, em_cima(L.x - 8 * S, L.y, L.w + 16 * S, h - 4 * S) and 1 or 0)
+                ret(L.x - 8 * S, L.y, L.w + 16 * S, h - 4 * S, rgba(255, 255, 255, 0.022 + 0.05 * b), 9 * S)
+                rosto_amigo(a, L.x + r + 2 * S, L.y + (h - 4 * S) / 2, r, cor)
+                local tx = L.x + r * 2 + 16 * S
+                caber(a.n, tx, L.y + 5 * S, BRANCO, 16 * S, L.w - (tx - L.x) - bw - 12 * S, true)
+                escrever(a.s == 3 and TR("com a sala aberta", "room open") or a.s == 2 and TR("no RE4", "in RE4") or TR("na Steam", "on Steam"), tx, L.y + 26 * S, a.s >= 2 and cor or FRACO, 13 * S)
+                local by = L.y + 8 * S
+                if a.s == 3 and a.l ~= "" then
+                    if botao_em("am" .. a.i, TR("Entrar", "Join"), L.x + L.w - bw, by, bw, 30 * S, "cheio", 14) then pedir_steam("entrar", a.l) end
+                else
+                    local ja = convidados[a.i] and os.clock() - convidados[a.i] < 15
+                    local nao = ja and sv.u == a.i .. ":nao"
+                    if botao_em("am" .. a.i, nao and TR("Não foi", "Not sent") or ja and TR("Convidado", "Invited") or TR("Convidar", "Invite"), L.x + L.w - bw, by, bw, 30 * S, not ja and "cheio" or nil, 14) and not ja then
+                        convidados[a.i] = os.clock()
+                        pedir_steam("convidar", a.i)
+                    end
+                end
+            end
+            L.y = L.y + h
+        end
+        local bt = {}
+        if q == "" and #lista > 8 then bt[1] = { "s_mais", mais_amigos and TR("Mostrar menos", "Show fewer") or TR("Mostrar todos", "Show all") .. " (" .. #lista .. ")" } end
+        if #bt > 0 and botoes(bt) == "s_mais" then mais_amigos = not mais_amigos end
+        if sv.papel == "h" then botao_desconectar(TR("Fechar a sala", "Close the room"), TR("Clique de novo: desliga todos", "Click again: disconnects everyone")) end
+    end)
+end
+
 local function aba_conexao()
     aviso_exe()
     aviso_versao()
     aviso_conexao()
+    cartao_steam()
     cartao("con_ips", TR("Seus IPs", "Your IPs"), function()
         info(TR("Quem hospeda passa um deles para os outros 3. Com Radmin VPN, use o que começa com 26.", "The host gives one of them to the other 3. With Radmin VPN, use the one that starts with 26."))
         local n = 0
@@ -674,7 +865,7 @@ local function aba_conexao()
             end
             L.y = L.y + 38 * S
         end
-        if n == 0 then info(TR("Nenhum IP ainda. Abra o RE4Coop-4P e deixe aberto.", "No IP yet. Open RE4Coop-4P and keep it running."), AMARELO) end
+        if n == 0 then info(TR("Nenhum IP ainda. Confira a sua internet e o Radmin.", "No IP yet. Check your internet and Radmin."), AMARELO) end
     end)
     cartao("con_ent", TR("Entrar no jogo de alguém", "Join someone's game"), function()
         local m, v = campo("ip", TR("IP de quem hospeda (Ctrl+V cola)", "Host's IP (Ctrl+V to paste)"), ip_digitado, 15, "ip", "26.0.0.0")
@@ -779,10 +970,13 @@ local function motivo(m)
 end
 
 local function aba_jogo()
+    if coop_online_menu then coop_online_menu(U) end -- v112
     if coop_cutscene_menu then coop_cutscene_menu(U) end
     if coop_limbo_menu then coop_limbo_menu(U) end
     if coop_fogo_amigo_menu then coop_fogo_amigo_menu(U) end
     if coop_reviver_menu then coop_reviver_menu(U) end
+    if coop_partilha_menu then coop_partilha_menu(U) end
+    if coop_mundo_menu then coop_mundo_menu(U) end
     cartao("jog_chaves", TR("Chaves dos outros", "The others' keys"), function()
         local m, v
         if coop_itens_ligado then
@@ -837,6 +1031,9 @@ local function aba_inimigos()
     if coop_inimigos_menu then coop_inimigos_menu(U) end
     if coop_aleatorio_menu then coop_aleatorio_menu(U) end
     if coop_armas_menu then coop_armas_menu(U) end
+    if coop_itens_aleatorios_menu then coop_itens_aleatorios_menu(U) end
+    if coop_partilha_menu_itens then coop_partilha_menu_itens(U) end
+    if coop_reviver_menu_tempo then coop_reviver_menu_tempo(U) end
 end
 
 local function aba_tela()
@@ -882,7 +1079,7 @@ local function aba_ajuda()
     end
     cartao("aj1", TR("Como jogar", "How to play"), function()
         passos({
-            TR("Todos abrem o RE4Coop-4P e deixam aberto.", "Everyone opens RE4Coop-4P and keeps it running."),
+            TR("Todos instalam esta mesma versão do mod.", "Everyone installs this same version of the mod."),
             TR("Fiquem no mesmo capítulo e na mesma parte da fase.", "Be at the same chapter and the same part of the level."),
             TR("Um clica em Hospedar e passa o IP (aba Conexão).", "One player clicks Host and shares their IP (Connection tab)."),
             TR("Os outros (até 3) colam o IP em Conexão e clicam em Entrar.", "The others (up to 3) paste the IP in Connection and click Join."),
@@ -921,7 +1118,7 @@ local ICONES = {
 }
 local ABAS = {
     { "inicio", "Início", "Home", aba_inicio, "Conecte e jogue em até 4", "Connect and play with up to 4" },
-    { "conexao", "Conexão", "Connection", aba_conexao, "Hospedar ou entrar pelo IP", "Host or join by IP" },
+    { "conexao", "Conexão", "Connection", aba_conexao, "Convide pela Steam ou use o IP", "Invite through Steam or use the IP" },
     { "voce", "Você", "You", aba_voce, "Seu nome, personagem e voz", "Your name, character and voice" },
     { "parceiro", "Jogadores", "Players", aba_parceiro, "Puxar, apelidos e como eles aparecem", "Pull, nicknames and how they show up" },
     { "jogo", "Jogo", "Game", aba_jogo, "Cutscenes, limbo, chaves e portas", "Cutscenes, the void, keys and doors" },
@@ -935,7 +1132,44 @@ function coop_menu_abrir(a) aberto = true; if a then aba = a end end
 ---------------------------------------------------------------- janela
 local jan = { x = nil, y = nil, w = 0, h = 0, pega = nil }
 local entrada = 0
+-- v112: a janelinha: escurece o menu, mostra o titulo e o que quem abriu mandou desenhar. Fecha no X, fora dela, no Esc ou no botao dela
+local function desenhar_popup()
+    local p = pop
+    local fora_x, fora_y, fora_w, fora_h = jan.x, jan.y, jan.w, jan.h
+    ret(fora_x, fora_y, fora_w, fora_h, rgba(0, 0, 0, 0.62), 14 * S)
+    local w = 520 * S
+    local alt = alturas["popup"] or 200 * S
+    local h = math.min(alt, fora_h - 40 * S)
+    local x, y = fora_x + (fora_w - w) / 2, fora_y + (fora_h - h) / 2
+    ret(x, y, w, h, rgba(24, 24, 34, 1), 12 * S)
+    borda(x, y, w, h, ac(0.7), 12 * S, 1.4 * S)
+    livre = true
+    escrever(p.t, x + 22 * S, y + 15 * S, BRANCO, 19 * S, true)
+    local fx, fy = x + w - 27 * S, y + 26 * S
+    local sobre_x = em_cima(fx - 14 * S, fy - 14 * S, 28 * S, 28 * S)
+    ret(fx - 13 * S, fy - 13 * S, 26 * S, 26 * S, rgba(238, 94, 94, 0.75 * suave("fecharpop", sobre_x and 1 or 0)), 7 * S)
+    linha(fx - 5 * S, fy - 5 * S, fx + 5 * S, fy + 5 * S, TEXTO, 2 * S)
+    linha(fx + 5 * S, fy - 5 * S, fx - 5 * S, fy + 5 * S, TEXTO, 2 * S)
+    if P.clicou and not p.novo and (sobre_x or not em_cima(x, y, w, h)) then pop = nil end
+    livre = false
+    V.x, V.y, V.w, V.h = x + 1, y + 50 * S, w - 2, h - 56 * S
+    local maxr = math.max(0, alt - h)
+    if P.roda ~= 0 then p.rol = p.rol - (P.roda > 0 and 1 or -1) * 70 * S end
+    p.rol = math.max(0, math.min(maxr, p.rol))
+    if D then D:push_clip_rect({ V.x, V.y }, { V.x + V.w, V.y + V.h }, true) end
+    L.x, L.w, L.y = x + 22 * S, w - 44 * S, V.y + 4 * S - p.rol
+    local ini = L.y
+    local clicou = P.clicou
+    if p.novo then P.clicou = false end -- o clique que abriu a janelinha nao vale dentro dela
+    pcall(p.fn)
+    P.clicou = clicou
+    alturas["popup"] = L.y - ini + 66 * S
+    if D then D:pop_clip_rect() end
+    p.novo = false
+end
+
 local function janela(LW, LH)
+    atras = pop ~= nil
     S = LH / 1080 * op.tam / 100
     local maxS = math.min((LW - 20) / 900, (LH - 20) / 640)
     if S > maxS then S = maxS end
@@ -1018,7 +1252,7 @@ local function janela(LW, LH)
     local alt = alturas["aba_" .. aba] or 0
     local maxr = math.max(0, alt - V.h)
     local ra = rol_alvo[aba] or 0
-    if P.roda ~= 0 and em_cima(V.x, V.y, V.w, V.h) then ra = ra - (P.roda > 0 and 1 or -1) * 90 * S end
+    if P.roda ~= 0 and not atras and em_cima(V.x, V.y, V.w, V.h) then ra = ra - (P.roda > 0 and 1 or -1) * 90 * S end
     if not foco then
         if reframework:is_key_down(0x28) then ra = ra + 900 * S * dt elseif reframework:is_key_down(0x26) then ra = ra - 900 * S * dt end
     end
@@ -1042,6 +1276,9 @@ local function janela(LW, LH)
     pcall(atual[4])
     alturas["aba_" .. aba] = L.y - ini + 20 * S
     if D then D:pop_clip_rect() end
+    if pop and not atras then return end -- acabou de abrir: aparece no proximo quadro
+    atras = false
+    if pop then desenhar_popup() end
 end
 
 local function ponteiro()
@@ -1075,7 +1312,7 @@ re.on_frame(function()
     if coop_menu_aberto and not aberto then soltar_ate = t + 0.15 end
     if not aberto and t < soltar_ate and (reframework:is_key_down(1) or reframework:is_key_down(0x1B)) then soltar_ate = t + 0.15 end
     coop_menu_aberto = aberto
-    if not aberto then return end
+    if not aberto then pop = nil; return end
     for _, c in ipairs(CORES_MENU) do if c[1] == op.cor then A = { c[2], c[3], c[4] } end end
     D = nil
     pcall(function() D = imgui.get_foreground_draw_list() end)
@@ -1083,7 +1320,7 @@ re.on_frame(function()
     ler_mouse(tela.x, tela.y)
     ler_teclado()
     local esc = reframework:is_key_down(0x1B)
-    if esc and not esc_antes and t - entrada > 0.2 then if foco then foco = nil else aberto = false end end
+    if esc and not esc_antes and t - entrada > 0.2 then if foco then foco = nil elseif pop then pop = nil else aberto = false end end
     esc_antes = esc
     local ok, e = pcall(janela, tela.x, tela.y)
     if not ok then pcall(function() log.info("[coop_menu] erro: " .. tostring(e)) end) end

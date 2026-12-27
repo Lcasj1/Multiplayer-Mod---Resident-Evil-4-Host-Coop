@@ -33,6 +33,7 @@ static class Diagnostico
     public static DateTime Instalado;        // hora em que os scripts foram gravados
     public static string Meu = "fechado", Lig = "parado", Dica = "", Erro = "";
     public static string MeusIps = "";
+    public static int Pid { get { return pidAntes; } }
     public static bool JogoAberto;
     public static bool RefwTestado = true;   // o dinput8.dll da pasta e o mesmo que vem no programa
     public static bool RefwEstranho;         // o dinput8.dll da pasta nem e o REFramework
@@ -126,7 +127,7 @@ static class Diagnostico
 
         int pid; DateTime desde;
         string pasta = PastaAberta(out pid, out desde);
-        bool gravando = Idade(Arq("local.json")) < 3; // o jogo esta mandando dados agora
+        bool gravando = Canal.PacoteHa() < 3000 || Idade(Arq("local.json")) < 3; // o jogo esta mandando dados agora
         JogoAberto = pasta != null || gravando;
         if (pasta == null && gravando) { Meu = "jogando"; return; }
         if (pasta == null) { pidAntes = 0; OutraPasta = ""; Meu = File.Exists(Path.Combine(Jogo, "dinput8.dll")) ? "fechado" : "semdll"; return; }
@@ -137,10 +138,12 @@ static class Diagnostico
         // vivo.json: o posicao.lua grava a cada 2 s, tambem na tela inicial: {"n":3,"v":103,"e":""}
         string vivo = Arq("vivo.json");
         double idade = Idade(vivo);
-        if (idade < 8)
+        string pelo;
+        bool canal = Canal.SinalNovo(out pelo);
+        if (canal || idade < 8)
         {
-            string j = "";
-            try { j = Encoding.UTF8.GetString(RE4Coop.LerSemTrancar(vivo)); } catch { } // sem trancar: o jogo pode estar gravando
+            string j = canal ? pelo : "";
+            if (!canal) try { j = Encoding.UTF8.GetString(RE4Coop.LerSemTrancar(vivo)); } catch { } // sem trancar: o jogo pode estar gravando
             Match m = Regex.Match(j, "\"v\"\\s*:\\s*(\\d+)");
             if (m.Success) { sinal = true; versaoScripts = int.Parse(m.Groups[1].Value); }
             Match e = Regex.Match(j, "\"e\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
@@ -167,7 +170,7 @@ static class Diagnostico
     static void Tocar()
     {
         IPAddress d = Rede.IpHost();
-        if (d == null || Rede.Hospedando || Rede.Ligado()) { icmp = -1; return; }
+        if (d == null || Rede.Hospedando || Rede.Ligado() || SteamPonte.Ativa) { icmp = -1; return; }
         string ip = d.ToString();
         if (ip != icmpDe) { icmpDe = ip; icmp = -1; }
         try
@@ -196,8 +199,9 @@ static class Diagnostico
         Dica = "";
         if (modo == "parado") { Lig = "parado"; return; }
         if (Rede.Ligado()) { Lig = "pc"; return; }
-        if (Rede.Hospedando) { Lig = "esperando"; Dica = Rede.Bateu2p() ? "2p" : Rede.JaTeve() ? "saiu" : ""; return; }
+        if (Rede.Hospedando) { Lig = "esperando"; Dica = Rede.Bateu2p() ? "2p" : SteamPonte.ParceiroNaSala ? "ligando" : Rede.JaTeve() ? "saiu" : SteamPonte.Ativa ? "steam" : ""; return; }
         if (Rede.Motivo.Length > 0) { Lig = "recusado"; return; }
+        if (SteamPonte.Ativa) { Lig = "sem_resposta"; Dica = "steam"; return; }
         IPAddress d = Rede.IpHost();
         string ip = d == null ? "" : d.ToString();
         Lig = "sem_resposta";
@@ -212,7 +216,7 @@ static class Diagnostico
     // campos novos do status.json (os scripts antigos nao olham para eles)
     public static string Campos()
     {
-        return ",\"m\":\"" + Meu + "\",\"d\":\"" + Lig + "\",\"h\":\"" + Dica + "\"";
+        return ",\"m\":\"" + Meu + "\",\"d\":\"" + Lig + "\",\"h\":\"" + Dica + "\",\"via\":\"" + (SteamPonte.Ativa ? "steam" : "ip") + "\"";
     }
 
     // ---- textos da janela
@@ -251,6 +255,8 @@ static class Diagnostico
             case "esperando":
                 if (Dica == "2p") return T("Conexao: alguem esta tentando entrar com o RE4Coop de 2 jogadores. Todos precisam deste mesmo RE4Coop-4P.",
                     "Connection: someone is trying to join with the 2-player RE4Coop. Everyone needs this same RE4Coop-4P.");
+                if (Dica == "ligando") return T("Conexao: tem gente na sala da Steam. Ligando os PCs...", "Connection: someone is in the Steam room. Connecting the PCs...");
+                if (Dica == "steam") return T("Conexao: sala da Steam aberta. Esperando alguem aceitar o convite. Tambem da para entrar pelo seu IP.", "Connection: Steam room open. Waiting for someone to accept the invite. Joining with your IP works too.");
                 if (Dica == "saiu") return T("Conexao: todos sairam ou a conexao caiu. Esperando voltarem.", "Connection: everyone left or the connection dropped. Waiting for them to come back.");
                 return T("Conexao: hospedando. Ninguem entrou ainda. Os outros precisam clicar em Entrar com o seu IP (so um dos 4 clica em Hospedar).",
                     "Connection: hosting. Nobody has joined yet. The others have to click Join with your IP (only one of you clicks Host).");
@@ -260,6 +266,7 @@ static class Diagnostico
             case "sem_resposta":
                 switch (Dica)
                 {
+                    case "steam": return T("Conexao: ligando com quem hospeda pela Steam...", "Connection: connecting to the host through Steam...");
                     case "radmin": return T("Conexao: o IP e do Radmin, mas o Radmin VPN esta desligado neste PC. Ligue e entre na mesma rede dos outros.",
                         "Connection: that is a Radmin IP, but Radmin VPN is off on this PC. Turn it on and join the same network as the others.");
                     case "casa": return T("Conexao: sem resposta. Esse IP e de rede de casa e so funciona na mesma casa. Peca o que comeca com 26.",

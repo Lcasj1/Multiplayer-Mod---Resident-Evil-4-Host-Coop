@@ -28,6 +28,7 @@ local anterior = {}         -- id -> estado visto ("aberta"/"fechada" ou rotina 
 local aplicado = {}         -- id -> os.clock() de quando aplicamos um evento do parceiro (nao reenviar)
 local pendentes = {}        -- id -> tipo: eventos do parceiro ainda nao aplicados
 local cache, cache_q = {}, -9999
+local por_tipo, tipo_q = {}, {} -- cada tipo de armadilha e procurado no seu quadro
 local conferir = {}         -- ursos fechados pelo co-op: se a rotina nao fechar em 1,5 s, fecha direto
 local SND_FECHAR = 2479294944 -- GmLegHoldTrap.SND_DF_TRAP_CLOSE
 local ultimo_n, vistos = {}, {} -- por jogador
@@ -43,16 +44,21 @@ local function id_de(o) local ok, s = pcall(function() return o:call("get_ID"):c
 
 -- armadilhas carregadas agora: { o, id, urso }
 local function armadilhas()
-    if quadro - cache_q < 60 then return cache end
-    cache_q = quadro
-    local r = {}
-    for _, tn in ipairs(TIPOS) do
-        local comps = cena():call("findComponents(System.Type)", sdk.typeof(tn))
-        for _, c in ipairs(comps and comps:get_elements() or {}) do
-            local id = id_de(c)
-            if id then r[#r + 1] = { o = c, id = id, urso = (tn == "chainsaw.GmLegHoldTrap") } end
+    if cache_q < 0 then por_tipo, tipo_q, cache_q = {}, {}, 0 end -- refazer tudo agora
+    local r, mudou = {}, false
+    for i, tn in ipairs(TIPOS) do
+        if not tipo_q[i] or (quadro - tipo_q[i] >= 60 and (not coop_vez or coop_vez())) then
+            local l = {}
+            local comps = cena():call("findComponents(System.Type)", sdk.typeof(tn))
+            for _, c in ipairs(comps and comps:get_elements() or {}) do
+                local id = id_de(c)
+                if id then l[#l + 1] = { o = c, id = id, urso = (tn == "chainsaw.GmLegHoldTrap") } end
+            end
+            por_tipo[i], tipo_q[i], mudou = l, quadro, true
         end
     end
+    if not mudou then return cache end
+    for i = 1, #TIPOS do for _, a in ipairs(por_tipo[i] or {}) do r[#r + 1] = a end end
     cache = r
     return r
 end

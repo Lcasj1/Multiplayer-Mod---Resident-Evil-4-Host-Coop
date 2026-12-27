@@ -64,6 +64,11 @@ local function tentar(faltando)
                 local ja = false
                 pcall(function() ja = p:get_field("RequestedReady") or p:get_field("RequestedSpawn") end)
                 pcall(situacao, p, ctl, s, not ja)
+                -- v111: cancelado aqui sem nunca ter nascido: o pedido sozinho nao fazia nada (registro de 26/12: "estado=9", pedido 2 vezes)
+                if coop_descancelar then
+                    local okd, sim = pcall(coop_descancelar, p)
+                    if okd and sim then ja = false; L("estava cancelado aqui, liberado: " .. s) end
+                end
                 if not ja then
                     local q = pedidos[s] or { 0, 0 }
                     pedidos[s] = { os.clock(), q[2] + 1 }

@@ -34,6 +34,53 @@ local function carregar_ids()
     end
 end
 
+-- v112: chave pequena (e outras iguais que existem em varios lugares). A marca "ja pego" e uma so para todas: depois da primeira, as
+-- outras nunca iam para o parceiro. Agora cada LUGAR vai por conta propria: quem pega avisa o lugar, e o jogo do outro pega o do mesmo lugar.
+local lugares_de, contei_em = {}, -100 -- numero do item -> em quantos lugares do mapa existe
+local fila_lugar = {}                  -- { cod, id, vez } esperando o Leon parar; { gastar = id } gasta uma chave
+local function contar_lugares()
+    if os.clock() - contei_em < 30 then return end
+    local dm = sdk.get_managed_singleton("chainsaw.DropItemManager")
+    local col = dm and dm:get_field("_DropItemContext")
+    if not col then return end
+    local r, n = {}, 0
+    local en = col:call("get_Values"):call("GetEnumerator")
+    local quais = {}
+    for _, it in ipairs(ids or {}) do quais[it.v] = true end
+    while en:call("MoveNext") do
+        local c = en:call("get_Current")
+        local sc = c and c:get_field("_SaveCur")
+        local v = sc and sc:get_field("ItemID")
+        if v and quais[v] then r[v] = (r[v] or 0) + 1; n = n + 1 end
+    end
+    if n > 0 then lugares_de, contei_em = r, os.clock() end
+end
+local function repetida(v) return (lugares_de[v] or 0) > 1 end
+local recebendo_lugar = false
+pcall(function()
+    sdk.hook(sdk.find_type_definition("chainsaw.DropItemContext"):get_method("addCount"), function(args)
+        if recebendo_lugar or not ligado or not ids or sdk.to_int64(args[4]) & 1 == 0 then return end
+        pcall(function()
+            local add = sdk.to_int64(args[3]) & 0xFFFFFFFF
+            if add < 0x80000000 then return end -- so quando sai do chao
+            local c = sdk.to_managed_object(args[2])
+            local sc = c:get_field("_SaveCur")
+            local v = sc and sc:get_field("ItemID")
+            if v and repetida(v) and coop_evento_mandar then
+                local cod = string.format("%X", math.floor(c:call("get_ID"):call("get_Code")) & 0xFFFFFFFF)
+                coop_evento_mandar("ck", cod, v)
+                L("peguei a chave repetida " .. v .. " do lugar " .. cod)
+            end
+        end)
+    end, function(r) return r end)
+end)
+coop_evento_ao = coop_evento_ao or {}
+coop_evento_ao.ck = function(cod, v)
+    if not ligado or type(cod) ~= "string" or type(v) ~= "number" then return end
+    for _, f in ipairs(fila_lugar) do if f.cod == cod then return end end
+    fila_lugar[#fila_lugar + 1] = { cod = cod, id = v, em = os.clock(), prox = 0 }
+end
+function coop_itens_gastar(id) if ligado then fila_lugar[#fila_lugar + 1] = { gastar = id, em = os.clock(), prox = 0 } end end
 local function controles()
     local inv = sdk.get_managed_singleton("chainsaw.InventoryManager")
     local out = {}
@@ -114,6 +161,45 @@ local function dar_item(v, nome)
     return t > 0 and "colocado em chave, tirei do mapa" or "colocado em chave"
 end
 
+-- v112: uma por vez, com o Leon parado
+local function atender_lugar()
+    local agora = os.clock()
+    for i, f in ipairs(fila_lugar) do
+        if agora >= f.prox then
+            if f.gastar then
+                table.remove(fila_lugar, i)
+                local c = controles()["chave"]
+                local n = c and c:call("getItemCountSum(chainsaw.ItemID)", f.gastar) or 0
+                if n > 0 then c:call("reduceItem(chainsaw.ItemID, System.Int32)", f.gastar, 1) end
+                L("chave gasta na mesma gaveta: " .. f.gastar .. " (tinha " .. tostring(n) .. ")")
+                return
+            end
+            f.prox = agora + 15
+            local col = sdk.get_managed_singleton("chainsaw.DropItemManager"):get_field("_DropItemContext")
+            local n = tonumber(f.cod, 16)
+            local ctx = col and col:call("ContainsKey", n) == true and col:call("get_Item", n) or nil
+            local sc = ctx and ctx:get_field("_SaveCur")
+            if sc then
+                table.remove(fila_lugar, i)
+                local tem = sc:get_field("Count") or 0
+                if sc:get_field("ItemID") ~= f.id or tem <= 0 then L("chave do lugar " .. f.cod .. ": ja tinha pego"); return end
+                local item, c = ctx:call("generateItemData"), controles()["chave"]
+                if not item or not c then L("chave do lugar " .. f.cod .. ": o jogo nao montou"); return end
+                recebendo_lugar = true
+                local ok, r = pcall(function()
+                    if not c:call("pickupItem(chainsaw.Item)", item) then return "o jogo recusou" end
+                    ctx:call("addCount(System.Int32, System.Boolean)", -tem, false)
+                    return "recebida"
+                end)
+                recebendo_lugar = false
+                pegos[f.id] = true
+                L("chave do lugar " .. f.cod .. ": " .. tostring(r))
+                return
+            elseif agora - f.em > 1800 then table.remove(fila_lugar, i); return end
+        end
+    end
+end
+
 -- posicao.lua chama esta funcao para colocar os itens no pacote
 function coop_lista_itens() return meus_novos end
 function coop_itens_ligado(v) if v ~= nil then ligado = v end; return ligado end
@@ -126,12 +212,13 @@ re.on_frame(function()
         local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
         if not (inv and cm and cm:call("getPlayerContextRef")) then base_ok = false; return end
         if not ids then carregar_ids() end
+        contar_lugares()
         -- 1) o que eu peguei agora
         for _, it in ipairs(ids) do
             local sim = inv:call("getItemGetFlag", it.v) == true
             if sim and not pegos[it.v] then
                 pegos[it.v] = true
-                if base_ok and not recebidos[it.v] then
+                if base_ok and not recebidos[it.v] and not repetida(it.v) then
                     meus_novos[#meus_novos + 1] = it.v
                     if #meus_novos > 30 then table.remove(meus_novos, 1) end
                     L("eu peguei " .. it.nome)
@@ -203,7 +290,7 @@ local function leon_parado(ctx)
 end
 re.on_frame(function()
     quadro_auto = quadro_auto + 1
-    if not coop_itens_auto or #fila == 0 or quadro_auto % 10 ~= 3 then return end
+    if not (coop_itens_auto and #fila > 0 or #fila_lugar > 0) or quadro_auto % 10 ~= 3 then return end
     pcall(function()
         local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
         local ctx = cm and cm:call("getPlayerContextRef")
@@ -211,7 +298,12 @@ re.on_frame(function()
         parado_desde = parado_desde or os.clock()
         if os.clock() - parado_desde < 1.0 then return end
         parado_desde = nil
-        if os.clock() < (prox_auto or 0) then return end
+        if #fila_lugar > 0 then
+            local ok, e = pcall(atender_lugar)
+            if not ok then recebendo_lugar = false; table.remove(fila_lugar, 1); L("chave repetida: " .. tostring(e)) end
+            return
+        end
+        if not coop_itens_auto or os.clock() < (prox_auto or 0) then return end
         local n = coop_itens_receber()
         if n > 0 then L("recebido sozinho: " .. n) end
         -- sobrou chave que nao deu (ex.: ainda nao esta no seu mapa): tenta de novo so daqui a 15 s
@@ -224,6 +316,7 @@ end)
 coop_ao_carregar = coop_ao_carregar or {}
 coop_ao_carregar[#coop_ao_carregar + 1] = function()
     pegos, recebidos, fila, base_ok = {}, {}, {}, false
+    fila_lugar, contei_em = {}, -100
     parado_desde, prox_auto = nil, 0
     local inv = sdk.get_managed_singleton("chainsaw.InventoryManager")
     local ficam = {}
