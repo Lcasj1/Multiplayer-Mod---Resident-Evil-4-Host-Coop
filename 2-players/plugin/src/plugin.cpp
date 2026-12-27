@@ -124,8 +124,11 @@ void bridge() {
             if (file_exists(request_file) && read_file(request_file, b) && !b.empty() && to_string(b) != last_request) {
                 last_request = to_string(b);
                 const std::string want = json_text(last_request, "modo", letter), ip = json_text(last_request, "ip", address);
-                if (want == "parar" || want == "hospedar" || (want == "entrar" && !ip.empty())) steam::stop();
-                if (want == "hospedar") { net::host(); mode = "hospedar"; target.clear(); }
+                // hosting with the Steam room open: the room stays, or whoever got the invite keeps connecting forever
+                const bool already = want == "hospedar" && steam::active() && net::hosting();
+                if (want == "parar" || (want == "hospedar" && !already) || (want == "entrar" && !ip.empty())) steam::stop();
+                if (already) { mode = "hospedar"; target.clear(); }
+                else if (want == "hospedar") { net::host(); mode = "hospedar"; target.clear(); }
                 else if (want == "entrar") {
                     net::Endpoint e; e.port = (uint16_t)kPort;
                     if (net::parse_ip(ip, &e.ip)) { net::join(e); mode = "entrar"; target = net::ip_text(e.ip); }

@@ -18,6 +18,7 @@ void send(uint16_t number, const uint8_t* p, size_t n);
 std::string step(bool scripts_running);
 void stop();                 // the player chose the other way (IP) or disconnected
 bool active();               // the session of now is through Steam
+const char* why_not();       // guest that cannot connect: "saiu" = the host left, "falhou" = many attempts and nothing, "" = still early or connected
 bool someone_in_room();
 void set_note(const std::string& state); // how this PC is doing, for the log of the others
 }

@@ -661,14 +661,16 @@ re.on_frame(function()
         -- F9 do modo teste: mostra o boneco parado no ponto do parceiro de mentira
         if coop_parceiro_teste then alvo, vel = coop_parceiro_teste, nil end
         local parado = not coop_parceiro_teste and (not visto_clone or os.clock() - visto_clone > 3)
-        if parado then
+        -- v115: opcao do F10 > Jogo: durante a cutscene so o seu personagem aparece. Volta sozinho assim que a cena acaba, seja como for
+        local na_cutscene = coop_esconder_parceiros ~= nil and coop_esconder_parceiros() == true
+        if parado or na_cutscene then
             if not clone_oculto then
                 apagar_antiga()
                 for _, c in pairs(criadas) do pcall(function() c.go:call("set_DrawSelf", false) end); c.escondida = true end
                 if raiz_go then pcall(function() raiz_go:call("set_DrawSelf", false) end) end
                 clone_oculto = true
             end
-            status = "clone: escondido (parceiro sem dados)"
+            status = parado and "clone: escondido (parceiro sem dados)" or "clone: escondido (cutscene)"
             return
         elseif clone_oculto then
             if raiz_go then pcall(function() raiz_go:call("set_DrawSelf", true) end) end

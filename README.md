@@ -5,10 +5,10 @@ There is no program to run. Players extract a zip into the game folder, open the
 
 Author: Kovacs. Each version is in its own folder:
 
-- [`2-players`](2-players): the version for 2 players (v114), as a REFramework plugin (`re4_coop_2p.dll`), and the source of the program
-  that did the same job before (`RE4Coop-v114.exe`).
-- [`4-players`](4-players): the version for up to 4 players (4P v11), as a REFramework plugin (`re4_coop_4p.dll`), and as a program
-  (`RE4Coop-4P-v11.exe`).
+- [`2-players`](2-players): the version for 2 players (v116), as a REFramework plugin (`re4_coop_2p.dll`), and the source of the program
+  that did the same job before (`RE4Coop-v116.exe`).
+- [`4-players`](4-players): the version for up to 4 players (4P v13), as a REFramework plugin (`re4_coop_4p.dll`), and as a program
+  (`RE4Coop-4P-v13.exe`).
 - [`uninstaller`](uninstaller): `RE4Coop-Uninstall.exe`, which removes the program versions of the mod from the PC.
 
 The 2-player and the 4-player versions do not connect to each other. Older source, such as v107, is in the history of this repository.
@@ -16,6 +16,18 @@ The 2-player and the 4-player versions do not connect to each other. Older sourc
 ## Changes
 
 These are the changes of the 2-player version. Those of the 4-player version are in [its README](4-players/README.md#changes).
+
+- v116
+  - An item you give to your partner falls on the floor and both of you see it. Whoever picks it up first keeps it.
+  - A small panel opens by itself next to the case to give ammo, healing items, gunpowder, resources and grenades.
+  - Marker of the partner on the game's map, and a small square minimap that can be turned off or moved in F10 > Display.
+  - Story keys, items, doors, levers and puzzles count for both, also for who joins later or loads an older save.
+  - One Ashley for both players, at any distance: she goes with whoever called her last. In the part where you play as her, one each.
+  - Merchant requests count for both, and the snake no longer repeats its sound.
+  - Crash fixes for random enemies, and for scenes that start with the case, the map or Esc open during online play without pause.
+  - Clicking Host no longer closes the Steam room, and the menu says why two PCs do not connect.
+  - The notices about story items are no longer written on the screen. The list is in F10 > Game.
+  - Leon's High hair shows for the partner. Option to hide the partner in cutscenes.
 
 - v114, .dll version: the program became a plugin inside the game. In the scripts, only the menu messages about the program changed.
 

@@ -1,10 +1,10 @@
-# Builds RE4Coop-4P-v11.exe (Multiplayer Mod - Resident Evil 4, up to 4 players) from this folder.
+# Builds RE4Coop-4P-v13.exe (Multiplayer Mod - Resident Evil 4, up to 4 players) from this folder.
 # Needs only Windows with .NET Framework 4.x (csc.exe ships with Windows) and REFramework's dinput8.dll
 # in third_party\REFramework\ at the root of the repository (see the main README.md).
 #
 # Usage (PowerShell, in this folder):
 #   powershell -ExecutionPolicy Bypass -File .\build.ps1
-param([string]$Out = "dist\RE4Coop-4P-v11.exe")
+param([string]$Out = "dist\RE4Coop-4P-v13.exe")
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -24,14 +24,14 @@ $scripts = @(
   'coop_placa.lua', 'coop_puxar.lua', 'coop_armadilhas.lua', 'coop_animais.lua', 'coop_troca.lua',
   'coop_voo.lua', 'coop_limbo.lua', 'coop_cutscene.lua', 'coop_idiomas.lua',
   'coop_aleatorio.lua', 'coop_armas.lua', 'coop_itens_aleatorios.lua', 'coop_partilha.lua', 'coop_fogo_amigo.lua', 'coop_reviver.lua',
-  'coop_mundo2.lua', 'coop_online.lua', 'coop_movimentos.lua'
+  'coop_mundo2.lua', 'coop_online.lua', 'coop_movimentos.lua', 'coop_largar.lua', 'coop_mala.lua', 'coop_mapa_dados.lua', 'coop_mapa.lua', 'coop_parte_ashley.lua', 'coop_ashley.lua', 'coop_missoes.lua', 'coop_historia.lua'
 )
 
 $outPath = Join-Path $root $Out
 New-Item -ItemType Directory -Force (Split-Path $outPath) | Out-Null
 
 $a = @('/nologo', '/optimize+', "/out:$outPath", '/r:System.Windows.Forms.dll', '/r:System.Management.dll', "/win32manifest:$(Join-Path $root 'src\app.manifest')",
-       (Join-Path $root 'src\RE4Coop.cs'), (Join-Path $root 'src\Rede.cs'), (Join-Path $root 'src\Canal.cs'), (Join-Path $root 'src\Diagnostico.cs'), (Join-Path $root 'src\Steam.cs'))
+       (Join-Path $root 'src\RE4Coop.cs'), (Join-Path $root 'src\Rede.cs'), (Join-Path $root 'src\Canal.cs'), (Join-Path $root 'src\Diagnostico.cs'), (Join-Path $root 'src\Steam.cs'), (Join-Path $root 'src\Limpeza.cs'))
 $a += "/resource:$dll,dinput8.dll"
 foreach ($s in $scripts) {
   $p = Join-Path $root "scripts\$s"                                      # the scripts that differ from the .dll version

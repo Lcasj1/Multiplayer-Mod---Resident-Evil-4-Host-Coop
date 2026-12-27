@@ -263,6 +263,11 @@ end
 -- cada 20 s, e quem atirou e conferido antes de usar.
 local GRANDE = 5000
 local modelo_por_go, modelo_geral, geral_em = {}, nil, -100
+-- v115: o golpe copiado vinha do primeiro tiro dado em QUALQUER coisa, inclusive numa caixa de madeira. Todo inimigo le, sem conferir,
+-- qual parte do corpo levou o tiro (DamageUserData) e quem atirou: com o tiro da caixa, isso fechava o jogo de quem estava com o amigo.
+-- Agora so serve tiro que acertou inimigo, um guardado para cada tipo, e o de um tipo nunca vai para outro (so nos grandes, se faltar).
+local modelo_tipo = {} -- tipo -> { m = tiro, t = quando, meu = fui eu que atirei }
+local function tipo_do_tiro(n) return n:find("^Ch1c0") and "Ch1c0" or n end -- aldeao, zelote e soldado sao o mesmo corpo
 local area_corpo, area_pasta = nil, nil
 coop_area_n = coop_area_n or 0 -- sobe a cada troca de area ou de corpo (o coop_animais usa tambem)
 local function conferir_area(ctxp)
@@ -271,7 +276,7 @@ local function conferir_area(ctxp)
     local c, p = corpo and corpo:get_address() or nil, pasta and pasta:get_address() or nil
     if c == area_corpo and p == area_pasta then return end
     area_corpo, area_pasta = c, p
-    modelo_por_go, modelo_geral, geral_em = {}, nil, -100
+    modelo_por_go, modelo_geral, geral_em, modelo_tipo = {}, nil, -100, {}
     coop_area_n = coop_area_n + 1
 end
 -- quem atirou ja nao existe (a bala some logo): no lugar entra o seu Leon, que e quem existe com certeza
@@ -313,7 +318,9 @@ function coop_tiro_conferir(info) -- true: pode usar
         end
         for _, c in ipairs(campos_tiro) do
             local v = c[1]:get_data(info)
-            if v ~= nil and not (c[3] and go_vivo or comp_vivo)(v) then
+            -- v115: quem atirou em branco (explosao, armadilha): a aranha e outros leem sem conferir
+            if v == nil and c[3] and c[2]:find("AttackOwner", 1, true) then info:set_field(c[2], meu())
+            elseif v ~= nil and not (c[3] and go_vivo or comp_vivo)(v) then
                 if c[3] and c[2]:find("Attack", 1, true) then info:set_field(c[2], meu()) else info:set_field(c[2], nil) end
             end
         end
@@ -338,6 +345,12 @@ local function copiar_dano(info)
 end
 -- v92: explosao que e copia da granada (ou da bomba) do parceiro: nao tira vida aqui. O dano que ela fez no jogo dele chega
 -- no pacote (dd). So passa quando a explosao mataria de qualquer jeito, para o inimigo cair como numa explosao.
+-- v115: tem tudo o que os inimigos leem sem conferir?
+local function tiro_completo(info)
+    local ok, v = pcall(function() return info:call("get_DamageUserData") ~= nil and info:call("get_AttackUserData") ~= nil and info:call("get_AttackData") ~= nil end)
+    return ok and v == true
+end
+coop_tiro_completo = tiro_completo
 local function tirar_dano_da_copia(info, addr)
     local quem = coop_explosao_dele and coop_explosao_dele(info)
     if not quem then return false end
@@ -367,17 +380,23 @@ pcall(function()
             if not addr then return end
             local okc, copia = pcall(function() return tirar_dano_da_copia(sdk.to_managed_object(args[3]), addr) end)
             if okc and copia then return end
-            -- so guarda tiro em corpo de inimigo grande (lista montada no on_frame) ou o primeiro tiro qualquer
-            if coop_inimigos_grandes and coop_inimigos_grandes[addr] then
-                local novo = copiar_dano(sdk.to_managed_object(args[3]))
-                if novo then modelo_por_go[addr] = novo; modelo_geral, geral_em = novo, os.clock() end
-            elseif not modelo_geral or os.clock() - geral_em > 20 then
-                -- golpe que o seu Leon levou so serve enquanto nao ha nenhum outro
-                local no_leon = addr == area_corpo
-                if no_leon and modelo_geral then return end
-                modelo_geral = copiar_dano(sdk.to_managed_object(args[3])) or modelo_geral
-                geral_em = no_leon and -100 or os.clock()
-            end
+            -- v115: so tiro em inimigo, e so um tiro completo
+            local alvo = hc:call("get_Context")
+            local td = alvo and alvo:get_type_definition()
+            if not td or not td:is_a("chainsaw.EnemyBaseContext") then return end
+            local tipo, agora = tipo_do_tiro(td:get_name()), os.clock()
+            local info = sdk.to_managed_object(args[3])
+            local grande, t = coop_inimigos_grandes and coop_inimigos_grandes[addr], modelo_tipo[tipo]
+            local meu = false
+            pcall(function() local d = info:call("get_AttackOwnerObject"); meu = d ~= nil and d:get_address() == area_corpo end)
+            -- o meu tiro vale mais que o golpe de um inimigo no outro; e so troca a cada 20 s
+            local troca = not t or (meu and not t.meu) or (agora - t.t > 20 and (meu or not t.meu))
+            if not grande and not troca or not tiro_completo(info) then return end
+            local novo = copiar_dano(info)
+            if not novo then return end
+            if grande then modelo_por_go[addr] = novo end
+            if troca then modelo_tipo[tipo] = { m = novo, t = agora, meu = meu, a = addr } end
+            modelo_geral, geral_em = novo, agora
         end)
     end, function(r) return r end)
 end)
@@ -389,10 +408,19 @@ local function golpear(s, c, hp, dano, mata) -- v6: dano e mata escolhidos (coop
         local go = c:call("get_BodyGameObject")
         local hit = go and go:call("getComponent(System.Type)", T_HIT)
         if not hit then error("sem controle de dano") end
-        local base = modelo_por_go[go:get_address()] or modelo_geral
+        -- v115: controle de dano ainda por montar (acabou de nascer): o jogo le o que ainda nao existe
+        if hit:call("get_Setuped") ~= true or hit:call("get_Delegate") == nil then sem_modelo = true; error("ainda nascendo") end
+        local aqui, tipo = go:get_address(), tipo_do_tiro(tipo_de(s, c))
+        local base, daqui = modelo_por_go[aqui], true
         if not base then
-            local dc = hit:call("get_DamageCalcInfo")
-            if dc and (dc:call("get_Damage") or 0) > 0 then base = dc end
+            local t = modelo_tipo[tipo]
+            if t then base, daqui = t.m, t.a == aqui end
+            if not base then
+                local dc = hit:call("get_DamageCalcInfo")
+                if dc and (dc:call("get_Damage") or 0) > 0 and tiro_completo(dc) then base = dc end
+            end
+            if not base then daqui = false end
+            if not base and ((s.mx or 0) >= GRANDE or s.chefe) then base = modelo_geral end -- os grandes nao caem so com a vida em zero
         end
         if not base then sem_modelo = true; error("sem modelo de tiro") end
         local atual = hp:call("get_CurrentHitPoint") or 0
@@ -400,8 +428,12 @@ local function golpear(s, c, hp, dano, mata) -- v6: dano e mata escolhidos (coop
         local info = sdk.create_instance("chainsaw.HitController.DamageInfo"):add_ref()
         info:call("copy(chainsaw.HitController.DamageInfo)", base)
         if not go_vivo(go) then error("corpo ja sumiu") end
-        if not coop_tiro_conferir(info) then -- v111: tiro velho sem conserto: esquece e espera outro
-            modelo_por_go[go:get_address()] = nil; if base == modelo_geral then modelo_geral, geral_em = nil, -100 end
+        -- a parte solta do corpo (escudo, parasita) em que o tiro pegou e de outro inimigo
+        if not daqui then pcall(function() info:call("set_ChildHitController", nil) end) end
+        if not tiro_completo(info) or not coop_tiro_conferir(info) then -- v111: tiro velho sem conserto: esquece e espera outro
+            modelo_por_go[aqui] = nil
+            if modelo_tipo[tipo] and modelo_tipo[tipo].m == base then modelo_tipo[tipo] = nil end
+            if base == modelo_geral then modelo_geral, geral_em = nil, -100 end
             sem_modelo = true; error("tiro velho")
         end
         pcall(function() info:call("set_Damage", dano or math.max(info:call("get_Damage") or 0, atual + 100)) end)
@@ -571,6 +603,10 @@ local rede = {} -- por jogador: relogio dele, atraso de reproducao, pausa, caido
 local function nova_rede() return { atraso = 0.06, jit = 0.01, iv = 0.034, falta = 0 } end
 for k = 1, 4 do rede[k] = nova_rede() end
 local minha_pausa, minha_cena, preso = false, false, false
+-- v115: inimigo que apareceu agora (no aleatorio nascem varios juntos, e o parceiro pode ja estar matando um deles) ou jogo parado numa
+-- pausa de verdade: nada de tiro, morte nem dano ainda. O dano vem somado e a morte se repete no pacote, entao nada se perde
+local NASCENDO = 1.0
+local function vida_espera(s, agora) return minha_pausa or s.desde == nil or agora - s.desde < NASCENDO end
 local caido_desde = nil
 local resetado_em = -100
 local function ativo(k, agora) return k ~= eu_n() and rede[k].chegou ~= nil and agora - rede[k].chegou < 1.5 end
@@ -780,13 +816,15 @@ local function processar_um(k, it, agora, tp, caiu)
         if minha_cena then return end
         local hp = ler_hp(c)
         local atual = hp and ler_vida(hp)
+        local espera = vida_espera(s, agora)
+        if espera then atual = nil end
         local gd, gm = it.g or (it.hp and it.hp <= 0 and 1 or 0), vezes(id)
         -- v6: o meu tiro pode ter comecado a troca neste mesmo quadro: olha antes de aceitar uma morte ou um dano que mataria
         if atual and atual > 0 and coop_fases and not s.trocando and (it.du or it.tr or (it.f or 0) ~= (s.f or 0) or (it.hp or 1) <= 0 or it.dd ~= s.dd_dele[k]) and coop_fases.tem(s, c) then
             coop_fases.olhar(s, c, atual, agora)
         end
         local difere, na_nova = false, false
-        if (it.hp or 0) > 0 and gd >= gm then difere, na_nova = outra_fase(k, s, c, it, atual, agora, caiu) end
+        if not espera and (it.hp or 0) > 0 and gd >= gm then difere, na_nova = outra_fase(k, s, c, it, atual, agora, caiu) end
         local mata = false
         if atual and atual > 0 and it.hp then
             if it.hp <= 0 then
@@ -802,7 +840,7 @@ local function processar_um(k, it, agora, tp, caiu)
         end
         -- dano somado: cada jogador manda quanto dano ELE deu no total (dd); a diferenca de cada um entra uma vez so
         local dd_delta = nil
-        if type(it.dd) == "number" then
+        if type(it.dd) == "number" and not espera then
             local ja = s.dd_dele[k]
             if ja and it.dd >= ja then dd_delta = it.dd - ja end
             s.dd_dele[k] = it.dd
@@ -1055,7 +1093,7 @@ local function morrendo(s, c) -- esta tocando alguma animacao de morte?
 end
 -- morto pelo parceiro: confere que o jogo daqui terminou a morte; se ele continua agindo, da o golpe de verdade
 local function conferir_morto(id, s, c, hp)
-    if s.proc or minha_cena then return end -- v98: nada de golpe nem de tirar do jogo no meio de uma cutscene
+    if s.proc or minha_cena or minha_pausa or os.clock() - (s.desde or 0) < NASCENDO then return end -- v98: nada de golpe nem de tirar do jogo no meio de uma cutscene
     local dq = frame - s.morto_em
     if dq > 10 and dq % 5 == 0 then s.proc = morte_processada(c); if s.proc then return end end
     if (s.mx or 0) >= GRANDE or s.chefe then
@@ -1086,7 +1124,8 @@ local function conferir_morto(id, s, c, hp)
             end
         elseif g.n >= 3 and os.clock() - g.t > 3 and not s.resolvido and not s.preso then
             -- nem o golpe resolveu e ele continua agindo: sai do jogo, para nao ficar um morto andando
-            if not morrendo(s, c) then s.resolvido = true; pcall(function() c:call("eliminate") end); sumiram = sumiram + 1 end
+            -- v115: agarrado em voce (ou com voce caido do lado), sumir com ele deixava o seu personagem preso no golpe
+            if not morrendo(s, c) and not junta.em_cima(c) then s.resolvido = true; pcall(function() c:call("eliminate") end); sumiram = sumiram + 1 end
         end
     end
 end
@@ -1344,7 +1383,8 @@ local function quadro()
             if dq == 0 or dq == 5 or dq == 15 or dq == 30 or dq == 60 or dq == 120 then anotar_queda(id, s, c, dq) end
             if s.morto_remoto and not s.resolvido and not s.chefe and not minha_cena and agora - s.morto_remoto > 1.5 then
                 if not s.proc and not morte_processada(c) then
-                    if cfg.sumir then pcall(function() c:call("eliminate") end); sumiram = sumiram + 1; s.resolvido = true end
+                    if cfg.sumir and em_cima(c) then -- v115: agarrado em voce: espera soltar
+                    elseif cfg.sumir then pcall(function() c:call("eliminate") end); sumiram = sumiram + 1; s.resolvido = true end
                 else caidos = caidos + 1; s.resolvido = true end
             end
         else
@@ -1425,13 +1465,14 @@ local function chao_de(bu) -- o GroundAdsorber deste corpo, ja pronto para usar;
 end
 local tem_warp = {} -- por tipo de corpo
 local function levar_corpo(s, c, x, y, z, agora, ja)
-    if s.sem_corpo or not CONSERTOS.corpo then return false end
+    if s.sem_corpo or not CONSERTOS.corpo or agora - (s.desde or agora) < NASCENDO then return false end
     if lev_q ~= frame then lev_q, lev_n = frame, 0 end
     if lev_n >= 6 and not ja then return false end -- area cheia que acabou de carregar: o resto vai nos quadros seguintes
     lev_n = lev_n + 1
     local ok, feito = pcall(function()
         local bu = c:get_field("_BodyUpdater")
-        if not bu or not ler_go(c) then return false end
+        local go = ler_go(c)
+        if not bu or not go or not go_vivo(go) then return false end
         local td = bu:get_type_definition()
         local n = td:get_full_name()
         if tem_warp[n] == nil then tem_warp[n] = td:get_method("warpPosition") ~= nil end
@@ -1824,7 +1865,7 @@ end)
 local function zerar()
     S, G, G2, por_id, todos_ctx, repetidos, mortos_por_lugar = {}, {}, {}, {}, {}, {}, {}
     foguete, no_golpe = {}, nil
-    fichas, modelo_por_go, modelo_geral, vivos_agora, mortos = {}, {}, nil, {}, {}
+    fichas, modelo_por_go, modelo_geral, modelo_tipo, vivos_agora, mortos = {}, {}, nil, {}, {}, {}
     do_jogador = { {}, {}, {}, {} }
     ultimo_t, resetado_em = nil, os.clock()
     meus, dele, danos, caidos, sumiram = 0, 0, 0, 0, 0

@@ -202,7 +202,7 @@ static class Diagnostico
         if (!Receptor.PcLigado())
         {
             if (Receptor.Hospedando || d == null) { Lig = "esperando"; if (SteamPonte.ParceiroNaSala) Dica = "ligando"; else if (d != null) Dica = "saiu"; else if (SteamPonte.Ativa) Dica = "steam"; return; }
-            if (SteamPonte.Ativa) { Lig = "sem_resposta"; Dica = "steam"; return; }
+            if (SteamPonte.Ativa) { Lig = "sem_resposta"; Dica = SteamPonte.Porque == "" ? "steam" : "steam_" + SteamPonte.Porque; return; }
             string ip = d.Address.ToString();
             Lig = "sem_resposta";
             if ((", " + MeusIps + ",").Contains(", " + ip + ",")) Lig = "seu_ip";
@@ -278,6 +278,10 @@ static class Diagnostico
                 switch (Dica)
                 {
                     case "steam": return T("Conexao: ligando com o parceiro pela Steam...", "Connection: connecting to your partner through Steam...");
+                    case "steam_saiu": return T("Conexao: quem hospedava saiu da sala ou fechou o jogo. Quando a sala abrir de novo, voce entra sozinho.",
+                        "Connection: the host left the room or closed the game. When the room opens again, you join on your own.");
+                    case "steam_falhou": return T("Conexao: a Steam ainda nao conseguiu ligar os dois PCs. O motivo aparece no F10, na aba Conexao.",
+                        "Connection: Steam still couldn't connect the two PCs. F10, Connection tab, shows why.");
                     case "radmin": return T("Conexao: o IP e do Radmin, mas o Radmin VPN esta desligado neste PC. Ligue e entre na mesma rede do parceiro.",
                         "Connection: that is a Radmin IP, but Radmin VPN is off on this PC. Turn it on and join the same network as your partner.");
                     case "casa": return T("Conexao: sem resposta. Esse IP e de rede de casa e so funciona na mesma casa. Peca o que comeca com 26.",

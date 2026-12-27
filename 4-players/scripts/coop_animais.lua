@@ -195,6 +195,8 @@ local function golpear(a)
         local info = sdk.create_instance("chainsaw.HitController.DamageInfo"):add_ref()
         info:call("copy(chainsaw.HitController.DamageInfo)", modelo)
         if not coop_tiro_conferir or not coop_tiro_conferir(info) then error("tiro velho") end
+        pcall(function() info:call("set_ChildHitController", nil) end) -- v115: e do corpo que levou o tiro copiado
+        if coop_tiro_completo and not coop_tiro_completo(info) then modelo, modelo_de = nil, nil; error("tiro sem dados") end
         pcall(function() info:call("set_Damage", math.max(info:call("get_Damage") or 0, 999)) end)
         pcall(function() info:call("set_IsKill", true) end)
         pcall(function() info:set_field("<DamageGameObject>k__BackingField", a.o:call("get_GameObject")) end)
@@ -230,10 +232,114 @@ local function aplicar(id, x, z)
 end
 function coop_animais_aplicar(id, x, z) return aplicar(id, x, z) end -- para teste
 
+-- v115: cobra (Ch8g2z0, KindID 81107). O jogo trata ela como inimigo, e ate a v71 o coop_inimigos zerava a vida dela no outro jogo e
+-- ficava forcando uma animacao de queda de gente a cada 10 quadros. So zerar a vida nao faz a cobra morrer (ela so morre recebendo um
+-- golpe), entao ela continuava viva por dentro, a animacao recomecava sem parar e o som junto. Por isso ela saiu do co-op na v72.
+-- Agora ela continua fora do coop_inimigos (posicao, acao e vida sao de cada jogo) e so a MORTE vem para ca, como a dos ratos: um golpe de
+-- verdade, uma vez, pelo caminho do jogo. Nunca mexe na vida nem na animacao dela. O corpo vira o item dela em cada jogo.
+local COBRA = 81107
+local cobras, cobra_golpe = {}, {} -- codigo -> { c, desde, viva }; codigo -> golpes que ela ja levou daqui
+local T_HIT, cobra_erro
+local function ler_cobras()
+    local l = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("get_EnemyContextList")
+    local agora, tem = os.clock(), {}
+    for i = 0, (l and l:call("get_Count") or 0) - 1 do
+        local c = l:call("get_Item", i)
+        if c and c:call("get_KindID") == COBRA then
+            local id = c:call("get_SpawnerID")
+            id = id and "c:" .. id:call("ToString()")
+            local hp = id and c:call("get_HitPoint")
+            if hp then
+                local viva = (hp:call("get_CurrentHitPoint") or 0) > 0
+                local e = cobras[id]
+                if not e or e.c:get_address() ~= c:get_address() or viva and not e.viva then e = { desde = agora, viva = viva, inicio = viva } end
+                e.c, e.hp = c, hp
+                if e.viva and not viva then -- morreu agora
+                    e.viva = false
+                    if e.inicio and not (aplicado[id] and agora - aplicado[id] < 5) then
+                        seq = seq + 1
+                        saida[#saida + 1] = { n = seq, id = id, t = agora }
+                        enviadas = enviadas + 1
+                        L("voce: cobra " .. id .. " morreu")
+                    end
+                    if ligado then pendentes[id] = nil end
+                end
+                tem[id] = e
+            end
+        end
+    end
+    cobras = tem
+end
+local function preso() -- agarrado ou no meio de uma cena: a cobra espera
+    local ok, v = pcall(function()
+        local p = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPlayerContextRef")
+        return p:call("get_IsJacked") == true or p:call("get_IsEventLocked") == true or sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true
+    end)
+    return not ok or v
+end
+-- nil = ainda nao deu (fica pendente e tenta de novo a cada 2 s)
+local function matar_cobra(id)
+    local e = cobras[id]
+    if not e then return nil end
+    if not e.viva then return "ja estava morta" end
+    if os.clock() - e.desde < 1.5 or preso() then return nil end
+    if (cobra_golpe[id] or 0) >= 3 then return "nao aceitou o golpe: fica como esta" end
+    if modelo_velho() then modelo, modelo_de = nil, nil end
+    if not modelo then return nil end -- ainda nao houve nenhum tiro aqui para copiar
+    local go = e.c:call("get_BodyGameObject")
+    if not go or coop_go_vivo and not coop_go_vivo(go) then return nil end
+    T_HIT = T_HIT or sdk.typeof("chainsaw.HitController")
+    local hit = go:call("getComponent(System.Type)", T_HIT)
+    if not hit or hit:call("get_Setuped") ~= true or hit:call("get_Delegate") == nil then return nil end -- ainda nascendo
+    local info = sdk.create_instance("chainsaw.HitController.DamageInfo"):add_ref()
+    info:call("copy(chainsaw.HitController.DamageInfo)", modelo)
+    if not coop_tiro_conferir or not coop_tiro_conferir(info) or coop_tiro_completo and not coop_tiro_completo(info) then modelo, modelo_de = nil, nil; return nil end
+    pcall(function() info:call("set_ChildHitController", nil) end)
+    info:call("set_Damage", math.max(info:call("get_Damage") or 0, 999))
+    pcall(function() info:call("set_IsKill", true) end)
+    pcall(function() info:set_field("<DamageGameObject>k__BackingField", go) end)
+    aplicado[id], cobra_golpe[id] = os.clock(), (cobra_golpe[id] or 0) + 1
+    hit:call("callbackDamageHit(chainsaw.HitController.DamageInfo)", info)
+    if (e.hp:call("get_CurrentHitPoint") or 0) > 0 then aplicado[id] = nil; return nil end
+    e.viva = false
+    return "cobra morreu pelo golpe"
+end
+
 local function receber(k, id, x, z)
-    local ok, r = pcall(aplicar, id, x, z)
+    local ok, r = pcall(id:sub(1, 2) == "c:" and matar_cobra or aplicar, id, x, z)
     if ok and r then feitas = feitas + 1; L("P" .. k .. ": " .. id .. " -> " .. r)
     else pendentes[id] = { x, z, os.clock() }; L("P" .. k .. ": " .. id .. " -> pendente " .. (ok and "" or tostring(r))) end
+end
+
+-- v115: rato de missao do mercador. Cada um tem uma marca da historia que liga quando ele morre, e e ela que conta na missao. O estado das
+-- missoes vale para todos (coop_missoes.lua), entao quem entra depois ou volta de um save mais antigo pode ter a marca ligada e o rato vivo:
+-- depois de 6 s assim ele some, sem soltar item (a morte ao vivo chega antes, pelo aviso, e continua igual).
+local marca_do, marca_desde, marca_olhada = {}, {}, -99
+local function ratos_ja_contados()
+    if not ligado or os.clock() - marca_olhada < 1 then return end
+    marca_olhada = os.clock()
+    local sf = sdk.get_managed_singleton("chainsaw.ScenarioFlagManager")
+    for _, a in ipairs(animais()) do
+        if a.tipo == "GmMouse" and sf then
+            local ok, sim = pcall(function()
+                local g = marca_do[a.id]
+                if g == nil then
+                    g = a.o:call("get_DeadSetFlag")
+                    if not g or g:call("ToString()"):find("^0+%-0+%-") then g = false end
+                    marca_do[a.id] = g
+                end
+                return g and not morto(a) and sf:call("checkFlag(System.Guid)", g) == true
+            end)
+            if ok and sim then
+                marca_desde[a.id] = marca_desde[a.id] or os.clock()
+                if os.clock() - marca_desde[a.id] > 6 then
+                    marca_desde[a.id], anterior[a.id], aplicado[a.id] = nil, true, os.clock()
+                    sumir(a)
+                    L("rato " .. a.id .. " ja contava na missao: sumiu aqui tambem")
+                end
+            else marca_desde[a.id] = nil end
+        end
+    end
 end
 
 local function olhar()
@@ -261,8 +367,11 @@ re.on_frame(function()
     if quadro % 10 ~= 7 then return end
     local ok, e = pcall(function()
         local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
-        if not (cm and cm:call("getPlayerContextRef")) then anterior = {}; visto_vivo = {}; cache_q = -9999; return end
+        if not (cm and cm:call("getPlayerContextRef")) then anterior = {}; visto_vivo = {}; cache_q = -9999; cobras = {}; return end
         olhar()
+        ratos_ja_contados()
+        local okc, ec = pcall(ler_cobras)
+        if not okc and ec ~= cobra_erro then cobra_erro = ec; L("cobra: " .. tostring(ec)) end
         if #conferir > 0 then
             local resta = {}
             for _, c in ipairs(conferir) do
@@ -282,7 +391,7 @@ re.on_frame(function()
         -- pendentes: tenta de novo a cada 2 s (animal pode ter carregado)
         if quadro % 120 == 7 then
             for id, pe in pairs(pendentes) do
-                local ok2, r = pcall(aplicar, id, pe[1], pe[2])
+                local ok2, r = pcall(id:sub(1, 2) == "c:" and matar_cobra or aplicar, id, pe[1], pe[2])
                 if ok2 and r then pendentes[id] = nil; feitas = feitas + 1; L("pendente " .. id .. " -> " .. r)
                 elseif os.clock() - pe[3] > 900 then pendentes[id] = nil end -- desiste depois de 15 min
             end
@@ -325,6 +434,8 @@ L("script carregado")
 coop_ao_carregar = coop_ao_carregar or {}
 coop_ao_carregar[#coop_ao_carregar + 1] = function()
     anterior, visto_vivo, aplicado, pendentes, conferir = {}, {}, {}, {}, {}
+    marca_do, marca_desde = {}, {}
+    cobras, cobra_golpe = {}, {}
     modelo, modelo_de = nil, nil -- o tiro guardado aponta para objetos da partida anterior
     cache, cache_q = {}, -9999
 end

@@ -1,5 +1,5 @@
 RE4 COOP - ONLINE CO-OP FOR 2 PLAYERS
-Version v114 (.dll version), by Kovacs. For Resident Evil 4 (2023) on Steam.
+Version v116 (.dll version), by Kovacs. For Resident Evil 4 (2023) on Steam.
 
 There is no program to open any more. Everything runs inside the game.
 
@@ -15,7 +15,7 @@ PLAY
 2. Through Steam: one player opens F10 > Connection and invites the other, who accepts the invite.
    By IP: one player clicks Host and shares the IP shown in the menu. The other pastes it and clicks Join.
    From different houses, use Steam or a VPN such as Radmin VPN.
-3. Both players need this same version. RE4Coop-v114.exe also connects to it. Older versions and the 4-player version do not.
+3. Both players need this same version. RE4Coop-v116.exe also connects to it. Older versions and the 4-player version do not.
 4. If a player's game closes, that player opens it again and joins again. If the host's game closes, the host clicks Host or
    opens the Steam room again, and the partner joins again automatically.
 

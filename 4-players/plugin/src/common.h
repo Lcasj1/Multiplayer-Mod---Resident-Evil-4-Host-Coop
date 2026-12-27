@@ -20,8 +20,8 @@
 #include <string>
 #include <vector>
 
-// Same number as coop_versao in posicao.lua and as the RE4Coop-4P-v11 program: the two can play together.
-constexpr int kModVersion = 4011;
+// Same number as coop_versao in posicao.lua and as the RE4Coop-4P-v13 program: the two can play together.
+constexpr int kModVersion = 4013;
 constexpr int kPort = 27400;     // UDP port of the co-op
 constexpr int kMaxPlayers = 4;
 

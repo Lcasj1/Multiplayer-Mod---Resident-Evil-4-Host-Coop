@@ -8,12 +8,13 @@
 -- Ninguem fica preso: sem parceiro, com o parceiro numa versao antiga, sem sinal ha 3 s, fora da cena, ou se ele ja
 -- viu essa cena, tudo funciona como no jogo normal. As duas coisas usam as funcoes do proprio jogo
 -- (EventPauseSkipGuiBehavior: exitEvent, requestPause e requestResume, as mesmas do botao de pular e de pausar).
-local op = { votar = true, esperar = false }
+local op = { votar = true, esperar = false, esconder = false }
 pcall(function()
     local c = json.load_file("coop/cutscene.json")
     if c then
         if c.votar ~= nil then op.votar = c.votar == true end
         if c.esperar ~= nil then op.esperar = c.esperar == true end
+        if c.esconder ~= nil then op.esconder = c.esconder == true end
     end
 end)
 local TECLA = 0x75 -- F6
@@ -98,6 +99,19 @@ local function numa_cutscene()
         return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true and gui:call("getCurrEventType") == 1
     end)
     return ok and v
+end
+
+-- v115: esconder os parceiros enquanto a SUA cutscene toca (desligado de fabrica). Comeca so com uma cutscene de verdade e acaba no quadro
+-- em que o jogo diz que nao ha mais evento nenhum: pulada, terminada, morte, area nova, save carregado ou troca de personagem no meio.
+local escondendo, esc_q = false, -1
+function coop_esconder_parceiros()
+    if not op.esconder then escondendo = false; return false end
+    if esc_q == frame then return escondendo end
+    esc_q = frame
+    local ok, v = pcall(function() return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true end)
+    if not ok or not v then escondendo = false
+    elseif not escondendo then escondendo = numa_cutscene() == true end
+    return escondendo
 end
 
 local function em_comum(a, b)
@@ -489,6 +503,9 @@ function coop_cutscene_menu(U)
             GRUPO and TR("Basta um ligar: vale para todos. F6 começa sem esperar.", "If one of you turns it on, it works for everyone. F6 starts without waiting.")
             or TR("Basta um ligar: vale para os dois. F6 começa sem esperar.", "If one of you turns it on, it works for both. F6 starts without waiting."), op.esperar)
         if m then op.esperar = v; salvar() end
+        m, v = U.chave("cs_esconder", TR("Esconder os parceiros nas cutscenes", "Hide partners during cutscenes"),
+            TR("Só o seu personagem aparece na cena. Eles voltam quando ela acaba.", "Only your character shows in the scene. They come back when it ends."), op.esconder)
+        if m then op.esconder = v; salvar() end
         if not op.esperar and grupo().liga then U.info(GRUPO and TR("Alguém do grupo ligou a espera: ela está valendo.", "Someone in the group turned waiting on: it is active.") or TR("Seu parceiro ligou a espera: ela está valendo.", "Your partner turned waiting on: it is active.")) end
     end)
 end

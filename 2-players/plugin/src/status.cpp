@@ -105,7 +105,7 @@ void work_out(const std::string& mode) {
         l = "esperando";
         h = steam::someone_in_room() ? "ligando" : net::has_partner() ? "saiu" : steam::active() ? "steam" : "";
     }
-    else if (steam::active()) { l = "sem_resposta"; h = "steam"; }
+    else if (steam::active()) { l = "sem_resposta"; h = *steam::why_not() ? std::string("steam_") + steam::why_not() : "steam"; }
     else {
         const uint32_t ip = net::partner_ip();
         const int64_t w = net::waiting_ms();

@@ -1,4 +1,4 @@
-# RE4 Coop for up to 4 players (4P v11, .dll version)
+# RE4 Coop for up to 4 players (4P v13, .dll version)
 
 Online co-op for up to 4 players in Resident Evil 4 (2023, Steam). This version has no program to run: players extract a zip into
 the game folder, open the game and press F10.
@@ -40,7 +40,7 @@ On Ubuntu 24.04 (or WSL), from the root of the repository:
 sudo apt install g++-mingw-w64-x86-64-posix cmake
 cmake -S 4-players/plugin -B build -DCMAKE_TOOLCHAIN_FILE=mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-python3 4-players/package/make_zip.py build/re4_coop_4p.dll dinput8.dll RE4Coop-4P-v11-dll.zip
+python3 4-players/package/make_zip.py build/re4_coop_4p.dll dinput8.dll RE4Coop-4P-v13-dll.zip
 ```
 
 This gives the same `re4_coop_4p.dll` that players download, byte for byte. The hash is in
@@ -51,12 +51,12 @@ Visual Studio 2022 also builds the plugin (`cmake -S 4-players/plugin -B build -
 
 ## Compatibility
 
-Everyone in the session needs 4P v11, either this .dll version or `RE4Coop-4P-v11.exe`; the two connect to each other. It does not
-connect to 4P v10 or older, nor to the 2-player versions.
+Everyone in the session needs 4P v13, either this .dll version or `RE4Coop-4P-v13.exe`; the two connect to each other. It does not
+connect to 4P v12 or older, nor to the 2-player versions.
 
 ## The program version
 
-[`exe-version`](exe-version) has the source of `RE4Coop-4P-v11.exe`, the console program that did the same job from outside the
+[`exe-version`](exe-version) has the source of `RE4Coop-4P-v13.exe`, the console program that did the same job from outside the
 game. It uses the scripts of this folder, except for the three in `exe-version/scripts`. To build it, copy REFramework's
 `dinput8.dll` into `third_party/REFramework/` at the root of the repository and run in `4-players/exe-version`:
 
@@ -69,12 +69,25 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - Checked in simulations with 4 players: the real plugin and the real network script, by IP and through a stand-in for Steam, .dll
   and program versions mixed, a player or the host closing the game and coming back, networks that drop large packets.
 - Not checked yet: the .dll version in a real game with 2 or more PCs.
-- Known problem: one player's game closed during a 4P v11 session. The cause has not been found, and it can be in this version too.
+- Known problem: one player's game closed during a 4P v11 session. 4P v12 fixes the most likely cause; it still has to be confirmed in play.
 
 Back up your saves before trying it.
 
 ## Changes
 
+- 4P v13
+  - An item you give to a friend falls on the floor and everyone sees it. Whoever picks it up first keeps it.
+  - A small panel opens by itself next to the case to give ammo, healing items, gunpowder, resources and grenades.
+  - Marker of each friend on the game's map, and a small square minimap that can be turned off or moved in F10 > Display.
+  - Ashley has no distance limit any more: she goes with whoever called her last.
+  - The notices about story items are no longer written on the screen. The list is in F10 > Game.
+- 4P v12
+  - Story keys, items, doors, levers and puzzles count for everyone, also for who joins later or loads an older save.
+  - One Ashley for everyone. In the part where you play as her, one for each player.
+  - Merchant requests count for everyone, and the snake no longer repeats its sound.
+  - Crash fixes for random enemies, and for scenes that start with the case, the map or Esc open during online play without pause.
+  - The menu says why the PCs do not connect, and players come back by themselves when the host opens the room again.
+  - Leon's High hair shows for the others. Option to hide the other players in cutscenes.
 - 4P v11, .dll version: the program became a plugin inside the game. In the scripts, only the menu messages about the program changed.
 - 4P v11: characters no longer flicker when someone changes character or outfit; animations of another character no longer get
   stuck; who the enemies go after works again as in 4P v8, so a player who arrives late finds the enemies there; in fly mode the mouse

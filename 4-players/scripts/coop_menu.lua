@@ -105,6 +105,7 @@ local function ac(a, m) m = m or 1; return rgba(math.min(255, A[1] * m), math.mi
 
 local F_FORTE, F_MEDIA = nil, nil
 pcall(function() F_FORTE = imgui.load_font("coop_placa_b.ttf", 18); F_MEDIA = imgui.load_font("coop_placa_sb.ttf", 16) end)
+coop_fontes = { F_FORTE, F_MEDIA } -- v116: o painel da maleta (coop_mala.lua) usa as mesmas
 local D, S = nil, 1 -- lista de desenho e escala deste quadro
 
 local function ret(x, y, w, h, cor, r)
@@ -509,6 +510,8 @@ local function status_txt()
     elseif modo == "entrar" then
         if st.motivo == "cheio" then return TR("Sala cheia", "Session full"), VERMELHO end
         if st.motivo == "versao" then return TR("Versões diferentes", "Different versions"), VERMELHO end
+        if st.h == "steam_saiu" then return TR("Quem hospeda saiu", "The host left"), VERMELHO end
+        if st.h == "steam_falhou" then return TR("Não conectou ainda", "Not connected yet"), VERMELHO end
         if st.d == "sem_resposta" and st.h and st.h ~= "" and st.h ~= "steam" or st.d == "seu_ip" then return TR("Sem resposta", "No answer"), VERMELHO end
         if n > 1 then return TR("Conectado", "Connected") .. "  " .. n .. "/4", VERDE end
         return TR("Conectando...", "Connecting..."), AMARELO
@@ -590,6 +593,8 @@ local function falta_para_conectar()
     elseif d == "seu_ip" then return TR("Esse IP é o deste PC. Use o IP de quem hospeda.", "That IP is this PC's own. Use the host's IP.")
     elseif d == "sem_resposta" then
         if h == "steam" then return TR("Ligando com quem hospeda pela Steam...", "Connecting to the host through Steam...") end
+        if h == "steam_saiu" then return TR("Quem hospedava saiu da sala ou fechou o jogo.", "The host left the room or closed the game.") end
+        if h == "steam_falhou" then return TR("A Steam ainda não conseguiu ligar os dois PCs. O motivo está na aba Conexão.", "Steam still couldn't connect the two PCs. The Connection tab shows why.") end
         if h == "radmin" then return TR("Esse IP é do Radmin, mas o Radmin VPN está desligado neste PC. Ligue e entre na mesma rede dos outros.", "That's a Radmin IP, but Radmin VPN is off on this PC. Turn it on and join the same network as the others.")
         elseif h == "casa" then return TR("Sem resposta. Esse IP é de rede de casa e só funciona na mesma casa. Peça o que começa com 26.", "No answer. That's a home network IP and only works in the same house. Ask for the one that starts with 26.")
         elseif h == "responde" then return TR("O PC de quem hospeda está na rede, mas o jogo dele não respondeu. Ele precisa estar com o jogo aberto, nesta mesma versão do mod, e clicar em Hospedar. Se já fez isso, o Firewall do Windows dele pode estar bloqueando.", "The host's PC is on the network, but their game didn't answer. They need the game open with this same version of the mod, and to click Host. If they already did, their Windows Firewall may be blocking it.")
@@ -714,12 +719,23 @@ end
 local function motivo_txt(m)
     if m == 1 then return TR("o outro PC demorou demais para responder", "the other PC took too long to answer")
     elseif m == 2 or m == 1002 then return TR("ligou, mas nada chegou do outro lado", "it connected, but nothing arrived from the other side")
+    elseif m == 1003 then return TR("quem hospeda ainda não viu você na sala", "the host hasn't seen you in the room yet")
+    elseif m == 1004 then return TR("a sala está cheia", "the room is full")
     elseif m == 5003 then return TR("o outro PC parou de responder", "the other PC stopped answering")
     elseif m == 5008 then return TR("a Steam não conseguiu juntar os dois PCs", "Steam couldn't bring the two PCs together")
     elseif m == 5009 then return TR("o roteador ou o firewall bloqueou", "the router or the firewall blocked it")
     elseif m >= 3000 and m < 4000 then return TR("a Steam deste PC está sem rede", "Steam on this PC is offline")
     elseif m >= 1000 and m < 2000 then return TR("o outro lado recomeçou", "the other side started over") end
     return TR("a Steam encerrou a ligação", "Steam ended the connection")
+end
+-- a Steam deste PC sem rede: nenhum convite funciona ate ela voltar
+local function info_rede_steam()
+    if sv.off then info(TR("A Steam deste PC está sem rede ou no modo offline. O convite só funciona com ela conectada.", "Steam on this PC is offline. Invites only work while it's connected."), AMARELO)
+    elseif (tonumber(sv.rd) or 100) < 0 then info(TR("A Steam deste PC ainda não chegou aos servidores dela.", "Steam on this PC hasn't reached its servers yet."), AMARELO) end
+end
+local function info_o_que_fazer()
+    info(TR("O que tentar: os dois na mesma versão do mod. Quem hospeda fecha a sala, abre de novo e convida outra vez. Se continuar, usem o IP com o Radmin VPN.",
+        "What to try: both on the same version of the mod. The host closes the room, opens it again and sends a new invite. If it stays like this, use the IP with Radmin VPN."))
 end
 -- pede dois cliques: este botao aparece no lugar do Entrar, e um clique repetido tirava o jogador da sala
 local desligar_ate = 0
@@ -757,10 +773,22 @@ local function cartao_steam()
                 if a.rota == "direta" then info(TR("Caminho: direto entre os dois PCs.", "Route: direct between the two PCs."))
                 elseif a.rota and a.rota ~= "" then info(TR("Caminho: servidor da Steam em ", "Route: Steam server in ") .. a.rota .. ".") end
             else
-                info(TR("Ligando com quem hospeda pela Steam...", "Connecting to the host through Steam..."))
+                if not a and sv.pq == "saiu" then
+                    info(TR("Quem hospedava saiu da sala ou fechou o jogo.", "The host left the room or closed the game."), AMARELO)
+                    info(TR("Quando a sala abrir de novo, você entra sozinho. Se chegar outro convite, aceite.", "When the room opens again, you'll join on your own. If you get another invite, accept it."))
+                elseif st.motivo == "cheio" or st.motivo == "versao" then
+                    info(st.motivo == "cheio" and TR("Os PCs se ligaram, mas a sessão já está cheia.", "The PCs connected, but the session is already full.")
+                        or TR("Os PCs se ligaram, mas as versões do mod são diferentes.", "The PCs connected, but the mod versions are different."), AMARELO)
+                else info(TR("Ligando com quem hospeda pela Steam...", "Connecting to the host through Steam...")) end
+                info_rede_steam()
+                if sv.cs ~= "" and not (a and a.rx) then -- convite novo enquanto este nao conecta
+                    info(sv.cn .. TR(" chamou você para jogar.", " invited you to play."), VERDE)
+                    if botoes({ { "s_ac", TR("Entrar", "Join"), "cheio" } }) then pedir_steam("entrar", sv.cs) end
+                end
                 if a and (a.mt or 0) ~= 0 then
                     info(TR("A última tentativa caiu: ", "The last attempt dropped: ") .. motivo_txt(a.mt) .. " (" .. a.mt .. ").", AMARELO)
                     info(TR("O mod tenta de novo sozinho, trocando o caminho a cada vez. Tentativa ", "The mod keeps retrying on its own, switching routes each time. Attempt ") .. (a.tn or 1) .. ".")
+                    if sv.pq == "falhou" then info_o_que_fazer() end
                 end
             end
             botao_desconectar(TR("Desconectar", "Disconnect"), TR("Clique de novo para confirmar", "Click again to confirm"))
@@ -772,7 +800,12 @@ local function cartao_steam()
             local c = botoes({ { "s_ac", TR("Entrar", "Join"), "cheio" }, { "s_nao", TR("Agora não", "Not now") } })
             if c == "s_ac" then pedir_steam("entrar", sv.cs) elseif c == "s_nao" then pedir_steam("recusar") end
         end
-        if sv.f ~= "" then
+        info_rede_steam()
+        if sv.f == "bateu" then
+            info((sv.fn or "") .. TR(" entrou na sala e saiu sem conectar. Quase sempre é outra versão do mod: a de 2 jogadores ou uma mais antiga.", " joined the room and left without connecting. It's almost always another version of the mod: the 2-player one or an older one."), AMARELO)
+        elseif sv.f == "outra2p" then
+            info(TR("Essa sala é da versão de 2 jogadores, e a sua é a de 4. Todos precisam da mesma.", "That room is from the 2-player version, and yours is the 4-player one. Everyone needs the same one."), AMARELO)
+        elseif sv.f ~= "" then
             info(sv.f == "cheia" and TR("A sala já está com quatro pessoas.", "That room already has four people.")
                 or sv.f == "sumiu" and TR("Essa sala não existe mais. Peça um convite novo.", "That room no longer exists. Ask for a new invite.")
                 or sv.f == "outra" and TR("Essa sala é de outra versão do mod. Todos precisam da mesma versão.", "That room is from another version of the mod. Everyone needs the same version.")
@@ -788,11 +821,16 @@ local function cartao_steam()
                 if a.rx and a.rota == "direta" then info(a.n .. TR(": conectado, direto entre os dois PCs.", ": connected, direct between the two PCs."), VERDE)
                 elseif a.rx then info(a.n .. TR(": conectado pela Steam.", ": connected through Steam.") .. (a.rota and a.rota ~= "" and " " .. TR("Caminho: servidor da Steam em ", "Route: Steam server in ") .. a.rota .. "." or ""), VERDE)
                 elseif (a.mt or 0) ~= 0 then info(a.n .. TR(": tentando de novo, ", ": retrying, ") .. motivo_txt(a.mt) .. " (" .. a.mt .. ").", AMARELO)
+                    if (a.tn or 1) >= 4 then info_o_que_fazer() end
                 else info(a.n .. TR(": ligando...", ": connecting...")) end
             end
             if #ps == 0 then
                 info(sv.sala and TR("Sala aberta. Falta alguém aceitar o convite.", "Room open. Someone still has to accept the invite.")
                     or TR("Abrindo a sala...", "Opening the room..."), sv.sala and VERDE or nil)
+                if sv.sala and (sv.u or ""):sub(-3) == ":ok" then
+                    info(TR("Se ele já aceitou e não aparece aqui: ele precisa estar com o jogo aberto e com esta mesma versão do mod. Depois, em F10 > Conexão, ele clica em Entrar.",
+                        "If they accepted and don't show up here: they need the game open with this same version of the mod. Then they click Join in F10 > Connection."))
+                end
             end
         end
         if h and math.max(n_ligados(), 1 + #ps) >= 4 then
@@ -924,6 +962,7 @@ local function aba_parceiro()
         end
     end
     if n == 0 then cartao("par_nada", TR("Jogadores", "Players"), function() info(TR("Ninguém na fase com você agora.", "Nobody is in the level with you right now.")) end) end
+    if coop_largar_menu then coop_largar_menu(U) end -- v115
     cartao("par_placa", TR("Nome em cima da cabeça", "Name above their head"), function()
         local o = coop_placa_op
         local m, v = chave("pl1", TR("Mostrar o nome", "Show the name"), nil, o.mostrar); if m then o.mostrar = v; salvar_menu() end
@@ -975,6 +1014,7 @@ local function aba_jogo()
     if coop_limbo_menu then coop_limbo_menu(U) end
     if coop_fogo_amigo_menu then coop_fogo_amigo_menu(U) end
     if coop_reviver_menu then coop_reviver_menu(U) end
+    if coop_ashley_menu then coop_ashley_menu(U) end -- v115
     if coop_partilha_menu then coop_partilha_menu(U) end
     if coop_mundo_menu then coop_mundo_menu(U) end
     cartao("jog_chaves", TR("Chaves dos outros", "The others' keys"), function()
@@ -1015,8 +1055,8 @@ local function aba_jogo()
     end
     if coop_reset_agora then
         cartao("jog_reset", TR("Algo ficou estranho?", "Something looks off?"), function()
-            info(TR("Reinicia só o co-op: inimigos, boneco, sons e animais. Não mexe no seu save nem nas opções.", "Restarts only the co-op: enemies, body, sounds and animals. Your save and options stay as they are."))
-            if botoes({ { "reset", TR("Reiniciar o co-op", "Restart the co-op") } }, 2) then coop_reset_agora() end
+            info(TR("Faz o papel do Reset scripts, só no co-op: inimigos, boneco, sons e animais. Não mexe no seu save nem nas opções.", "Works as Reset scripts, only for the co-op: enemies, body, sounds and animals. Your save and options stay as they are."))
+            if botoes({ { "reset", TR("Reiniciar o co-op (Reset scripts)", "Restart the co-op (Reset scripts)") } }, 1) then coop_reset_agora() end
         end)
     end
 end
@@ -1033,6 +1073,7 @@ local function aba_inimigos()
     if coop_armas_menu then coop_armas_menu(U) end
     if coop_itens_aleatorios_menu then coop_itens_aleatorios_menu(U) end
     if coop_partilha_menu_itens then coop_partilha_menu_itens(U) end
+    if coop_missoes_menu then coop_missoes_menu(U) end
     if coop_reviver_menu_tempo then coop_reviver_menu_tempo(U) end
 end
 
@@ -1059,6 +1100,7 @@ local function aba_tela()
         local c = botoes(l, 4, 32)
         if c and c ~= coop_idioma then coop_idioma = c; medidas, quebras = {}, {}; salvar_menu() end
     end)
+    if coop_mapa_menu then coop_mapa_menu(U) end -- v115: mapa e minimapa (coop_mapa.lua)
     cartao("tel_hud", TR("Na tela do jogo", "On the game screen"), function()
         local m, v = chave("hudl", TR("Mostrar distância e ping", "Show distance and ping"), TR("A linha no canto de cima.", "The line in the top corner."), coop_hud_linha)
         if m then coop_hud_linha = v; salvar_menu() end

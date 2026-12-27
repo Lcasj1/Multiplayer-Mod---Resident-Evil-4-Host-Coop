@@ -57,6 +57,9 @@ local function contar_lugares()
 end
 local function repetida(v) return (lugares_de[v] or 0) > 1 end
 local recebendo_lugar = false
+-- v115: os itens da campanha que estao na lista do coop_historia.lua vao por ESTADO (quem entra depois recebe tambem). Aqui ficam a entrega,
+-- com o Leon parado, e os poucos que nao estao na lista
+local function da_historia(v) return coop_historia_item ~= nil and coop_historia_item(v) end
 pcall(function()
     sdk.hook(sdk.find_type_definition("chainsaw.DropItemContext"):get_method("addCount"), function(args)
         if recebendo_lugar or not ligado or not ids or sdk.to_int64(args[4]) & 1 == 0 then return end
@@ -66,7 +69,7 @@ pcall(function()
             local c = sdk.to_managed_object(args[2])
             local sc = c:get_field("_SaveCur")
             local v = sc and sc:get_field("ItemID")
-            if v and repetida(v) and coop_evento_mandar then
+            if v and repetida(v) and coop_evento_mandar and not da_historia(v) then
                 local cod = string.format("%X", math.floor(c:call("get_ID"):call("get_Code")) & 0xFFFFFFFF)
                 coop_evento_mandar("ck", cod, v)
                 L("peguei a chave repetida " .. v .. " do lugar " .. cod)
@@ -80,7 +83,17 @@ coop_evento_ao.ck = function(cod, v)
     for _, f in ipairs(fila_lugar) do if f.cod == cod then return end end
     fila_lugar[#fila_lugar + 1] = { cod = cod, id = v, em = os.clock(), prox = 0 }
 end
-function coop_itens_gastar(id) if ligado then fila_lugar[#fila_lugar + 1] = { gastar = id, em = os.clock(), prox = 0 } end end
+function coop_itens_gastar(id, historia)
+    if not ligado or da_historia(id) and not historia then return end -- dos da lista, quem faz a conta e o coop_historia.lua (gastar duas vezes tirava uma chave a mais)
+    if historia then for _, f in ipairs(fila_lugar) do if f.gastar == id then return end end end
+    fila_lugar[#fila_lugar + 1] = { gastar = id, em = os.clock(), prox = 0 }
+end
+function coop_itens_lugar(cod, v) coop_evento_ao.ck(cod, v) end
+function coop_itens_pedir(v, nome, k)
+    for _, f in ipairs(fila) do if f.v == v then return end end
+    fila[#fila + 1] = { v = v, nome = nome }
+    L("P" .. tostring(k) .. " ja tem " .. nome .. ": na fila")
+end
 local function controles()
     local inv = sdk.get_managed_singleton("chainsaw.InventoryManager")
     local out = {}
@@ -118,7 +131,8 @@ local function limpar_mapa(v, nome)
     end
     -- v60b: chave que existe em mais de um lugar (ex: chave pequena) e item repetido de verdade:
     -- cada uma e pega separado, entao nao tira nenhuma do mapa
-    if lugares > 1 then
+    -- v115: as da lista da historia so valem uma vez (a do chale existe em dois lugares, e a mesma chave): tira de todos
+    if lugares > 1 and not (da_historia(v) and v ~= 119244800) then
         L(string.format("mapa: %s existe em %d lugares, nao tirei", nome, lugares))
         return 0
     end
@@ -133,9 +147,16 @@ local function limpar_mapa(v, nome)
     return tirados
 end
 
+local function gerente_uso() return sdk.get_managed_singleton("chainsaw.ItemUseManager") end
 local function dar_item(v, nome)
     local inv = sdk.get_managed_singleton("chainsaw.InventoryManager")
-    if inv:call("getItemGetFlag", v) then
+    local tem = inv:call("getItemGetFlag", v)
+    -- v115: nas da historia vale a mochila (a marca "ja pego" fica ligada de uma campanha para a outra no jogo novo+)
+    if da_historia(v) then
+        local m = controles()["chave"]
+        tem = m and (m:call("getItemCountSum(chainsaw.ItemID)", v) or 0) > 0
+    end
+    if tem then
         local t = limpar_mapa(v, nome)
         return t > 0 and "ja tinha, tirei do mapa" or "ja tinha"
     end
@@ -149,13 +170,28 @@ local function dar_item(v, nome)
         local sc = c and c:get_field("_SaveCur")
         if sc and sc:get_field("ItemID") == v and (sc:get_field("Count") or 0) > 0 then achado = c; break end
     end
-    if not achado then return "nao achei essa chave no seu mapa" end
+    local todos = controles()
+    local c = todos["chave"]
+    if not c then return "sem inventario de chaves" end
+    if not achado then
+        if not da_historia(v) then return "nao achei essa chave no seu mapa" end
+        -- v115: largada por inimigo ou dada por uma cena: nao existe no chao daqui. O jogo tem um jeito proprio de repor uma chave que falta
+        -- (usa para a chave do Luis e a da moto aquatica): e ele que monta o item e poe na mochila
+        local info = sdk.create_instance("chainsaw.InventoryControllersInfo", true)
+        info:set_field("KeyItemInventoryController", c)
+        if todos["tesouro"] then info:set_field("TreasureInventoryController", todos["tesouro"]) end
+        gerente_uso():call("repareKeyItem(chainsaw.InventoryControllersInfo, chainsaw.ItemID)", info, v)
+        if (c:call("getItemCountSum(chainsaw.ItemID)", v) or 0) <= 0 then return "o jogo nao repos o item" end
+        pcall(function() inv:call("setItemGetFlag", v, true) end)
+        pegos[v] = true
+        if coop_historia_recebido then pcall(coop_historia_recebido, v) end
+        return "colocado em chave, reposto pelo jogo"
+    end
     local item = achado:call("generateItemData")
     if not item then return "o jogo nao montou o item" end
-    local c = controles()["chave"]
-    if not c then return "sem inventario de chaves" end
     local ok = c:call("pickupItem(chainsaw.Item)", item)
     if not ok then return "o jogo recusou" end
+    if coop_historia_recebido then pcall(coop_historia_recebido, v) end
     pegos[v] = true
     local t = limpar_mapa(v, nome)
     return t > 0 and "colocado em chave, tirei do mapa" or "colocado em chave"
@@ -193,6 +229,7 @@ local function atender_lugar()
                 end)
                 recebendo_lugar = false
                 pegos[f.id] = true
+                if r == "recebida" and coop_historia_recebido then pcall(coop_historia_recebido, f.id) end
                 L("chave do lugar " .. f.cod .. ": " .. tostring(r))
                 return
             elseif agora - f.em > 1800 then table.remove(fila_lugar, i); return end
@@ -218,7 +255,7 @@ re.on_frame(function()
             local sim = inv:call("getItemGetFlag", it.v) == true
             if sim and not pegos[it.v] then
                 pegos[it.v] = true
-                if base_ok and not recebidos[it.v] and not repetida(it.v) then
+                if base_ok and not recebidos[it.v] and not repetida(it.v) and not da_historia(it.v) then
                     meus_novos[#meus_novos + 1] = it.v
                     if #meus_novos > 30 then table.remove(meus_novos, 1) end
                     L("eu peguei " .. it.nome)
@@ -231,7 +268,7 @@ re.on_frame(function()
         if not ligado then return end
         for _, J in ipairs(coop_outros and coop_outros(3) or {}) do
             for _, v in ipairs(type(J.r.it) == "table" and J.r.it or {}) do
-                if not recebidos[v] then
+                if not recebidos[v] and not da_historia(v) then
                     -- v45: nao entrega na hora (entregar no meio de uma acao, como usar a manivela, crashou o jogo).
                     -- Fica na fila e entra com o Leon parado (ou no botao "Receber agora" do menu F10).
                     recebidos[v] = true
@@ -253,7 +290,14 @@ end)
 -- entra quando voce clica "Receber agora" no F10, com o Leon parado.
 function coop_itens_fila() return #fila end
 coop_itens_ultimo = nil
+-- v115: com o jogo sem pausa, a maleta, o mapa ou uma cena podem estar abertos com o mundo andando: nada entra nem sai da mochila agora
+local function mochila_ocupada()
+    if coop_menu_do_jogo_aberto and coop_menu_do_jogo_aberto() then return true end
+    local ok, v = pcall(function() return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true end)
+    return ok and v
+end
 function coop_itens_receber()
+    if mochila_ocupada() then return 0 end
     local entregues = 0
     local resto = {}
     for _, f in ipairs(fila) do
@@ -281,6 +325,7 @@ local parado_desde, quadro_auto, prox_auto = nil, 0, 0
 local function leon_parado(ctx)
     if coop_leon_pronto and not coop_leon_pronto(ctx) then return false end
     local function q(m) local ok, v = pcall(function() return ctx:call(m) end); return ok and v end
+    if mochila_ocupada() or q("get_IsJacked") == true then return false end
     if q("get_IsIdle") ~= true or q("get_IsGround") ~= true then return false end
     for _, m in ipairs({ "get_IsEventLocked", "get_IsTerrainAction", "get_IsMoveGimmickRide", "get_IsDoorPass", "get_IsDamaging",
         "get_IsHolding", "get_IsAiming", "get_IsLadder", "get_IsBoat", "get_IsWeaponChanging", "get_IsReloading", "get_IsTalkActing" }) do

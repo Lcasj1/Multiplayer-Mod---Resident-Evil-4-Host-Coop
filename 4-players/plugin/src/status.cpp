@@ -92,7 +92,7 @@ void work_out(const std::string& mode) {
         h = net::two_player_knocking() ? "2p" : steam::someone_in_room() ? "ligando" : net::had_company() ? "saiu" : steam::active() ? "steam" : "";
     }
     else if (net::refused()) l = "recusado";
-    else if (steam::active()) { l = "sem_resposta"; h = "steam"; }
+    else if (steam::active()) { l = "sem_resposta"; h = *steam::why_not() ? std::string("steam_") + steam::why_not() : "steam"; }
     else {
         const uint32_t ip = net::host_ip(); const std::string t = net::ip_text(ip);
         const int64_t w = net::waiting_ms();

@@ -55,6 +55,8 @@ local function menu_aberto()
     visto = ok and v
     return visto
 end
+-- v115: para os outros arquivos do mod: com a maleta, o mapa ou o Esc abertos e o jogo andando, nada de mexer no inventario nem no corpo
+function coop_menu_do_jogo_aberto() return menu_aberto() end
 local function pausar_de_verdade(porque)
     for a, x in pairs(pulados) do
         pulados[a] = nil
@@ -119,15 +121,21 @@ re.on_pre_application_entry("UpdateBehavior", function()
     local ok, perigo = pcall(function()
         local c = M.jogador()
         local hp = c:call("get_HitPoint")
+        local oke, ev = pcall(function() return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true or c:call("get_IsEventLocked") == true end)
+        if oke and ev then return true end
         return c:call("get_IsInGrappleDamage") == true or c:call("get_IsJacked") == true or hp:call("get_CurrentHitPoint") <= 0
     end)
-    if aberto and ok and perigo then pausar_de_verdade("agarrado ou morrendo com o menu aberto") end
+    if aberto and ok and perigo then pausar_de_verdade("evento, agarrado ou morrendo com o menu aberto") end
 end)
 
 coop_extras = coop_extras or {}
 coop_extras.nl = function() return op.ligado and 1 or 0 end
 coop_ao_carregar = coop_ao_carregar or {}
-coop_ao_carregar[#coop_ao_carregar + 1] = function() pulados = {}; if coop_reset_manual then falhou = false end end
+coop_ao_carregar[#coop_ao_carregar + 1] = function()
+    -- v115: com o menu ainda aberto, esquecer a pausa pulada deixava o fechar do menu terminar uma pausa que nunca comecou
+    if not (next(pulados) and menu_aberto()) then pulados = {} end
+    if coop_reset_manual then falhou = false end
+end
 function coop_online_menu(U)
     U.cartao("jog_online", TR("Jogo online", "Online game"), function()
         local h = do_host()

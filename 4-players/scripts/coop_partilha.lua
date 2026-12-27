@@ -473,6 +473,7 @@ local function pegou(c, add, tinha) -- o jogo vai tirar "-add" deste item porque
     if not id or not tem or tem <= 0 then return end
     local cid = c:call("get_ID")
     local cod, sobrou = codigo_de(cid), math.max(0, tem + add)
+    if coop_item_dado and cid:get_field("_Category") ~= 3 and coop_item_dado(cod) then return end -- v115: um amigo largou so para mim: nao e queda de todos
     if cid:get_field("_Category") == 3 or c:call("isLostItem") == true then
         local k = chave_do[cod]
         local s = k and sorteados[k]
@@ -512,7 +513,7 @@ local function verdade(a) return sdk.to_int64(a) & 1 == 1 end
 local function inteiro(a) local v = sdk.to_int64(a) & 0xFFFFFFFF; return v >= 0x80000000 and v - 0x100000000 or v end
 
 gancho("GmBase", "setGmFlag(System.Boolean, chainsaw.InteractTrigger, chainsaw.InteractActionArgs)", function(args)
-    if pausado or aplicando or not verdade(args[3]) then return end
+    if pausado or aplicando or not verdade(args[3]) or coop_historia_aplicando and coop_historia_aplicando() then return end
     tentar("caixa", function()
         local g = sdk.to_managed_object(args[2])
         local classe = g and CLASSE[g:get_type_definition():get_full_name()]
@@ -688,6 +689,7 @@ function TIPO.b(ev)
     if opcoes() & 1 == 0 then return end
     local cod, classe = ev[3], num(ev[4])
     if type(cod) ~= "string" or not CLASSES[classe or 0] then return end
+    if coop_historia_tem and coop_historia_tem(tonumber(cod, 16) or 0) then return end -- v115: peca da historia vai por estado (coop_historia.lua)
     pend_obj[cod] = { classe = classe, t = os.clock(), agora = true, k = ev.k }
 end
 -- v111: avisos de outros scripts (coop_mundo.lua: elevador e chuveiro), com a mesma garantia de chegar dos daqui
@@ -801,7 +803,7 @@ function TIPO.l(ev)
             if f and num(f:get_field("ItemID")) == id and num(f:get_field("Count")) == n then
                 local p, cod = c:call("getPosition"), codigo(c)
                 local d = (p.x - x) ^ 2 + (p.y - y) ^ 2 + (p.z - z) ^ 2
-                if d < d0 and not chave_do[cod] then melhor, quem, d0 = c, cod, d end
+                if d < d0 and not chave_do[cod] and not (coop_item_dado and coop_item_dado(cod)) then melhor, quem, d0 = c, cod, d end
             end
         end
     end

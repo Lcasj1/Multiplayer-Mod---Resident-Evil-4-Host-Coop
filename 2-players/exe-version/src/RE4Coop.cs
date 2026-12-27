@@ -13,14 +13,14 @@ using System.Collections.Generic;
 [assembly: AssemblyProduct("RE4 Coop (Multiplayer Mod - Resident Evil 4)")]
 [assembly: AssemblyCompany("Kovacs")]
 [assembly: AssemblyCopyright("Mod by Kovacs. Includes REFramework by praydog (MIT License).")]
-[assembly: AssemblyVersion("114.0.0.0")]
-[assembly: AssemblyFileVersion("114.0.0.0")]
-[assembly: AssemblyInformationalVersion("v114")]
+[assembly: AssemblyVersion("116.0.0.0")]
+[assembly: AssemblyFileVersion("116.0.0.0")]
+[assembly: AssemblyInformationalVersion("v116")]
 
 class RE4Coop
 {
     const int Porta = 27400;
-    const int Versao = 114; // a mesma do coop_versao no posicao.lua
+    const int Versao = 116; // a mesma do coop_versao no posicao.lua
     // v74: relogio do Windows em 1 ms (sem isso o Sleep do laco dormia ~15 ms e o pacote saia ate 15 ms atrasado)
     [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
     // Clicar dentro da janela preta (selecao rapida do Windows) parava o Console.WriteLine e, com ele, a conexao inteira.
@@ -226,62 +226,21 @@ class RE4Coop
         // O RE4Coop-Multi poe de novo quando for aberto.
         try { foreach (string f in Directory.GetFiles(auto, "coop_clone_j*.lua")) File.Delete(f); } catch { }
         try { File.Delete(Path.Combine(auto, Medidor)); } catch { } // o medidor comeca sempre desligado
-        // scripts do proprio mod que nao sao desta versao: continuariam rodando junto. So estes nomes, nunca os de outro mod. Nada se
-        // perde: vao para reframework\coop_guardados, e a versao que usa um deles poe de novo quando e aberta.
-        int sobras = 0;
-        foreach (string f in new[] { "coop_corrida.lua", "coop_clone_multi.lua", "coop_lobby.lua", "coop_teste.lua", "coop_dev.lua", "coop_dev_arm.lua" })
-        {
-            try
-            {
-                string p = Path.Combine(auto, f);
-                if (!File.Exists(p)) continue;
-                string bk = Path.Combine(jogo, @"reframework\coop_guardados");
-                Directory.CreateDirectory(bk);
-                string d = Path.Combine(bk, f);
-                if (File.Exists(d)) File.Delete(d);
-                File.Move(p, d); sobras++;
-            }
-            catch { }
-        }
-        if (sobras > 0) Console.WriteLine(sobras + T(" scripts de outras versoes sairam de cena (guardados em reframework\\coop_guardados).", " scripts from other versions were taken out (kept in reframework\\coop_guardados)."));
-        File.WriteAllBytes(Path.Combine(auto, "posicao.lua"), Recurso("posicao.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_clone3.lua"), Recurso("coop_clone3.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_inimigos.lua"), Recurso("coop_inimigos.lua"));
-        // v109: a segunda fase dos inimigos igual nos dois jogos
-        File.WriteAllBytes(Path.Combine(auto, "coop_fases.lua"), Recurso("coop_fases.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_spawns.lua"), Recurso("coop_spawns.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_flags.lua"), Recurso("coop_flags.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_menu.lua"), Recurso("coop_menu.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_itens.lua"), Recurso("coop_itens.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_portas.lua"), Recurso("coop_portas.lua"));
-        // v54: sons do parceiro e granadas
-        File.WriteAllBytes(Path.Combine(auto, "coop_som.lua"), Recurso("coop_som.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_granadas.lua"), Recurso("coop_granadas.lua"));
-        // v56: nome em cima do parceiro (placa) e as fontes dela; sem as fontes fica com a fonte padrao
-        File.WriteAllBytes(Path.Combine(auto, "coop_placa.lua"), Recurso("coop_placa.lua"));
-        // v58: puxar o parceiro travado (F5)
-        File.WriteAllBytes(Path.Combine(auto, "coop_puxar.lua"), Recurso("coop_puxar.lua"));
-        // v59: armadilhas de urso e bombas de laser iguais nos dois jogos
-        File.WriteAllBytes(Path.Combine(auto, "coop_armadilhas.lua"), Recurso("coop_armadilhas.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_animais.lua"), Recurso("coop_animais.lua"));
-        // v63: troca de personagem no meio do jogo
-        File.WriteAllBytes(Path.Combine(auto, "coop_troca.lua"), Recurso("coop_troca.lua"));
-        // v68: voo para sair do limbo (so funciona no host)
-        File.WriteAllBytes(Path.Combine(auto, "coop_voo.lua"), Recurso("coop_voo.lua"));
-        // v81: voltar sozinho do limbo, cutscenes em dupla e os textos em outros idiomas
-        File.WriteAllBytes(Path.Combine(auto, "coop_limbo.lua"), Recurso("coop_limbo.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_cutscene.lua"), Recurso("coop_cutscene.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_aleatorio.lua"), Recurso("coop_aleatorio.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_armas.lua"), Recurso("coop_armas.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_itens_aleatorios.lua"), Recurso("coop_itens_aleatorios.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_partilha.lua"), Recurso("coop_partilha.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_fogo_amigo.lua"), Recurso("coop_fogo_amigo.lua"));
-        File.WriteAllBytes(Path.Combine(auto, "coop_reviver.lua"), Recurso("coop_reviver.lua"));
-        // v111: seeds iguais em jogo novo, pecas do mod que ninguem usa mais, elevadores e manivelas, e o Verdugo
-        foreach (string f in new[] { "coop_0_semente.lua", "coop_0_pecas.lua", "coop_mundo.lua", "coop_verdugo.lua",
-            // v112: parede, bondinho e relogio; jogo sem pausa; movimentos de cada personagem
-            "coop_mundo2.lua", "coop_online.lua", "coop_movimentos.lua" }) File.WriteAllBytes(Path.Combine(auto, f), Recurso(f));
-        File.WriteAllBytes(Path.Combine(auto, "coop_idiomas.lua"), Recurso("coop_idiomas.lua"));
+        // v115: tudo o que e deste mod e nao e desta versao sai antes (scripts antigos, a versao em .dll, recados velhos). Ver Limpeza.cs
+        var meus = new List<string>();
+        foreach (string f in Assembly.GetExecutingAssembly().GetManifestResourceNames())
+            if (f.EndsWith(".lua") && f != Medidor) meus.Add(f);
+        int pidAberto; DateTime desdeAberto;
+        bool aberto = !string.IsNullOrEmpty(Diagnostico.PastaAberta(out pidAberto, out desdeAberto));
+        Limpeza.Resultado limpo = Limpeza.Rodar(jogo, meus, aberto);
+        if (limpo.Scripts > 0) Console.WriteLine(limpo.Scripts + T(" scripts de outras versoes sairam de cena (guardados em reframework\\coop_guardados).", " scripts from other versions were taken out (kept in reframework\\coop_guardados)."));
+        if (limpo.TinhaDll && !limpo.DllPresa) Console.WriteLine(T("A versao em .dll deste mod saiu da pasta do jogo (guardada em reframework\\coop_guardados): as duas nao podem rodar juntas.",
+            "The .dll version of this mod was taken out of the game folder (kept in reframework\\coop_guardados): the two can't run together."));
+        if (limpo.DllPresa) Console.WriteLine(T("ATENCAO: a versao em .dll deste mod esta em uso e nao deu para tirar. Feche o RE4, feche esta janela e abra de novo.",
+            "WARNING: the .dll version of this mod is in use and couldn't be taken out. Close RE4, close this window and open it again."));
+        else if (limpo.TinhaDll && aberto) Console.WriteLine(T("O RE4 esta aberto com a versao em .dll: feche o jogo e abra de novo.", "RE4 is running with the .dll version: close the game and open it again."));
+        if (limpo.Presos > 0) Console.WriteLine(T("ATENCAO: alguns scripts antigos nao sairam. Feche o RE4, feche esta janela e abra de novo.", "WARNING: some old scripts couldn't be taken out. Close RE4, close this window and open it again."));
+        foreach (string f in meus) File.WriteAllBytes(Path.Combine(auto, f), Recurso(f));
         try
         {
             string fontes = Path.Combine(jogo, @"reframework\fonts");
@@ -501,8 +460,11 @@ class RE4Coop
                         Match mm = Regex.Match(p, "\"modo\"\\s*:\\s*\"(\\w+)\"");
                         Match mi = Regex.Match(p, "\"ip\"\\s*:\\s*\"([0-9.]+)\"");
                         string novo = mm.Success ? mm.Groups[1].Value : "";
-                        if (novo == "hospedar" || novo == "parar" || (novo == "entrar" && mi.Success)) SteamPonte.Parar();
-                        if (novo == "hospedar") { Receptor.Hospedando = true; Receptor.destino = null; Receptor.Zerar(); modo = "hospedar"; Console.WriteLine(T("Hospedando: esperando o parceiro entrar.", "Hosting: waiting for your partner to join.")); }
+                        // a sala da Steam ja esta aberta: Hospedar nao pode fecha-la, ou quem recebeu o convite fica ligando para sempre
+                        bool jaHospeda = novo == "hospedar" && SteamPonte.Hospedando && Receptor.Hospedando;
+                        if ((novo == "hospedar" && !jaHospeda) || novo == "parar" || (novo == "entrar" && mi.Success)) SteamPonte.Parar();
+                        if (jaHospeda) { modo = "hospedar"; Diagnostico.Anotar("hospedar: a sala da Steam continua aberta"); }
+                        else if (novo == "hospedar") { Receptor.Hospedando = true; Receptor.destino = null; Receptor.Zerar(); modo = "hospedar"; Console.WriteLine(T("Hospedando: esperando o parceiro entrar.", "Hosting: waiting for your partner to join.")); }
                         else if (novo == "entrar" && mi.Success)
                         {
                             IPAddress a;

@@ -369,7 +369,7 @@ end)
 -- valendo (inimigos morriam sozinhos no jogo do parceiro). A campanha nova tem outro CampaignUniqueGuid.
 local campanha_vista = nil
 -- v92: numero da versao no pacote (campo vm), para avisar quando os dois jogadores estao em versoes diferentes
-coop_versao, coop_versao_txt = 4011, "4P v11 (v114)"
+coop_versao, coop_versao_txt = 4013, "4P v13 (v116)"
 local versao_desde, versao_avisada, versao_aviso_ate = nil, false, 0
 coop_extras = coop_extras or {}
 coop_extras.vm = function() return coop_versao end
@@ -559,6 +559,28 @@ local function filhos_arma(tr, pai, lista, nivel)
         f = f:call("get_Next")
     end
 end
+-- v115: com o cabelo em High, o jogo mostra os fios numa peca que o boneco nao consegue copiar, e a malha que sobra (final 21) e so o couro
+-- cabeludo: os outros viam o Leon careca. No boneco vai a do cabelo normal (final 20). So a lista que sai muda: na sua tela fica como esta.
+local COM_CABELO = { cha000 = true, cha100 = true, cha103 = true, cha200 = true, cha300 = true, cha800 = true }
+local function cabelo_dos_outros(lista)
+    local tem = {}
+    for _, p in ipairs(lista) do local b = p.m:match("(cha%d%d%d)_20%.mesh$"); if b then tem[b] = true end end
+    for i = #lista, 1, -1 do
+        local p = lista[i]
+        local raiz, b = p.m:match("^(.*/)21/(cha%d%d%d)_21%.mesh$")
+        if b and COM_CABELO[b] then
+            if tem[b] then table.remove(lista, i) -- os dois ligados: fica o de verdade
+            else
+                tem[b] = true
+                p.m, p.mt = raiz .. "20/" .. b .. "_20.mesh", raiz .. "20/" .. b .. "_20.mdf2"
+                p.pe, p.me, p.px, p.s, p.pj = nil, nil, nil, true, ""
+                p.lp, p.lr = { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0, 1.0 }
+            end
+        end
+    end
+    return lista
+end
+coop_cabelo_dos_outros = cabelo_dos_outros -- para teste
 function pecas_visiveis(tr)
     chamadas_visual = chamadas_visual + 1
     local lista = {}
@@ -575,6 +597,7 @@ function pecas_visiveis(tr)
         end
         f = f:call("get_Next")
     end
+    pcall(cabelo_dos_outros, lista)
     return lista
 end
 
@@ -789,7 +812,7 @@ re.on_frame(function()
                 end
                 -- nome em cima da cabeca (some de longe)
                 local po = coop_placa_op or {}
-                if po.mostrar ~= false and dist > 1.0 and dist < (po.dist or 60) then
+                if po.mostrar ~= false and not (coop_esconder_parceiros and coop_esconder_parceiros()) and dist > 1.0 and dist < (po.dist or 60) then
                     local cabeca = draw.world_to_screen(Vector3f.new(suave.x, suave.y + 2.05, suave.z))
                     if cabeca then
                         local nome = J.pos and J.nome or coop_nome_de(J.k)

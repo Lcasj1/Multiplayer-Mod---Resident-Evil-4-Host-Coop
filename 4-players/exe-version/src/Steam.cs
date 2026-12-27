@@ -95,7 +95,7 @@ static class SteamRede
     const ulong RE4 = 2050650;
     // porta virtual so do mod: o proprio re4.exe tambem conhece a rede da Steam, na mesma conta, e as conversas dos dois nao podem se misturar
     const int VIA = 2741; // a de 2 jogadores usa a 2740
-    const string MARCA = "re4coop", SELO = "4p11"; // so entra na sala quem usa a mesma versao
+    const string MARCA = "re4coop", SELO = "4p13"; // so entra na sala quem usa a mesma versao
     const int CONVIDADOS = 3;
 
     static IntPtr usuario, amigos, salas, rede, util, geral;
@@ -110,7 +110,7 @@ static class SteamRede
     static bool hospedando;                  // quero ter uma sala aberta
     static ulong sala, dono;                 // dono = quem hospeda, quando eu sou o convidado
     static ulong entrando; static long entrandoEm, criandoEm = -100000, procureiEm;
-    static bool criando;
+    static bool criando, semRede;
     static readonly List<ulong> convidar = new List<ulong>();
     static ulong eu;
     // Quem liga e sempre o convidado; quem hospeda so aceita.
@@ -121,6 +121,7 @@ static class SteamRede
         public volatile uint con;            // a ligacao de agora; 0 = nenhuma
         public long visto, entrou, abriu, abertaEm, proxima;
         public int estado, motivo, tentativas, enviados, recebidos;
+        public bool tentou;                  // ja houve alguma ligacao com ele
         public bool rele;                    // true = so pelos servidores da Steam, sem tentar o caminho direto
         public string ligacao = "", passo = "";
     }
@@ -327,7 +328,7 @@ static class SteamRede
 
     // ---------------------------------------------------------------- ligacao
     static void Desligar(uint con, int motivo, string texto) { if (con != 0) SteamAPI_ISteamNetworkingSockets_CloseConnection(rede, con, motivo, texto, false); }
-    // motivos proprios (1001 a 1003 viajam ate o outro lado): 1 = demorou demais, 2 = ligou mas nada chegou
+    // motivos proprios (1001 a 1004 viajam ate o outro lado): 1 = demorou demais, 2 = ligou mas nada chegou, 1003 = fora da sala, 1004 = cheia
     static void Cuidar(long agora)
     {
         // quem bateu na porta: so entra se estiver na minha sala. O aviso da sala pode chegar depois da ligacao, por isso espera um pouco
@@ -376,10 +377,10 @@ static class SteamRede
     {
         Ligar(id);
         Par x = Achar(id);
-        if (x == null) { Desligar(con, 1000, "sala cheia"); return; }
+        if (x == null) { Desligar(con, 1004, "sala cheia"); return; }
         if (x.con != 0 && x.con != con) Desligar(x.con, 1000, "trocou"); // o convidado comecou outra: a antiga nao vale mais
         int r = SteamAPI_ISteamNetworkingSockets_AcceptConnection(rede, con);
-        x.enviados = x.recebidos = 0; x.estado = 1; x.abriu = rel.ElapsedMilliseconds; x.con = r == 1 ? con : 0;
+        x.tentou = true; x.enviados = x.recebidos = 0; x.estado = 1; x.abriu = rel.ElapsedMilliseconds; x.con = r == 1 ? con : 0;
         Dizer("log " + Qual(x) + "aceitei a ligacao" + (r == 1 ? "" : ", resultado " + r));
         if (r != 1) Desligar(con, 1000, "nao aceitou");
     }
@@ -394,7 +395,7 @@ static class SteamRede
     static void Passos(long agora)
     {
         if (sala == 0) { meuPasso = ""; foreach (Par y in pares) y.passo = ""; return; }
-        string m = "4p11 " + (hospedando ? "h" : "c") + " exe:" + exe;
+        string m = "4p13 " + (hospedando ? "h" : "c") + " exe:" + exe;
         foreach (Par y in pares) m += " | e" + y.estado + " m" + y.motivo + " n" + (y.tentativas + 1) + (y.rele ? " servidor" : " direto") + " env" + (y.enviados > 0 ? 1 : 0) + " rec" + (y.recebidos > 0 && agora - y.visto < 3000 ? 1 : 0);
         if (m != meuPasso && agora - passoEm >= 1000) { passoEm = agora; meuPasso = m; SteamAPI_ISteamMatchmaking_SetLobbyMemberData(salas, sala, "p", m); }
         foreach (Par y in pares)
@@ -508,10 +509,11 @@ static class SteamRede
             entrando = 0;
             if (r != 1) { Dizer("falhou " + (r == 4 ? "cheia" : r == 2 ? "sumiu" : "entrar")); return; }
             ulong dela = SteamAPI_ISteamMatchmaking_GetLobbyOwner(salas, l);
-            if (dela == eu || Texto(SteamAPI_ISteamMatchmaking_GetLobbyData(salas, l, MARCA)) != SELO)
+            string selo = Texto(SteamAPI_ISteamMatchmaking_GetLobbyData(salas, l, MARCA));
+            if (dela == eu || selo != SELO)
             {
                 SteamAPI_ISteamMatchmaking_LeaveLobby(salas, l); dono = 0;
-                Dizer("falhou " + (dela == eu ? "sumiu" : "outra"));
+                Dizer("falhou " + (dela == eu ? "sumiu" : selo.StartsWith("2p") ? "outra2p" : "outra"));
                 return;
             }
             sala = l; dono = dela;
@@ -573,7 +575,9 @@ static class SteamRede
     {
         if (sala != 0 && SteamAPI_ISteamMatchmaking_GetNumLobbyMembers(salas, sala) == 0) { sala = 0; Dizer("log a sala caiu"); }
         if (entrando != 0 && agora - entrandoEm > 20000) { entrando = 0; Dizer("falhou entrar"); }
-        if (criando && agora - criandoEm > 20000) criando = false;
+        if (criando && agora - criandoEm > 20000) { criando = false; Dizer("falhou criar"); }
+        bool fora = !SteamAPI_ISteamUser_BLoggedOn(usuario);
+        if (fora != semRede) { semRede = fora; Dizer("offline " + (fora ? 1 : 0)); }
         if (hospedando && sala == 0 && !criando && agora - criandoEm > 5000 && SteamAPI_ISteamUser_BLoggedOn(usuario))
         {
             criando = true; criandoEm = agora;
@@ -584,7 +588,7 @@ static class SteamRede
         {
             if (agora - Math.Max(x.visto, x.entrou) <= 10000 || NaSala(x.id)) continue;
             Soltar(x);
-            Dizer("saiu " + x.id);
+            Dizer("saiu " + x.id + (hospedando && !x.tentou && x.passo == "" ? " 1" : " 0"));
             if (!hospedando && sala != 0) { SteamAPI_ISteamMatchmaking_LeaveLobby(salas, sala); sala = 0; }
         }
         if (dono != 0 && !hospedando && sala == 0 && entrando == 0 && pares.Length == 0 && agora - procureiEm > 3000)
@@ -695,12 +699,17 @@ static class SteamPonte
     static Process filho;
     static int pidJogo;
     static long tentar;
-    static string estado = "espera", motivo = "", eu = "", amigos = "[]", falha = "", conviteDe = "", conviteSala = "", ultimo = "";
-    static bool salaAberta, entrando;
+    static string estado = "espera", motivo = "", eu = "", amigos = "[]", falha = "", falhaDe = "", conviteDe = "", conviteSala = "", ultimo = "";
+    static bool salaAberta, entrando, offline;
+    static int redeSteam = 100;                // 100 = pronta; menor = a Steam ainda nao chegou aos servidores dela
     static string exeDito = "";
-    class Gente { public string id, nome = "", rota = "", dita = ""; public int porta, cx, mt, tn = 1; public bool chega; public long rotaEm = -100000; }
+    class Gente { public string id, nome = "", rota = "", dita = ""; public int porta, cx, mt, tn = 1, mtDele, tnDele = 1; public bool chega; public long rotaEm = -100000; }
     static readonly List<Gente> gente = new List<Gente>(); // quem esta na sala comigo: os convidados, ou quem hospeda
     static Gente Um(string id) { return gente.Find(delegate(Gente g) { return g.id == id; }); }
+    // convidado: quem hospeda saiu da sala (a volta e sozinha, mas o menu tem que dizer), ou ja foram varias tentativas sem conseguir
+    const long NUNCA = long.MinValue;
+    static long soDesde = NUNCA;            // desde quando estou sozinho na sala de alguem
+    public static string Porque { get { return papel != "c" || estado != "pronto" ? "" : gente.Count == 0 ? soDesde != NUNCA && rel.ElapsedMilliseconds - soDesde > 6000 ? "saiu" : "" : gente[0].tn >= 4 && !gente[0].chega ? "falhou" : ""; } }
     public static bool ParceiroNaSala { get { return papel != "" && gente.Count > 0; } }
     static readonly StringBuilder fotos = new StringBuilder(); static int nFotos, fotosGravadas; static long fotosEm;
     static volatile string salaPedida = "";    // convite aceito com o jogo fechado: a Steam abre o jogo com +connect_lobby
@@ -809,10 +818,13 @@ static class SteamPonte
             string n = Ouvir(x.Value, agora);
             if (n != null) novo = n;
         }
+        if (papel != "c" || gente.Count > 0 || estado != "pronto") soDesde = NUNCA; else if (soDesde == NUNCA) soDesde = agora;
         if (estado == "pronto")
         {
             string e = m + "/" + Diagnostico.Lig;
             if (e != exeDito) { exeDito = e; Mandar("exe " + e); }
+            // sala da Steam aberta e a Rede parada: ninguem conseguiria entrar
+            if (papel == "h" && novo == null && !Rede.Hospedando) { Rede.Hospedar(); Diagnostico.Anotar("Steam: voltou a hospedar"); novo = "hospedar"; }
             // o convidado tem que estar mandando para o processo da Steam. Se alguma coisa mudou o destino, conserta e anota
             if (papel == "c" && gente.Count > 0 && novo == null && (Rede.Hospedando || !Rede.VaiPara(gente[0].porta)))
             {
@@ -869,7 +881,7 @@ static class SteamPonte
                 tentar = agora + (estado == "erro" ? 20000 : 3000);
                 break;
             case "sala":
-                salaAberta = true;
+                salaAberta = true; if (falha == "criar") falha = "";
                 Console.WriteLine(T("Steam: sala aberta.", "Steam: room open."));
                 Diagnostico.Anotar("Steam: sala aberta");
                 break;
@@ -891,6 +903,8 @@ static class SteamPonte
                 Rede.Entrar(new IPEndPoint(IPAddress.Loopback, int.Parse(p[3])));
                 return "entrar";
             case "saiu":
+                g = Um(p[1]); if (papel == "c") soDesde = agora - 10000;
+                if (p[2] == "1" && g != null) { falha = "bateu"; falhaDe = g.nome; }
                 gente.RemoveAll(delegate(Gente y) { return y.id == p[1]; });
                 Diagnostico.Anotar("Steam: alguem saiu da sala, ficaram " + gente.Count);
                 break;
@@ -922,12 +936,17 @@ static class SteamPonte
                 break;
             case "dele":
                 g = Um(p[1]); if (g == null) break;
+                // o convidado tem uma ligacao so: o motivo que ele ve aparece tambem para quem hospeda
+                Match md = papel == "h" ? Regex.Match(s, @"\| e\d+ m(\d{1,5}) n(\d{1,5})") : Match.Empty;
+                g.mtDele = md.Success ? int.Parse(md.Groups[1].Value) : 0; g.tnDele = md.Success ? int.Parse(md.Groups[2].Value) : 1;
                 Diagnostico.Anotar("Steam: ele " + Num(g) + ": " + s.Substring(p[0].Length + p[1].Length + 2)); break;
             case "foto":
                 if (nFotos++ > 0) fotos.Append(',');
                 fotos.Append('"').Append(p[1]).Append("\":\"").Append(p[2]).Append('"');
                 break;
-            case "rede": case "log": Diagnostico.Anotar("Steam: " + s); break;
+            case "offline": offline = p[1] == "1"; Diagnostico.Anotar("Steam: " + (offline ? "sem rede" : "com rede")); break;
+            case "rede": int.TryParse(p[1], out redeSteam); Diagnostico.Anotar("Steam: " + s); break;
+            case "log": Diagnostico.Anotar("Steam: " + s); break;
         }
         return null;
     }
@@ -937,10 +956,10 @@ static class SteamPonte
     {
         var ps = new StringBuilder();
         foreach (Gente g in gente)
-            ps.Append(ps.Length > 0 ? "," : "").Append("{\"n\":\"").Append(Aspas(g.nome)).Append("\",\"cx\":").Append(g.cx).Append(",\"mt\":").Append(g.mt).Append(",\"tn\":").Append(g.tn)
+            ps.Append(ps.Length > 0 ? "," : "").Append("{\"n\":\"").Append(Aspas(g.nome)).Append("\",\"cx\":").Append(g.cx).Append(",\"mt\":").Append(g.mt != 0 || g.chega ? g.mt : g.mtDele).Append(",\"tn\":").Append(Math.Max(g.tn, g.chega ? 1 : g.tnDele))
               .Append(",\"rx\":").Append(g.chega ? "true" : "false").Append(",\"rota\":\"").Append(g.rota == "" || g.rota == "direta" ? g.rota : Cidade(g.rota)).Append("\"}");
         string j = "{\"e\":\"" + estado + "\",\"m\":\"" + motivo + "\",\"eu\":\"" + Aspas(eu) + "\",\"papel\":\"" + papel + "\",\"sala\":" + (salaAberta ? "true" : "false")
-            + ",\"entrando\":" + (entrando ? "true" : "false") + ",\"ps\":[" + ps + "],\"f\":\"" + falha + "\",\"cs\":\"" + conviteSala + "\",\"cn\":\"" + Aspas(conviteDe)
+            + ",\"entrando\":" + (entrando ? "true" : "false") + ",\"ps\":[" + ps + "],\"f\":\"" + falha + "\",\"fn\":\"" + Aspas(falhaDe) + "\",\"off\":" + (offline ? "true" : "false") + ",\"rd\":" + redeSteam + ",\"pq\":\"" + Porque + "\",\"cs\":\"" + conviteSala + "\",\"cn\":\"" + Aspas(conviteDe)
             + "\",\"perto\":\"" + perto + "\",\"nf\":" + fotosGravadas + ",\"u\":\"" + ultimo + "\",\"am\":" + amigos + "}";
         string onde = data + "|" + j;
         if (onde == gravado) return;

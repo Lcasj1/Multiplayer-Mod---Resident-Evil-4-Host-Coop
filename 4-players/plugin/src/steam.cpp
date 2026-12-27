@@ -1,6 +1,7 @@
 #include "steam.h"
 #include "net.h"
 #include <algorithm>
+#include <cstdio>
 #include <deque>
 #include <map>
 
@@ -117,7 +118,7 @@ void on_game_frame() {
 constexpr uint64_t kGame = 2050650;
 constexpr int kChannel = 2741;                      // virtual port only of the mod
 const char* const kLobbyKey = "re4coop";
-const char* const kLobbyVersion = "4p11";           // only the same version gets in
+const char* const kLobbyVersion = "4p13";           // only the same version gets in
 constexpr int kGuests = 3;
 constexpr int kSendNow = 1 | 4;                     // NoNagle, NoDelay: what cannot go now is dropped, the next packet is newer
 
@@ -139,6 +140,7 @@ struct Link {
     uint32_t con = 0;                               // the connection of now; 0 = none
     int64_t seen = 0, joined = 0, opened = 0, up_at = 0, next = 0;
     int state = 0, reason = 0, tries = 0; volatile LONG sent = 0; int got = 0;
+    bool tried = false;                             // there was already some connection with this one
     bool relay = false;                             // true = only through Steam's servers, without trying the direct way
     std::string told, step;
 };
@@ -146,7 +148,7 @@ Mutex g_links_lock;                                 // held to change the list o
 std::vector<Link*> g_links;
 uint16_t g_next_number = 0;
 
-bool g_hosting = false, g_creating = false;
+bool g_hosting = false, g_creating = false, g_no_network = false;
 uint64_t g_lobby = 0, g_owner = 0;                  // owner = who hosts, when I am the guest
 uint64_t g_entering = 0;
 int64_t g_entering_at = 0, g_creating_at = -100000, g_searched_at = 0;
@@ -298,10 +300,10 @@ void listen(bool yes) {
 void accept(uint32_t con, uint64_t id) {
     add_link(id);
     Link* x = find_link(id);
-    if (!x) { hang_up(con, 1000, "sala cheia"); return; }
+    if (!x) { hang_up(con, 1004, "sala cheia"); return; }
     if (x->con != 0 && x->con != con) hang_up(x->con, 1000, "trocou"); // the guest started another one: the old one no longer counts
     const int r = api.SteamAPI_ISteamNetworkingSockets_AcceptConnection(g_sockets, con);
-    x->sent = 0; x->got = 0; x->state = 1; x->opened = now_ms(); set_con(x, r == 1 ? con : 0);
+    x->tried = true; x->sent = 0; x->got = 0; x->state = 1; x->opened = now_ms(); set_con(x, r == 1 ? con : 0);
     log(which(x) + "aceitei a ligacao" + (r == 1 ? "" : ", resultado " + std::to_string(r)));
     if (r != 1) hang_up(con, 1000, "nao aceitou");
 }
@@ -315,7 +317,7 @@ std::string no_addresses(const std::string& s) { // runs of 7 or more of [0-9a-f
     }
     return o;
 }
-// own reasons (1001 to 1003 travel to the other side): 1 = took too long, 2 = connected but nothing arrived
+// own reasons (1001 to 1004 travel to the other side): 1 = took too long, 2 = connected but nothing arrived, 1003 = not in the room, 1004 = full
 void look_after(Link* x, int64_t now) {
     static ConnectionInfo info;
     if (x->con != 0) {
@@ -432,9 +434,10 @@ void deal(const Event& e) {
         g_entering = 0;
         if (r != 1) { say({ "falhou", r == 4 ? "cheia" : r == 2 ? "sumiu" : "entrar" }); return; }
         const uint64_t owner = api.SteamAPI_ISteamMatchmaking_GetLobbyOwner(g_lobbies, l);
-        if (owner == g_my_id || text(api.SteamAPI_ISteamMatchmaking_GetLobbyData(g_lobbies, l, kLobbyKey)) != kLobbyVersion) {
+        const std::string version = text(api.SteamAPI_ISteamMatchmaking_GetLobbyData(g_lobbies, l, kLobbyKey));
+        if (owner == g_my_id || version != kLobbyVersion) {
             api.SteamAPI_ISteamMatchmaking_LeaveLobby(g_lobbies, l); g_owner = 0;
-            say({ "falhou", owner == g_my_id ? "sumiu" : "outra" });
+            say({ "falhou", owner == g_my_id ? "sumiu" : version.compare(0, 2, "2p") == 0 ? "outra2p" : "outra" });
             return;
         }
         g_lobby = l; g_owner = owner;
@@ -464,7 +467,9 @@ void deal(const Event& e) {
 void check(int64_t now) {
     if (g_lobby != 0 && api.SteamAPI_ISteamMatchmaking_GetNumLobbyMembers(g_lobbies, g_lobby) == 0) { g_lobby = 0; log("a sala caiu"); }
     if (g_entering != 0 && now - g_entering_at > 20000) { g_entering = 0; say({ "falhou", "entrar" }); }
-    if (g_creating && now - g_creating_at > 20000) g_creating = false;
+    if (g_creating && now - g_creating_at > 20000) { g_creating = false; say({ "falhou", "criar" }); }
+    const bool off = !api.SteamAPI_ISteamUser_BLoggedOn(g_user);
+    if (off != g_no_network) { g_no_network = off; say({ "offline", off ? "1" : "0" }); }
     if (g_hosting && g_lobby == 0 && !g_creating && now - g_creating_at > 5000 && api.SteamAPI_ISteamUser_BLoggedOn(g_user)) {
         g_creating = true; g_creating_at = now;
         api.SteamAPI_ISteamMatchmaking_CreateLobby(g_lobbies, 1, kGuests + 1); // 1 = friends only
@@ -473,7 +478,7 @@ void check(int64_t now) {
     for (int i = (int)g_links.size() - 1; i >= 0; i--) {
         Link* x = g_links[i];
         if (now - std::max(x->seen, x->joined) <= 10000 || in_room(x->id)) continue;
-        say({ "saiu", std::to_string(x->id) });
+        say({ "saiu", std::to_string(x->id), g_hosting && !x->tried && x->step.empty() ? "1" : "0" });
         drop(x);
         if (!g_hosting && g_lobby != 0) { api.SteamAPI_ISteamMatchmaking_LeaveLobby(g_lobbies, g_lobby); g_lobby = 0; }
     }
@@ -570,11 +575,15 @@ void steam_loop() {
 }
 
 // ---------------------------------------------------------------- the bridge's side: what the menu sees and asks
-struct Person { std::string id, name, route, noted; uint16_t number = 0; int state = 0, reason = 0, tries = 1; bool arriving = false; int64_t route_at = -100000; };
+struct Person { std::string id, name, route, noted; uint16_t number = 0; int state = 0, reason = 0, tries = 1, their_reason = 0, their_tries = 1; bool arriving = false; int64_t route_at = -100000; };
 std::vector<Person> g_people;                       // who is in the room with me: the guests, or the host
 std::string g_role;                                 // h = I host, c = guest
 std::string g_state = "espera", g_why, g_me, g_friend_list = "[]", g_fail, g_invite_from, g_invite_room, g_last, g_close, g_written, g_asked_room, g_exe_told, g_state_note;
-bool g_room_open = false, g_joining = false;
+bool g_room_open = false, g_joining = false, g_offline = false;
+std::string g_fail_of;                              // name of who came in and left without connecting
+int g_relay_network = 100;                          // 100 = ready; less = Steam has not reached its servers yet
+int64_t g_alone_since = -1;                // guest: since when nobody hosts the room I was in; -1 = not alone
+int g_why_not = 0;                        // 1 = the host left, 2 = many attempts and nothing
 std::string g_photos; int g_photo_n = 0, g_photo_written = 0; int64_t g_photo_at = 0, g_waiting_since = -1;
 
 Person* person(const std::string& id) { for (Person& p : g_people) if (p.id == id) return &p; return nullptr; }
@@ -612,7 +621,7 @@ std::string hear(const Words& w, int64_t now) {
         if (!g_asked_room.empty()) order({ "entrar", g_asked_room });
         g_asked_room.clear();
     } else if (k == "erro") { g_state = "erro"; g_why = w[1]; note("Steam: erro " + w[1]); }
-    else if (k == "sala") { g_room_open = true; note("Steam: sala aberta"); }
+    else if (k == "sala") { g_room_open = true; if (g_fail == "criar") g_fail.clear(); note("Steam: sala aberta"); }
     else if (k == "entrando") {
         const bool had = !g_role.empty();
         clear(); g_joining = true; g_fail.clear(); g_invite_room.clear();
@@ -630,6 +639,8 @@ std::string hear(const Words& w, int64_t now) {
         net::join(net::steam_endpoint(n.number));
         return "entrar";
     } else if (k == "saiu") {
+        if (g_role == "c") g_alone_since = now - 10000;
+        if (p && w[2] == "1") { g_fail = "bateu"; g_fail_of = p->name; }
         if (p) g_people.erase(g_people.begin() + (p - g_people.data()));
         note("Steam: alguem saiu da sala, ficaram " + std::to_string(g_people.size()));
     } else if (k == "falhou") {
@@ -647,19 +658,27 @@ std::string hear(const Words& w, int64_t now) {
     } else if (k == "ligacao" && p) {
         p->state = atoi(w[2].c_str()); p->reason = atoi(w[3].c_str()); p->tries = atoi(w[4].c_str()); p->arriving = w[5] == "1";
         note("Steam: ligacao " + nth(p) + " " + w[2] + " " + w[3] + " " + w[4] + " " + w[5]);
-    } else if (k == "dele" && p) note("Steam: ele " + nth(p) + ": " + w[2]);
+    } else if (k == "dele" && p) {
+        // the guest has a single connection: the reason it sees is shown to the host too
+        p->their_reason = 0; p->their_tries = 1;
+        const size_t i = w[2].find(" | e");
+        int e, m, n;
+        if (g_role == "h" && i != std::string::npos && sscanf(w[2].c_str() + i, " | e%d m%d n%d", &e, &m, &n) == 3 && m >= 0 && m < 100000 && n > 0 && n < 100000) { p->their_reason = m; p->their_tries = n; }
+        note("Steam: ele " + nth(p) + ": " + w[2]);
+    } else if (k == "offline") { g_offline = w[1] == "1"; note(std::string("Steam: ") + (g_offline ? "sem rede" : "com rede")); }
     else if (k == "foto") { g_photos += (g_photo_n++ ? "," : "") + std::string("\"") + w[1] + "\":\"" + w[2] + "\""; }
-    else if (k == "rede") note("Steam: rede " + w[1]);
+    else if (k == "rede") { g_relay_network = atoi(w[1].c_str()); note("Steam: rede " + w[1]); }
     else if (k == "log") note("Steam: log " + w[1]);
     return "";
 }
 void write_state() {
     std::string ps;
     for (const Person& g : g_people)
-        ps += (ps.empty() ? "" : ",") + std::string("{\"n\":\"") + json_escape(g.name) + "\",\"cx\":" + std::to_string(g.state) + ",\"mt\":" + std::to_string(g.reason) + ",\"tn\":" + std::to_string(g.tries)
+        ps += (ps.empty() ? "" : ",") + std::string("{\"n\":\"") + json_escape(g.name) + "\",\"cx\":" + std::to_string(g.state) + ",\"mt\":" + std::to_string(g.reason != 0 || g.arriving ? g.reason : g.their_reason) + ",\"tn\":" + std::to_string(std::max(g.tries, g.arriving ? 1 : g.their_tries))
             + ",\"rx\":" + (g.arriving ? "true" : "false") + ",\"rota\":\"" + (g.route.empty() || g.route == "direta" ? g.route : city(g.route)) + "\"}";
     const std::string j = "{\"e\":\"" + g_state + "\",\"m\":\"" + g_why + "\",\"eu\":\"" + json_escape(g_me) + "\",\"papel\":\"" + g_role + "\",\"sala\":" + (g_room_open ? "true" : "false")
-        + ",\"entrando\":" + (g_joining ? "true" : "false") + ",\"ps\":[" + ps + "],\"f\":\"" + g_fail + "\",\"cs\":\"" + g_invite_room + "\",\"cn\":\"" + json_escape(g_invite_from)
+        + ",\"entrando\":" + (g_joining ? "true" : "false") + ",\"ps\":[" + ps + "],\"f\":\"" + g_fail + "\",\"fn\":\"" + json_escape(g_fail_of) + "\",\"off\":" + (g_offline ? "true" : "false")
+        + ",\"rd\":" + std::to_string(g_relay_network) + ",\"pq\":\"" + why_not() + "\",\"cs\":\"" + g_invite_room + "\",\"cn\":\"" + json_escape(g_invite_from)
         + "\",\"perto\":\"" + g_close + "\",\"nf\":" + std::to_string(g_photo_written) + ",\"u\":\"" + g_last + "\",\"am\":" + g_friend_list + "}";
     if (j == g_written) return;
     g_written = j;
@@ -712,7 +731,11 @@ std::string step(bool scripts_running) {
             net::join(net::steam_endpoint(g_people[0].number));
             note("Steam: destino consertado"); mode = "entrar";
         }
+        // the Steam room is open and the session stopped: nobody could get in
+        if (g_role == "h" && mode.empty() && !net::hosting()) { net::host(); note("Steam: voltou a hospedar"); mode = "hospedar"; }
     }
+    if (g_role != "c" || !g_people.empty() || g_state != "pronto") g_alone_since = -1; else if (g_alone_since == -1) g_alone_since = now;
+    g_why_not = g_role != "c" || g_state != "pronto" ? 0 : g_people.empty() ? (g_alone_since != -1 && now - g_alone_since > 6000 ? 1 : 0) : g_people[0].tries >= 4 && !g_people[0].arriving ? 2 : 0;
     if (g_photo_n != g_photo_written && now - g_photo_at > 1000) {
         g_photo_at = now; g_photo_written = g_photo_n;
         write_later(data_file("steam_fotos.json"), to_bytes("{" + g_photos + "}"));
@@ -726,6 +749,7 @@ void stop() {
     clear();
 }
 bool active() { return !g_role.empty(); }
+const char* why_not() { return g_why_not == 1 ? "saiu" : g_why_not == 2 ? "falhou" : ""; }
 bool someone_in_room() { return !g_role.empty() && !g_people.empty(); }
 void set_note(const std::string& s) { g_state_note = s; }
 } // namespace steam

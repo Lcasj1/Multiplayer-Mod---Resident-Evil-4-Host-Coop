@@ -200,16 +200,7 @@ local function pedir_lista()
     end)
     if not ok then L("sem a animacao da Ashley: " .. tostring(e):sub(1, 120)) end
 end
-local function tem_animacao() -- o corpo de agora tem os tres movimentos? (a Ashley jogavel, por exemplo, pode nao ter)
-    local e = J.corpo:get_address()
-    -- o "nao tem" vale so por 1 s: logo depois de carregar, os movimentos do Leon ainda estao sendo lidos (antes o reviver
-    -- ficava desligado ate o corpo trocar de novo)
-    if e == tem_mov_corpo and (tem_mov or os.clock() - tem_mov_em < 1) then return tem_mov end
-    tem_mov_corpo, tem_mov, tem_mov_em = e, false, os.clock()
-    pcall(function() tem_mov = tem_todas(motor(), RESERVA) end)
-    pedir_lista() -- ja deixa lida, para nao travar na hora da queda
-    return tem_mov
-end
+local so_ashley = false
 -- o banco da Ashley no corpo: entra num lugar novo no fim da lista (nao mexe nos do jogo) e so sai se ainda for o ultimo
 local posto = nil -- { motor, lugar }
 local function por_banco()
@@ -234,6 +225,25 @@ local function tirar_banco()
         local b = p.m:call("getDynamicMotionBank", p.n)
         if b and b:get_address() == lista[2]:get_address() then p.m:call("setDynamicMotionBankCount", p.n) end
     end)
+end
+local function tem_animacao() -- o corpo de agora tem os tres movimentos? (a Ashley jogavel, por exemplo, pode nao ter)
+    local e = J.corpo:get_address()
+    -- o "nao tem" vale so por 1 s: logo depois de carregar, os movimentos do Leon ainda estao sendo lidos (antes o reviver
+    -- ficava desligado ate o corpo trocar de novo)
+    if e == tem_mov_corpo and (tem_mov or os.clock() - tem_mov_em < 1) then return tem_mov end
+    tem_mov_corpo, tem_mov, tem_mov_em = e, false, os.clock()
+    pcall(function() tem_mov = tem_todas(motor(), RESERVA) end)
+    so_ashley = false
+    pedir_lista() -- ja deixa lida, para nao travar na hora da queda
+    -- v115: na parte em que se joga com a Ashley o corpo nao tem a queda do Leon: vale a dela mesma. O banco entra para conferir; a resposta
+    -- sai na volta seguinte (1 s depois), quando o jogo ja leu a lista
+    if not tem_mov and lista and J.ctx:call("get_KindID") == 110000 then
+        por_banco()
+        pcall(function() tem_mov = tem_todas(motor(), ASHLEY) end)
+        so_ashley = tem_mov
+        if tem_mov and not P.fase then tirar_banco() end
+    end
+    return tem_mov
 end
 local function pesos(m, quanto) -- camadas dos bracos e da mao: 0 enquanto ele esta no chao, 1 = como o jogo tinha deixado
     if quanto < 1 and not P.pesos then
@@ -291,8 +301,8 @@ local function pose()
                 por_banco(); tirar_em = nil
                 P.pedi = P.pedi or os.clock()
                 local ok, tem = pcall(tem_todas, m, ASHLEY)
-                if not (ok and tem) and lista and os.clock() - P.pedi < 0.4 then return end
-                A = ok and tem and ASHLEY or RESERVA
+                if not (ok and tem) and lista and os.clock() - P.pedi < (so_ashley and 1.5 or 0.4) then return end
+                A = (ok and tem or so_ashley) and ASHLEY or RESERVA
                 P.pedi = nil
             end
             P.fase, P.t = de_novo and "chao" or "cai", os.clock()

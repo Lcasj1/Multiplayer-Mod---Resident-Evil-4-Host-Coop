@@ -285,6 +285,7 @@ coop_ao_carregar[#coop_ao_carregar + 1] = function()
     if coop_reset_manual then erros, pausado = 0, false end
 end
 function coop_mundo_menu(U)
+    if coop_historia_menu then coop_historia_menu(U) end -- v115
     U.cartao("jog_elevador", TR("Elevadores", "Elevators"), function()
         local m, v = U.chave("elev_esperar", TR("Esperar todos entrarem", "Wait for everyone to get in"),
             TR("Quem aperta o botão espera os outros. F6 vai sem esperar.", "Whoever presses the button waits for the others. F6 leaves without waiting."), op.esperar)
