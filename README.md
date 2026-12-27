@@ -1,19 +1,40 @@
 # Multiplayer Mod - Resident Evil 4 (RE4 Coop)
 
-Two-player online co-op for Resident Evil 4 (2023, Steam), made with REFramework Lua scripts
-and a small Windows console program (`RE4Coop.exe`) that installs the scripts and sends the
-game data between the two PCs.
+Online co-op for Resident Evil 4 (2023, Steam), made with REFramework: Lua scripts for the co-op and a small plugin for the network.
+There is no program to run. Players extract a zip into the game folder, open the game and press F10.
 
-Author: Kovacs. This is the source code of `RE4Coop-v107.exe` (version 1.1.25). Version 1.0 on
-Nexus Mods is `RE4Coop-v73.exe`; see "Changes" below for what is different.
+Author: Kovacs. Each version is in its own folder:
 
-This repository also has, each in its own folder:
+- [`2-players`](2-players): the version for 2 players (v114), as a REFramework plugin (`re4_coop_2p.dll`), and the source of the program
+  that did the same job before (`RE4Coop-v114.exe`).
+- [`4-players`](4-players): the version for up to 4 players (4P v11), as a REFramework plugin (`re4_coop_4p.dll`), and as a program
+  (`RE4Coop-4P-v11.exe`).
+- [`uninstaller`](uninstaller): `RE4Coop-Uninstall.exe`, which removes the program versions of the mod from the PC.
 
-- [`4-players`](4-players): the version for up to 4 players (4P v11), as a REFramework plugin (`re4_coop_4p.dll`) with nothing to run
-  outside the game, and as a program (`RE4Coop-4P-v11.exe`).
-- [`uninstaller`](uninstaller): `RE4Coop-Uninstall.exe`, which removes any version of the mod from the PC.
+The 2-player and the 4-player versions do not connect to each other. Older source, such as v107, is in the history of this repository.
 
 ## Changes
+
+These are the changes of the 2-player version. Those of the 4-player version are in [its README](4-players/README.md#changes).
+
+- v114, .dll version: the program became a plugin inside the game. In the scripts, only the menu messages about the program changed.
+
+- v114: characters no longer flicker when someone changes character or outfit; animations of another character no longer get stuck;
+  in fly mode the mouse turns the camera; cutscenes, elevators and cable cars wait up to 5 minutes for the partner, with a countdown
+  (F6 starts right away).
+
+- v113: enemies in sync when control passes from one player to the other; kicks, melee and running of each character.
+
+- v112: final chapters in sync (crane wall, Krauser, Saddler), gates, levers and padlocks shared, Hunnigan, outfits, online play
+  without pause.
+
+- v111: the same seed for both players when the host starts a new game.
+
+- v110: Steam rooms and invites, besides joining by IP.
+
+- v109: the second phase of the enemies is the same for both players, and fewer healing items with random items on.
+
+- v108: lighter scripts and exchange with the game.
 
 - v107 (1.1.25): fixes a crash in random enemies: a Regenerador or Iron Maiden outside the island closed the game when it tried to
   walk back to its spot (v91 to v106). Saves already started keep working. Random guns on the map now appear only in the 4 places
@@ -220,12 +241,13 @@ This repository also has, each in its own folder:
 
 - Shows your partner's Leon in your game, with their outfit, weapon, movement, sounds and grenades.
 - Keeps enemies in sync between both games (position, animations, damage and deaths), plus a boss mode.
-- Shares keys your partner picks up, doors they unlock, traps (bear traps, laser bombs) and animals.
+- Shared doors, gates, levers, small keys, ladders, crates, chests, traps (bear traps, laser bombs) and animals.
 - Revive: whoever runs out of health goes down and the partner can pick them up (on by default, the host can change it).
-- Optional and experimental, off by default, host only: random enemies on a new game, and friendly fire.
-- Character look swap: play as Ashley, Luis, Ada, Krauser, HUNK, Wesker or Salazar, with Leon's
-  animations.
-- In-game menu (F10) with Host / Join, partner name tag, "Pull partner" (F5) when someone gets stuck,
+- Optional, off by default, chosen by the host: random enemies, items and guns on a new game, friendly fire, and sharing of items.
+- Cutscenes, elevators and cable cars wait for both players, and the case, the map and the Esc menu do not stop the game.
+- Character swap: Leon, Ashley, Luis, Ada, Krauser, HUNK, Wesker, Salazar or Hunnigan, with 32 outfits (DLC outfits need the DLC).
+  Several of them have their own running, kicks and melee.
+- In-game menu (F10) with Steam invites and Host / Join, partner name tag, "Pull partner" (F5) when someone gets stuck,
   fly mode for the host (F3) and language selection (7 languages: English, Portuguese, Spanish, French, German,
   Italian, Russian).
 
@@ -233,69 +255,35 @@ Each player runs their own story; the mod syncs what happens around both players
 
 ## How it works
 
-- `scripts/*.lua` run inside the game through REFramework (`reframework/autorun`).
-  `posicao.lua` writes the local player's state to `reframework/data/coop/local.json` and reads the
-  partner's state from `remote.json`. The other `coop_*.lua` scripts add features (enemies, items,
-  doors, sounds, menu and so on) and share data through the same packet.
-- `src/RE4Coop.cs` is the program players run. It finds the game folder, installs REFramework
-  (`dinput8.dll`) if missing, writes the Lua scripts to `reframework/autorun`, then works as a
-  bridge: it sends `local.json` to the partner over UDP port 27400 and writes what it receives to
-  `remote.json`. Host / Join is chosen in the F10 menu, by IP address (LAN or a VPN such as Radmin VPN).
-- `src/Receptor.cs` receives the partner's packets on its own thread and measures ping.
-- If the "Multiplayer RE4R" mod is installed, the program moves its files to
-  `reframework/backup_multiplayer_re4r`, because the two mods conflict.
+- `scripts/*.lua` run inside the game through REFramework (`reframework/autorun`). `posicao.lua` hands the local player's state to the
+  plugin and reads the partner's state from it. The other `coop_*.lua` scripts add features (enemies, items, doors, sounds, menu and
+  so on) and share data through the same packet.
+- The plugin (`reframework/plugins`) sends that data to the partner and hands theirs back, by UDP port 27400 or through Steam's own
+  connection. Host, Join and the Steam invites are in the F10 menu.
 
-No data is sent anywhere except directly to the partner's IP that you choose.
+Game data goes only to the players in the session. The mod has no server.
 
-## Building the exe
+## Building
 
-Requirements: Windows 10 or 11 with .NET Framework 4.x (it comes with Windows; the C# compiler
-`csc.exe` is in `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\`). No Visual Studio needed.
-
-1. Download REFramework for RE4 from the official project:
-   https://github.com/praydog/REFramework (releases, file `RE4.zip`).
-2. Copy `dinput8.dll` from that zip into `third_party/REFramework/`.
-   See `third_party/REFramework/README.md` for the exact build used in 1.0 and its SHA-256.
-3. Open PowerShell in this folder and run:
-
-   ```
-   powershell -ExecutionPolicy Bypass -File .\build.ps1
-   ```
-
-4. The exe is written to `dist/RE4Coop-v107.exe`.
-
-Compared with the 1.0 release (`RE4Coop-v71.exe`), the embedded files changed as listed in "Changes" above.
-
-`build.ps1` only calls `csc.exe` with the three C# files and embeds the 25 Lua scripts and
-`dinput8.dll` as resources. The same command by hand:
-
-```
-csc /nologo /optimize+ /out:dist\RE4Coop-v107.exe /r:System.Windows.Forms.dll /win32manifest:src\app.manifest src\RE4Coop.cs src\Receptor.cs src\Diagnostico.cs ^
-  /resource:third_party\REFramework\dinput8.dll,dinput8.dll /resource:scripts\posicao.lua,posicao.lua ^
-  /resource:scripts\coop_clone3.lua,coop_clone3.lua ... (one /resource for each file in scripts\)
-```
+The commands are in the README of each folder: [`2-players`](2-players/README.md#building) and [`4-players`](4-players/README.md#building).
+The workflows of this repository build both plugins in public and check that they are the files players download.
 
 ## Installing and playing
 
-1. Both players: close the game and any older RE4Coop window, then run `RE4Coop.exe` and keep its window open while playing.
-   If another RE4Coop window is still open, the new one says so and installs nothing.
-   It finds the Steam game folder by itself (or asks for it) and installs everything.
-2. Start the game. Both players should be at the same chapter and the same part of the level.
-3. Press F10 to open the co-op menu. One player clicks Host and shares their IP (Connection tab).
-4. The other player pastes that IP in Connection and clicks Join. Green at the top means connected.
+1. Back up your saves and close the game. If you used an older version, close the RE4Coop window too.
+2. Extract the zip into the game folder, where `re4.exe` is, and replace files if asked.
+3. Open the game from Steam. Both players should be at the same chapter and the same part of the level.
+4. Press F10. One player invites the other through Steam, or clicks Host and shares their IP; the other accepts the invite, or pastes the
+   IP and clicks Join. Green at the top means connected.
 
 Keys: F10 menu, F5 pull partner, F6 start a cutscene without waiting, F3 fly mode (host only).
-Enemy options: F10 > Enemies (also in the REFramework menu, Insert > "RE4 Coop - Enemies").
 
-To uninstall, close the game and run `RE4Coop-Uninstall.exe` (source in [`uninstaller`](uninstaller)). To do it by hand,
-delete the `coop_*.lua` and `posicao.lua` files from `<game>\reframework\autorun`
-and `coop_placa_b.ttf` and `coop_placa_sb.ttf` from `<game>\reframework\fonts`
-(and `dinput8.dll` from the game folder if you don't use REFramework for anything else). The mod's options and logs are in
-`<game>\reframework\data\coop`, and a game folder you pasted is remembered in `%LOCALAPPDATA%\RE4Coop`; both can be deleted.
+To uninstall, see the list of files in the README that comes in the zip ([2 players](2-players/package/README.txt),
+[4 players](4-players/package/README.txt)).
 
 ## Credits and licenses
 
-- Enemy spawn table in `scripts/coop_aleatorio.lua` from BioRand for RE4R, MIT License, Copyright (c) 2024 Ted John. The
+- Enemy spawn table in `coop_aleatorio.lua` from BioRand for RE4R, MIT License, Copyright (c) 2024 Ted John. The
   license text is at the top of that file.
 - REFramework by praydog, MIT License. The license text is in `third_party/REFramework/LICENSE.txt`.
 - Resident Evil 4 is a trademark of Capcom. This mod is not affiliated with Capcom.

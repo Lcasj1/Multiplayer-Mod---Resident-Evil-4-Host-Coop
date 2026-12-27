@@ -1,0 +1,51 @@
+RE4 COOP - CO-OP ONLINE PARA 2 JOGADORES
+Versão v114 (versão em .dll), por Kovacs. Para o Resident Evil 4 (2023) na Steam.
+
+Não existe mais programa para abrir. Tudo roda dentro do jogo.
+
+INSTALAR (os dois jogadores)
+1. Faça uma cópia dos seus saves.
+2. Feche o jogo. Se você usava uma versão antiga, feche também a janela do RE4Coop. Ela não é mais necessária.
+3. Extraia tudo deste zip na pasta do jogo, onde está o re4.exe. Aceite substituir os arquivos.
+   Na Steam: botão direito no jogo > Gerenciar > Explorar arquivos locais.
+4. Abra o jogo pela Steam e aperte F10. O menu do co-op abre.
+
+JOGAR
+1. Carregue um save. Os dois devem estar no mesmo capítulo e na mesma parte da fase.
+2. Pela Steam: um jogador abre F10 > Conexão e convida o outro, que aceita o convite.
+   Por IP: um jogador clica em Hospedar e passa o IP que aparece no menu. O outro cola e clica em Entrar.
+   De casas diferentes, use a Steam ou uma VPN como o Radmin VPN.
+3. Os dois precisam desta mesma versão. O RE4Coop-v114.exe também conecta nela. Versões mais antigas e a de 4 jogadores, não.
+4. Se o jogo de alguém fechar, essa pessoa abre de novo e entra de novo. Se o jogo de quem hospeda fechar, ele clica em
+   Hospedar ou abre a sala da Steam outra vez, e o parceiro volta sozinho.
+
+Teclas: F10 menu, F5 puxa o parceiro para você, F6 começa a cutscene sem esperar, F3 modo voo (só quem hospeda).
+
+FIREWALL DO WINDOWS
+Na primeira vez, o Windows pode perguntar se o re4.exe pode usar a rede. A pergunta pode ficar atrás do jogo (Alt+Tab).
+Permita redes privadas. Só quem hospeda por IP precisa disso.
+
+REDE
+O mod usa a rede só para a sessão do co-op: porta UDP 27400, ou a conexão da própria Steam. Os dados do jogo vão só para os
+dois jogadores da sessão. O mod não tem servidor, não coleta nada, não baixa nada e não se atualiza sozinho.
+
+PROBLEMAS
+- O menu pede para reabrir o jogo: feche e abra de novo. Acontece uma vez se a versão de 4 jogadores estava na pasta.
+- O F10 não faz nada: veja se o dinput8.dll está na pasta do jogo.
+- O menu diz que falta a .dll: veja se existe reframework\plugins\re4_coop_2p.dll. O antivírus pode ter tirado.
+- Não use junto com outro mod multiplayer.
+- Para avisar de um bug: diga quem hospedava, o capítulo e as sementes que aparecem embaixo do ping. Os arquivos de
+  reframework\data\coop ajudam.
+
+DESINSTALAR
+Feche o jogo e apague, na pasta do jogo:
+- reframework\plugins\re4_coop_2p.dll
+- reframework\autorun\posicao.lua e todos os arquivos de lá que começam com coop_
+- reframework\data\coop (suas opções e os registros)
+- reframework\fonts\coop_placa_b.ttf e coop_placa_sb.ttf
+- reframework\coop_guardados, se existir (arquivos de outras versões deste mod, que ele guardou lá)
+- modinfo.ini e os textos RE4Coop
+- dinput8.dll, só se nenhum outro mod seu usar o REFramework
+
+Código-fonte: https://github.com/Lcasj1/Multiplayer-Mod---Resident-Evil-4-Host-Coop
+Licenças das partes feitas por outras pessoas: RE4Coop-LICENSES.txt. Sem ligação com a Capcom.

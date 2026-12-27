@@ -1,0 +1,22 @@
+# Builds re4_coop_2p.dll from the source in this repository and checks that it is, byte for byte, the file players download.
+name: 2-players plugin
+on:
+  push:
+    paths: ['2-players/**', '.github/workflows/2-players-plugin.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq g++-mingw-w64-x86-64-posix cmake
+      - run: cmake -S 2-players/plugin -B build -DCMAKE_TOOLCHAIN_FILE=mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build
+      - run: sha256sum build/re4_coop_2p.dll && cd build && sha256sum -c ../2-players/package/re4_coop_2p.dll.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: re4_coop_2p
+          path: build/re4_coop_2p.dll
