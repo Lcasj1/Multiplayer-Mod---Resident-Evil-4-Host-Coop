@@ -34,15 +34,20 @@ session, and hands theirs back.
 
 ## Building
 
-Needs CMake 3.20 or newer and Visual Studio 2022 (Desktop development with C++):
+On Ubuntu 24.04 (or WSL), from the root of the repository:
 
 ```
-cmake -S 4-players/plugin -B build -A x64
-cmake --build build --config Release
-python 4-players/package/make_zip.py build/Release/re4_coop_4p.dll dinput8.dll RE4Coop-4P-v11-dll.zip
+sudo apt install g++-mingw-w64-x86-64-posix cmake
+cmake -S 4-players/plugin -B build -DCMAKE_TOOLCHAIN_FILE=mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+python3 4-players/package/make_zip.py build/re4_coop_4p.dll dinput8.dll RE4Coop-4P-v11-dll.zip
 ```
 
-`dinput8.dll` is the one from REFramework's `RE4.zip`. MinGW-w64 also builds the plugin.
+This gives the same `re4_coop_4p.dll` that players download, byte for byte. The hash is in
+[`package/re4_coop_4p.dll.sha256`](package/re4_coop_4p.dll.sha256), and the "4-players plugin" workflow of this repository builds it
+in public and checks it at every change. `dinput8.dll` is the one from REFramework's `RE4.zip`.
+
+Visual Studio 2022 also builds the plugin (`cmake -S 4-players/plugin -B build -A x64`), with another hash.
 
 ## Compatibility
 
