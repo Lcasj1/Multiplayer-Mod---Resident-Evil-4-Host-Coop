@@ -361,7 +361,9 @@ local CLASSES = { "GmSmoothWoodBox", "GmArmaBreak", "GmWoodBox", "GmWoodBoxMotio
     -- v111: janela (pular por ela, tiro ou qualquer dano), tabua de janela, manivelas, alavanca, botao da ponte e cano do chuveiro. So no fim da lista
     "GmWindow", "GmWindowBoard", "GmHoldHandle", "GmCrank", "GmLever", "GmDrawbridgeButton", "GmFreezingShowerPipe",
     -- v112: botao, alavanca de energia, portao que abre com um item e cadeado do portao grande: ligar o sinal ja toca a animacao de cada um
-    "GmButton", "GmPowerSupplyLever", "GmUseItemGate", "GmBigDoorPadlock" }
+    "GmButton", "GmPowerSupplyLever", "GmUseItemGate", "GmBigDoorPadlock",
+    -- v117: armario com um inimigo dentro (vila e ilha): fechado aqui e aberto la, o corpo do inimigo fica desligado neste jogo
+    "GmFireGanadoAppearanceLocker" }
 -- v111: nestes, so ligar o sinal nao mostra tudo: chama o que o proprio jogo chama
 local FAZER = { GmWindow = "forceBroken", GmWindowBoard = "executeBreak", GmHoldHandle = "setForceProcessMax", GmLever = "setUsed" }
 local CLASSE = {}
@@ -605,6 +607,27 @@ coop_evento_ao.lk = function(cod, id)
     if type(cod) ~= "string" or not num(id) then return end
     if destrancadas[cod] then if coop_itens_gastar then coop_itens_gastar(num(id)) end else chaves_dela[cod] = num(id) end
 end
+-- v117: ligar so o sinal nao abre o armario do inimigo. Encostar nele poe a rotina em 1 (abrindo) no passo 0, e dai o proprio jogo toca a
+-- porta, liga o corpo do inimigo e solta ele. O passo e o numero guardado logo depois da rotina.
+local campo_rotina = nil
+local function abrir_armario(g)
+    if campo_rotina == nil then
+        campo_rotina = false
+        for _, f in ipairs(g:get_type_definition():get_fields()) do
+            if not f:is_static() and f:get_name():find("Routine", 1, true) then
+                local o = f:get_offset_from_base()
+                if g:read_dword(o) == num(g:call("get_Routine")) then campo_rotina = o; break end
+            end
+        end
+        if not campo_rotina then L("armario do inimigo: rotina nao achada") end
+    end
+    if not campo_rotina then return true end
+    if g:read_dword(campo_rotina) ~= 0 then return true end -- ja abrindo ou aberto aqui
+    if g:read_dword(campo_rotina + 4) == 0 then return false end -- acabou de carregar: ainda vai fechar a porta e guardar o inimigo
+    g:write_dword(campo_rotina + 4, 0)
+    g:write_dword(campo_rotina, 1)
+    return true
+end
 -- quebra ou abre aqui. true = feito (ou ja estava); nil = ainda nao da
 local function abrir(g, classe, cod, novo, quem)
     if g:call("get_HasInitialized") ~= true then return nil end
@@ -630,6 +653,7 @@ local function abrir(g, classe, cod, novo, quem)
         end
         return nil
     end
+    if nome == "GmFireGanadoAppearanceLocker" and not abrir_armario(g) then return nil end
     if nome == "GmOilDrum" then -- o dano nos inimigos vem do jogo dele; o desta copia nao soma
         pcall(function() coop_explosoes_dele = coop_explosoes_dele or {}; coop_explosoes_dele[g:call("get_GameObject"):get_address()] = { t = os.clock(), k = quem } end)
     end

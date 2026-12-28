@@ -62,6 +62,8 @@ local function ponto_atras(p)
 end
 
 function coop_puxar_parceiro()
+    local nao = coop_dellago_sem_puxar and coop_dellago_sem_puxar(2) -- v117: barco e luta do lago
+    if nao then avisar(nao, 4, 0xFF66CCEE); return end
     local _, tr = meu_corpo()
     if not tr then avisar(TR("Puxar: seu Leon não está carregado", "Pull: your Leon isn't loaded"), 3, 0xFF5A5AE6); return end
     local p = tr:call("get_Position")
@@ -134,6 +136,8 @@ end
 coop_leon_ocupado = ocupado
 
 function coop_ir_ate_parceiro()
+    local nao = coop_dellago_sem_puxar and coop_dellago_sem_puxar(2) -- v117: barco e luta do lago
+    if nao then avisar(nao, 4, 0xFF66CCEE); return end
     local r = coop_ler_remoto and coop_ler_remoto()
     if not (r and r.x) then avisar(TR("Ir até o parceiro: sem dados dele", "Go to partner: no data from your partner"), 3, 0xFF5A5AE6); return end
     if ocupado() then avisar(TR("Espere a cena, porta ou escada terminar", "Wait for the scene, door or ladder to finish"), 3, 0xFF66CCEE); return end

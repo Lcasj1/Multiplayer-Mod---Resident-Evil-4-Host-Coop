@@ -279,7 +279,7 @@ end)
 -- valendo (inimigos morriam sozinhos no jogo do parceiro). A campanha nova tem outro CampaignUniqueGuid.
 local campanha_vista = nil
 -- v92: numero da versao no pacote (campo vm), para avisar quando os dois jogadores estao em versoes diferentes
-coop_versao = 116
+coop_versao = 118
 coop_versao_dele = nil     -- numero da versao do parceiro; 0 = v91 ou mais antiga (nao manda); nil = sem parceiro
 local versao_desde, versao_avisada, versao_aviso_ate = nil, false, 0
 coop_extras = coop_extras or {}
@@ -376,6 +376,7 @@ local function bits(m, contar, ler)
     return ok and s or nil
 end
 local bits_cache, chamadas_visual = {}, 0
+local vez_da_peca = 0 -- v118 desempenho: cada peca e relida 1 a cada 3 listas, como antes, mas cada uma na sua vez: era um engasgo 2 vezes por segundo
 -- v111: grupos com numero acima de 63 (lente e laser das pistolas, arranhoes do corpo): "bits" so olha ate o 63
 local GRUPOS_ALTOS = { 98, 99, 200, 201, 202, 203 }
 local function altos_fora(m)
@@ -390,16 +391,34 @@ end
 -- nao tem essa animacao: as pecas ficavam onde o arquivo guarda, e o pente da Red9 aparecia em cima dela o tempo todo.
 -- Vao so as juntas fora do lugar de fabrica: { nome, px, py, pz, rx, ry, rz, rw, tamanho }
 local function r4(v) return math.floor(v * 10000 + 0.5) / 10000 end
-local function juntas_arma(f)
+-- v117 desempenho: o nome e o lugar de fabrica de cada junta sao do arquivo da arma e nao mudam: ficam guardados por 5 s, por arquivo
+local de_fabrica = {}
+local function fabrica_da_arma(mp, elems)
+    local n = #elems
+    local d = de_fabrica[mp]
+    if d and d.n == n and os.clock() - d.em < 5 and (n == 0 or elems[1]:call("get_Name") == d.primeira and elems[n]:call("get_Name") == d.ultima) then return d end
+    d = { n = n, em = os.clock(), primeira = n > 0 and elems[1]:call("get_Name"), ultima = n > 0 and elems[n]:call("get_Name") }
+    for i = 1, math.min(n, 45) do
+        local j = elems[i]
+        local nome = j:call("get_Name")
+        if nome:find("^_%d") and not nome:find("^_10[01]$") then
+            local bp, bq, bs = j:call("get_BaseLocalPosition"), j:call("get_BaseLocalRotation"), j:call("get_BaseLocalScale")
+            d[#d + 1] = { i, nome, { x = bp.x, y = bp.y, z = bp.z }, { x = bq.x, y = bq.y, z = bq.z, w = bq.w }, { x = bs.x } }
+        end
+    end
+    de_fabrica[mp] = d
+    return d
+end
+local function juntas_arma(f, mp)
     local ok, l = pcall(function()
         local js, l = f:call("get_Joints"), {}
         if not js then return nil end
-        for i, j in ipairs(js:get_elements()) do
-            local nome = j:call("get_Name")
-            if i > 45 then break end
-            if nome:find("^_%d") and not nome:find("^_10[01]$") then
+        local elems = js:get_elements()
+        for _, fab in ipairs(fabrica_da_arma(mp, elems)) do
+            local j, nome = elems[fab[1]], fab[2]
+            do
                 local p, q, s = j:call("get_LocalPosition"), j:call("get_LocalRotation"), j:call("get_LocalScale")
-                local bp, bq, bs = j:call("get_BaseLocalPosition"), j:call("get_BaseLocalRotation"), j:call("get_BaseLocalScale")
+                local bp, bq, bs = fab[3], fab[4], fab[5]
                 local dq = math.abs(q.x * bq.x + q.y * bq.y + q.z * bq.z + q.w * bq.w)
                 if math.abs(p.x - bp.x) + math.abs(p.y - bp.y) + math.abs(p.z - bp.z) > 0.0008 or dq < 0.99996 or math.abs(s.x - bs.x) > 0.01 then
                     l[#l + 1] = { nome, r4(p.x), r4(p.y), r4(p.z), r4(q.x), r4(q.y), r4(q.z), r4(q.w), r3(s.x) }
@@ -442,14 +461,16 @@ local function ler_peca(f, go, nome, pai)
     local lp, lr = f:call("get_LocalPosition"), f:call("get_LocalRotation")
     local chave = nome .. "|" .. mp
     local b = bits_cache[chave]
-    if not b or chamadas_visual % 3 == 0 then
-        b = { pe = bits(m, "getPartsEnableCount", "getPartsEnable"), me = bits(m, "getMaterialsEnableCount", "getMaterialsEnable") }
+    if not b or (chamadas_visual + b.vez) % 3 == 0 then
+        if not b then vez_da_peca = vez_da_peca + 1 end
+        local vez = b and b.vez or vez_da_peca
+        b = { vez = vez, pe = bits(m, "getPartsEnableCount", "getPartsEnable"), me = bits(m, "getMaterialsEnableCount", "getMaterialsEnable") }
         if nome:find("^wp") or nome == "body" then b.px = altos_fora(m) end
         bits_cache[chave] = b
     end
     return {
         n = nome, m = mp, mt = mt, pai = pai, pe = b.pe, me = b.me, px = b.px,
-        jo = not pai and nome:find("^wp") and juntas_arma(f) or nil,
+        jo = not pai and nome:find("^wp") and juntas_arma(f, mp) or nil,
         s = f:call("get_SameJointsConstraint") and true or false,
         pj = f:call("get_ParentJoint"),
         lp = { lp.x, lp.y, lp.z }, lr = { lr.x, lr.y, lr.z, lr.w },

@@ -13,14 +13,14 @@ using System.Collections.Generic;
 [assembly: AssemblyProduct("RE4 Coop 4P (Multiplayer Mod - Resident Evil 4)")]
 [assembly: AssemblyCompany("Kovacs")]
 [assembly: AssemblyCopyright("Mod by Kovacs. Includes REFramework by praydog (MIT License).")]
-[assembly: AssemblyVersion("4.13.116.0")]
-[assembly: AssemblyFileVersion("4.13.116.0")]
-[assembly: AssemblyInformationalVersion("4P v13 (v116)")]
+[assembly: AssemblyVersion("4.15.118.0")]
+[assembly: AssemblyFileVersion("4.15.118.0")]
+[assembly: AssemblyInformationalVersion("4P v15 (v118)")]
 
 class RE4Coop
 {
     const int Porta = 27400;
-    const int Versao = 4013; // a mesma do coop_versao no posicao.lua (4013 = 4 jogadores, versao 13, com o que a v116 trouxe)
+    const int Versao = 4015; // a mesma do coop_versao no posicao.lua (4015 = 4 jogadores, versao 15, com o que a v118 trouxe)
     // v74: relogio do Windows em 1 ms (sem isso o Sleep do laco dormia ~15 ms e o pacote saia ate 15 ms atrasado)
     [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
     // Clicar dentro da janela preta (selecao rapida do Windows) parava o Console.WriteLine e, com ele, a conexao inteira.
@@ -58,8 +58,8 @@ class RE4Coop
     static void Main(string[] args)
     {
         if (args.Length >= 4 && args[0] == "--steam") { SteamRede.Rodar(args); return; } // o segundo processo, que fala com a Steam
-        Console.Title = "RE4 Coop 4P v13";
-        Console.WriteLine("=== RE4 Coop 4P v13 (4 jogadores / 4 players, Steam / IP) ===\n");
+        Console.Title = "RE4 Coop 4P v15";
+        Console.WriteLine("=== RE4 Coop 4P v15 (4 jogadores / 4 players, Steam / IP) ===\n");
         try
         {
             // v92: abre a porta antes de instalar. Com outro RE4Coop aberto, avisa e nao troca os scripts por baixo dele

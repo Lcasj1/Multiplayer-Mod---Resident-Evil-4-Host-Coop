@@ -232,6 +232,20 @@ function F.olhar(s, c, v, agora)
 end
 function F.mesma_vida(s) return s.fz and s.fz.fam.mesma_vida == true end -- a troca de fase nao da outra barra de vida
 function F.pode(s, c) return F.tem(s, c) and s.fz.fam.pode ~= nil and seguro("pode", s.fz.fam.pode, c) == true end
+-- v117: "fingindo de morto" (RevivalState 2): caido, se mexendo, ainda com vida, e o jogo zera todo dano que ele leva. So sai dai
+-- levantando, e nao levanta se a vida estiver em zero ou se faltar um pedaco dele
+function F.fingindo(s, c, v)
+    if not F.tem(s, c) or s.fz.n ~= "gente" then return false end
+    local e = seguro("fingindo", ler, c, VOLTA)
+    return e == 2 or v ~= nil and v <= 0 and (e == 1 or e == 3) -- com a vida em zero ele nunca chega a levantar
+end
+function F.desistir(s, c) -- desiste de levantar, como o jogo faz (estado 4): dai em diante ele pode morrer
+    seguro("desistir", function()
+        sorteio_volta(c, false)
+        cabeca(c):call("set_CurrentRevivalState", 4)
+    end)
+    s.trocando, s.trocou_em, s.f_quer = nil, os.clock(), nil
+end
 function F.morrer(s, c, hp) -- o parceiro matou de vez: aqui ele nao pode se transformar nem levantar
     if F.tem(s, c) and s.fz.fam.morrer then seguro("morrer", s.fz.fam.morrer, c, hp) end
 end

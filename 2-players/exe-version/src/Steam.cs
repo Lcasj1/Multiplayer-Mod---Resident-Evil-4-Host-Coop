@@ -93,7 +93,7 @@ static class SteamRede
     const ulong RE4 = 2050650;
     // porta virtual so do mod: o proprio re4.exe tambem conhece a rede da Steam, na mesma conta, e as conversas dos dois nao podem se misturar
     const int VIA = 2740;
-    const string MARCA = "re4coop", SELO = "2p116"; // so entra na sala quem usa a mesma versao
+    const string MARCA = "re4coop", SELO = "2p118"; // so entra na sala quem usa a mesma versao
 
     static IntPtr usuario, amigos, salas, rede, util, geral;
     static int pipe;
@@ -397,7 +397,7 @@ static class SteamRede
     {
         if (sala == 0) { meuPasso = passoDele = ""; return; }
         Par x = par;
-        string m = "v116 " + (hospedando ? "h" : "c") + " e" + (x == null ? -1 : x.estado) + " m" + (x == null ? 0 : x.motivo) + " n" + (x == null ? 0 : x.tentativas + 1)
+        string m = "v118 " + (hospedando ? "h" : "c") + " e" + (x == null ? -1 : x.estado) + " m" + (x == null ? 0 : x.motivo) + " n" + (x == null ? 0 : x.tentativas + 1)
             + (x != null && x.rele ? " servidor" : " direto") + " env" + (x != null && x.enviados > 0 ? 1 : 0) + " rec" + (x != null && x.recebidos > 0 && agora - x.visto < 3000 ? 1 : 0) + " exe:" + exe;
         if (m != meuPasso && agora - passoEm >= 1000) { passoEm = agora; meuPasso = m; SteamAPI_ISteamMatchmaking_SetLobbyMemberData(salas, sala, "p", m); }
         if (x == null) return;

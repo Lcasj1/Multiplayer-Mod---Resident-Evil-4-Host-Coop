@@ -139,6 +139,8 @@ local tenho, tenho_em = {}, -1
 local function na_lista(para, id) for _, r in ipairs(coop_largar_lista and coop_largar_lista() or {}) do if r.para == para and r.id == id then return r.q end end return 0 end
 local function reservado(id) local n = 0; for _, r in ipairs(coop_largar_lista()) do if r.id == id then n = n + r.q end end return n end
 
+local function tem_na_lista(para) for _, r in ipairs(coop_largar_lista()) do if r.para == para or para == nil and r.para ~= 0 then return true end end return false end -- nil: algum amigo
+
 local MOLDURA, FUNDO, GRADE, CLARO, MEDIO, FRACO, VERDE
 local function cores(a)
     MOLDURA, FUNDO, GRADE = cor(118, 124, 120, 0.55 * a), cor(33, 37, 35, 0.86 * a), cor(150, 158, 152, 0.10 * a)
@@ -159,11 +161,12 @@ local function painel(W, H, px, py)
         texto(TR("Dar ao amigo: ninguém na fase com você", "Give to a friend: nobody in the level with you"), x + pad, y + 9 * S, FRACO, 14 * S, w - 2 * pad)
         return x, y, w, h
     end
-    local tem = false
+    local tem = alvo == 0 -- v117: 0 = largar no chao
     for _, o in ipairs(ops) do if o[1] == alvo then tem = true end end
     if not tem then alvo = ops[1][1] end
     if os.clock() - tenho_em > 0.5 or os.clock() < tenho_em then tenho_em, tenho = os.clock(), coop_largar_tenho() end
-    local lh, topo = 33 * S, (#ops > 1 and 76 or 44) * S
+    local hv = coop_vida_linha and coop_vida_ligada() and 19 * S or 0 -- v117: a linha de vida embaixo da caixa de cada amigo
+    local lh, topo = 33 * S, 40 * S + 27 * S + hv + 6 * S + 29 * S + 9 * S
     local n = math.max(1, #tenho)
     if topo + n * lh + 40 * S > 600 * S then lh = (600 * S - topo - 40 * S) / n end
     local h = topo + n * lh + 40 * S
@@ -171,16 +174,32 @@ local function painel(W, H, px, py)
     ret(x - 3 * S, y - 3 * S, w + 6 * S, h + 6 * S, cor(12, 14, 13, 0.55 * ALFA), 7 * S)
     ret(x, y, w, h, FUNDO, 5 * S)
     borda(x, y, w, h, MOLDURA, 5 * S, 1.6 * S)
-    texto(#ops > 1 and TR("Dar a um amigo", "Give to a friend") or TR("Dar para ", "Give to ") .. ops[1][2], x + pad, y + 12 * S, CLARO, 17 * S, w - 2 * pad, true)
-    if #ops > 1 then
+    texto(alvo == 0 and TR("Largar no chão", "Drop on the floor") or #ops > 1 and TR("Dar a um amigo", "Give to a friend") or TR("Dar para ", "Give to ") .. ops[1][2], x + pad, y + 12 * S, CLARO, 17 * S, w - 2 * pad, true)
+    do
         local bw = (w - 2 * pad - (#ops - 1) * 6 * S) / #ops
         for i, o in ipairs(ops) do
             local bx, by, bh = x + pad + (i - 1) * (bw + 6 * S), y + 40 * S, 27 * S
             local s = dentro(px, py, bx, by, bw, bh)
             ret(bx, by, bw, bh, o[1] == alvo and cor(196, 192, 176, 0.24 * ALFA) or cor(255, 255, 255, (s and 0.10 or 0.04) * ALFA), 3 * S)
             texto(o[2], bx + bw / 2, by + 5.5 * S, o[1] == alvo and CLARO or MEDIO, 14.5 * S, bw - 8 * S, false, 0.5)
+            if hv > 0 then coop_vida_linha(D or false, o[1], bx + 4 * S, by + bh + 2 * S, bw - 8 * S, 16 * S, 255 * ALFA, 0.85 * S) end
+            if o[1] ~= alvo and tem_na_lista(o[1]) then ret(bx + bw - 9 * S, by + 4 * S, 5 * S, 5 * S, VERDE, 2.5 * S) end
             if s and clicou then alvo = o[1] end
         end
+        -- v117: o botao de largar, com uma seta caindo no chao
+        local bx, by, bl, bh = x + pad, y + 40 * S + 27 * S + hv + 6 * S, w - 2 * pad, 29 * S
+        local s = dentro(px, py, bx, by, bl, bh)
+        ret(bx, by, bl, bh, alvo == 0 and cor(196, 192, 176, 0.24 * ALFA) or cor(255, 255, 255, (s and 0.12 or 0.05) * ALFA), 3 * S)
+        borda(bx, by, bl, bh, cor(196, 192, 176, (alvo == 0 and 0.75 or 0.30) * ALFA), 3 * S, 1)
+        local c, nome = alvo == 0 and CLARO or MEDIO, TR("Largar no chão", "Drop on the floor")
+        local tw = math.min(medir(nome, 14.5 * S), bl - 44 * S)
+        local ix, iy = bx + (bl - tw - 22 * S) / 2 + 6 * S, by + bh / 2
+        linha(ix, iy - 7 * S, ix, iy + 2.5 * S, c, 1.8 * S)
+        linha(ix - 4 * S, iy - 1.5 * S, ix, iy + 2.5 * S, c, 1.8 * S); linha(ix + 4 * S, iy - 1.5 * S, ix, iy + 2.5 * S, c, 1.8 * S)
+        linha(ix - 6 * S, iy + 7 * S, ix + 6 * S, iy + 7 * S, c, 1.8 * S)
+        texto(nome, ix + 16 * S, by + 6.5 * S, c, 14.5 * S, bl - 44 * S)
+        if alvo ~= 0 and tem_na_lista(0) then ret(bx + bl - 9 * S, by + 4 * S, 5 * S, 5 * S, VERDE, 2.5 * S) end
+        if s and clicou then alvo = 0 end
     end
     local ly = y + topo
     if #tenho == 0 then texto(TR("Nada para dar agora", "Nothing to give right now"), x + pad, ly + lh / 2 - 9 * S, FRACO, 14.5 * S, w - 2 * pad) end
@@ -218,8 +237,9 @@ local function painel(W, H, px, py)
         ly = ly + lh
     end
     linha(x + 1, ly, x + w - 1, ly, GRADE, 1)
-    local rod = #coop_largar_lista() > 0 and TR("Cai aos pés dele quando a maleta fechar", "Drops at their feet when you close the case")
-        or coop_largar_andando() and TR("Entregando...", "Delivering...") or TR("Clique no item para dar", "Click an item to give it")
+    local rod = tem_na_lista(0) and (alvo == 0 or not tem_na_lista()) and TR("Cai no chão, aos seus pés, quando a maleta fechar", "Drops at your feet when you close the case")
+        or tem_na_lista() and TR("Cai aos pés dele quando a maleta fechar", "Drops at their feet when you close the case")
+        or coop_largar_andando() and TR("Entregando...", "Delivering...") or alvo == 0 and TR("Clique no item para largar", "Click an item to drop it") or TR("Clique no item para dar", "Click an item to give it")
     texto(rod, x + pad, ly + 11 * S, #coop_largar_lista() > 0 and VERDE or FRACO, 13.5 * S, w - 2 * pad)
     return x, y, w, h
 end
@@ -228,6 +248,7 @@ local ultimo_erro
 re.on_frame(function()
     local t = os.clock()
     local dt = math.min(0.1, math.max(0, t - t_ant)); t_ant = t
+    if alvo == 0 and not coop_mala_aberta() then alvo = nil end -- v117: ao abrir de novo, comeca em dar ao amigo
     local quer = op.ligado and not coop_menu_aberto and coop_largar_para and situacao() or nil
     if not quer then por_cima, em_cima, aparece, baixo = false, false, 0, true; return end -- (baixo: o botao ja apertado ao abrir nao conta como clique)
     aparece = aparece + (quer - aparece) * math.min(1, dt * 12)

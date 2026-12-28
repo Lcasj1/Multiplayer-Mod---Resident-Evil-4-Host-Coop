@@ -5,10 +5,10 @@ There is no program to run. Players extract a zip into the game folder, open the
 
 Author: Kovacs. Each version is in its own folder:
 
-- [`2-players`](2-players): the version for 2 players (v116), as a REFramework plugin (`re4_coop_2p.dll`), and the source of the program
-  that did the same job before (`RE4Coop-v116.exe`).
-- [`4-players`](4-players): the version for up to 4 players (4P v13), as a REFramework plugin (`re4_coop_4p.dll`), and as a program
-  (`RE4Coop-4P-v13.exe`).
+- [`2-players`](2-players): the version for 2 players (v118), as a REFramework plugin (`re4_coop_2p.dll`), and the source of the program
+  that did the same job before (`RE4Coop-v118.exe`).
+- [`4-players`](4-players): the version for up to 4 players (4P v15), as a REFramework plugin (`re4_coop_4p.dll`), and as a program
+  (`RE4Coop-4P-v15.exe`).
 - [`uninstaller`](uninstaller): `RE4Coop-Uninstall.exe`, which removes the program versions of the mod from the PC.
 
 The 2-player and the 4-player versions do not connect to each other. Older source, such as v107, is in the history of this repository.
@@ -16,6 +16,21 @@ The 2-player and the 4-player versions do not connect to each other. Older sourc
 ## Changes
 
 These are the changes of the 2-player version. Those of the 4-player version are in [its README](4-players/README.md#changes).
+
+- v118
+  - Enemy difficulty: Hard, Very hard, Nightmare or your own values for health, damage and stagger, with separate values for bosses.
+    The host picks it and it applies to both right away.
+  - Ada's own accessories, with their effects (F10 > You). Needs Separate Ways.
+  - HUNK's neck break, up close on common enemies. The animation is still being polished.
+  - Drop items on the floor from the case, for anyone to pick up.
+  - A heartbeat line under your partner's name shows the health.
+  - Krauser (knife fight and final fight) and Saddler share health, position and phase.
+  - Del Lago: the boat waits for both, all damage counts on the same health, and the fight ends for both at once.
+  - Fixed: crash when your partner opened the village closet and killed the villager inside; dead enemies that kept spinning on the ground;
+    nearby enemies that took too long to appear; Ashley's footsteps after your partner pulled her away; knife slashes of other characters
+    that hit too hard.
+  - If the game gets stuck on a black screen when you quit, it closes by itself after about 10 seconds.
+  - Less work per frame for each connected player and for character swaps.
 
 - v116
   - An item you give to your partner falls on the floor and both of you see it. Whoever picks it up first keeps it.

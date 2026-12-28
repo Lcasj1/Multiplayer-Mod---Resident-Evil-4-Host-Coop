@@ -191,6 +191,7 @@ end
 local function golpear(a)
     if modelo_velho() then modelo, modelo_de = nil, nil end
     if not modelo then return false end
+    if coop_corpo_estado and coop_corpo_estado(a.o:call("get_GameObject"), true) == "cru" then return false end -- v117: ainda nao comecou: nada de golpe
     return pcall(function()
         local info = sdk.create_instance("chainsaw.HitController.DamageInfo"):add_ref()
         info:call("copy(chainsaw.HitController.DamageInfo)", modelo)
@@ -291,6 +292,7 @@ local function matar_cobra(id)
     T_HIT = T_HIT or sdk.typeof("chainsaw.HitController")
     local hit = go:call("getComponent(System.Type)", T_HIT)
     if not hit or hit:call("get_Setuped") ~= true or hit:call("get_Delegate") == nil then return nil end -- ainda nascendo
+    if coop_corpo_estado and coop_corpo_estado(go, true) ~= "pronto" then return nil end -- v117: corpo desligado ou que ainda nao comecou
     local info = sdk.create_instance("chainsaw.HitController.DamageInfo"):add_ref()
     info:call("copy(chainsaw.HitController.DamageInfo)", modelo)
     if not coop_tiro_conferir or not coop_tiro_conferir(info) or coop_tiro_completo and not coop_tiro_completo(info) then modelo, modelo_de = nil, nil; return nil end

@@ -10,6 +10,13 @@ COOP_IDIOMA_VALE = {}
 for _, x in ipairs(COOP_IDIOMAS) do COOP_IDIOMA_VALE[x[1]] = true end
 local COLUNA = { es = 1, fr = 2, de = 3, it = 4, ru = 5 }
 local TXT = {
+-- largar no chao e vida dos amigos (v117)
+["Drop on the floor"] = { "Soltar en el suelo", "Poser au sol", "Auf den Boden legen", "Lascia a terra", "Бросить на пол" },
+["Click an item to drop it"] = { "Haz clic en un objeto para soltarlo", "Cliquez sur un objet pour le poser", "Gegenstand anklicken, um ihn abzulegen", "Clicca su un oggetto per lasciarlo", "Нажмите на предмет, чтобы бросить" },
+["Drops at your feet when you close the case"] = { "Cae a tus pies al cerrar el maletín", "Tombe à vos pieds quand vous fermez la mallette", "Fällt dir vor die Füße, wenn du den Koffer schließt", "Cade ai tuoi piedi quando chiudi la valigetta", "Упадёт к вашим ногам, когда закроете кейс" },
+["Couldn't drop it. The item is still in your case."] = { "No se pudo soltar. El objeto sigue en tu maletín.", "Impossible de le poser. L'objet est toujours dans votre mallette.", "Ablegen ging nicht. Der Gegenstand ist noch im Koffer.", "Non è stato possibile lasciarlo. L'oggetto è ancora nella valigetta.", "Не удалось бросить. Предмет остался в кейсе." },
+["Friends' health"] = { "Vida de los amigos", "Santé des amis", "Gesundheit der Freunde", "Salute degli amici", "Здоровье друзей" },
+["A heartbeat line under their name and in the case panel."] = { "Una línea de latido bajo su nombre y en el panel del maletín.", "Une ligne de battement sous leur nom et dans le panneau de la mallette.", "Eine Herzschlaglinie unter dem Namen und im Kofferfenster.", "Una linea del battito sotto il nome e nel pannello della valigetta.", "Линия пульса под именем и на панели кейса." },
 -- mapa e minimapa (v115)
 ["Friend"] = { "Amigo", "Ami", "Freund", "Amico", "Друг" },
 ["the game is still loading"] = { "el juego aún está cargando", "le jeu charge encore", "das Spiel lädt noch", "il gioco sta ancora caricando", "игра ещё загружается" },

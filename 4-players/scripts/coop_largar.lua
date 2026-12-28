@@ -153,6 +153,8 @@ end
 -- a versao de 2 jogadores nao tem numeros: o parceiro e sempre o 2, e tudo o que vem dele e comigo
 local function outros() if coop_outros then return coop_outros(3) end return coop_mundo_lib and coop_mundo_lib.outros and coop_mundo_lib.outros(3) or {} end
 local function sou_eu(k) return coop_eu_slot == nil or k == coop_eu_slot end
+-- v117: "de" 0 = o dono largou no proprio chao, sem amigo no meio (numero de jogador nunca e 0; na de 2, sou_eu diz sim para qualquer um)
+local function dei_eu(x) return x.de ~= 0 and sou_eu(x.de) end
 local function nome_do(k)
     if coop_nome_de then return coop_nome_de(k) end
     if type(coop_nome_dele) == "string" and #coop_nome_dele > 0 then return coop_nome_dele end
@@ -243,6 +245,24 @@ local function cuidar_das_fichas()
     end
 end
 local function falta_responder(x) local q = 0; for _, g in ipairs(pegas) do if g.sid == x.sid and g.de == x.de and g.n == x.n then q = q + g.q end end return q end
+-- v117: quem largou no chao saiu da partida. Sem ele nao ha quem decida quem pegou primeiro, entao a copia fica com um so dos que sobraram (o de
+-- numero menor) e some do chao dos outros: ninguem perde o item e ninguem pega dobrado. Ele voltou: tudo como antes.
+local function so_de_outro(x, agora)
+    if x.de ~= 0 or x.orfa then return false end
+    local d = dele(parceiro(x.k))
+    if d and num(d[5]) == x.sid then
+        if x.herdeiro then x.herdeiro = nil; mudou = true end
+        x.sem_dono = nil
+        return false
+    end
+    x.sem_dono = x.sem_dono or agora
+    if not x.herdeiro and agora - x.sem_dono > PACIENCIA then
+        local m = coop_eu_slot or 1
+        for _, J in ipairs(outros()) do if J.k ~= x.k and dele(J) then m = math.min(m, J.k) end end
+        x.herdeiro = m; mudou = true
+    end
+    return x.herdeiro ~= nil and x.herdeiro ~= (coop_eu_slot or 1)
+end
 local function cuidar_das_copias()
     local pode, agora = posso_tirar(), os.clock()
     for ch, x in pairs(copias) do
@@ -255,14 +275,19 @@ local function cuidar_das_copias()
                 L("peguei " .. x.id .. " x" .. q .. " do P" .. x.k)
             end
             local alvo = math.max(0, x.sobrou - falta_responder(x))
-            if x.orfa and not sou_eu(x.de) then alvo = 0 end
+            if x.orfa and not dei_eu(x) then alvo = 0 end
+            if so_de_outro(x, agora) then
+                alvo = 0
+                if x.chao <= 0 and falta_responder(x) == 0 then x.cod, x.c, x.chao, x.vezes = nil, nil, 0, 0; mudou = true; goto segue end -- se o dono voltar, ela aparece de novo
+            end
             if x.chao > alvo then deixar(x, alvo); mudou = true end
-        end
-        if (x.sobrou <= 0 or x.orfa) and (not x.cod or x.chao <= 0 or x.orfa and sou_eu(x.de)) and agora - x.visto > 60 and falta_responder(x) == 0 then copias[ch] = nil; mudou = true end
+        elseif x.de == 0 then so_de_outro(x, agora) end
+        if (x.sobrou <= 0 or x.orfa) and (not x.cod or x.chao <= 0 or x.orfa and dei_eu(x)) and agora - x.visto > 60 and falta_responder(x) == 0 then copias[ch] = nil; mudou = true end
+        ::segue::
     end
     if not chao_pronto() then return end
     for _, x in pairs(copias) do -- a copia nasce quando chego perto
-        if not x.cod and not x.orfa and x.sobrou > 0 and agora >= (x.depois or 0) then
+        if not x.cod and not x.orfa and x.sobrou > 0 and agora >= (x.depois or 0) and not (x.herdeiro and x.herdeiro ~= (coop_eu_slot or 1)) then
             local p = jogador():call("get_Position")
             if (p.x - x.p.x) ^ 2 + (p.z - x.p.z) ^ 2 < 900 and math.abs(p.y - x.p.y) < 8 then
                 local ok, cod = pcall(por_no_chao, x.id, x.sobrou, x.p)
@@ -477,7 +502,32 @@ local function trabalhar()
             end
         end
     else reserva_em = nil end
-    if pedido then
+    if pedido and pedido.para == 0 then -- v117: largar no chao, aos meus pes
+        local p = pedido
+        if p.lista and not tela_fechada() then p.em = agora
+        elseif agora - p.em > 30 then pedido = nil; avisar(TR("Não deu para largar. O item continua na sua maleta.", "Couldn't drop it. The item is still in your case."))
+        elseif preso(p.id) then -- o que acabei de pegar ainda pode ser de outro: um instante
+        elseif maos_prontas() then
+            pedido = nil
+            local tinha = quantos_tenho(maleta(), p.id)
+            local q = math.min(p.q, tinha)
+            if q > 0 then
+                -- primeiro nasce no chao, depois sai da maleta: se o jogo recusar, nada se perde
+                local ok, cod, lugar = pcall(por_no_chao, p.id, q)
+                if ok and cod then
+                    local ok2, saiu = pcall(tirar, p.id, q)
+                    if not ok2 then L("tirar: " .. tostring(saiu)); saiu = math.max(0, math.min(q, tinha - quantos_tenho(maleta(), p.id))) end
+                    seq = seq + 1
+                    nova_ficha(0, seq, p.id, q, cod, lugar)
+                    fichas["0:" .. seq].sobrou = saiu -- o que nao saiu da maleta tambem sai do chao
+                    L("larguei no chao: " .. p.id .. " x" .. saiu)
+                else
+                    L("nao deu para largar no chao: " .. tostring(cod))
+                    avisar(TR("Não deu para largar. O item continua na sua maleta.", "Couldn't drop it. The item is still in your case."))
+                end
+            else avisar(TR("Esse item não está mais na maleta", "That item is no longer in your case")) end
+        end
+    elseif pedido then
         local p = pedido
         local J = parceiro(p.para)
         local d = dele(J)
@@ -543,7 +593,7 @@ function coop_largar_estado() return { sid = sid, fichas = fichas, copias = copi
 -- Reset scripts: a mesma partida continua, entao o que estava a caminho e as fichas tambem. So vale no mesmo jogo aberto (os.clock conta desde
 -- que o jogo abriu): depois de fechar o jogo a maleta e a do save, e retomar daria item em dobro
 local ARQ, gravei_em = "coop/largar.json", 0
-local CAMPOS = { "de", "n", "id", "sobrou", "p", "cod", "chao", "sid", "k", "orfa" }
+local CAMPOS = { "de", "n", "id", "sobrou", "p", "cod", "chao", "sid", "k", "orfa", "herdeiro" }
 local function resumo(t) local l = {}; for _, x in pairs(t) do local r = {}; for _, c in ipairs(CAMPOS) do r[c] = x[c] end; l[#l + 1] = r end return l end
 local function gravar()
     if not mudou or os.clock() - gravei_em < 0.5 and os.clock() >= gravei_em then return end
@@ -626,6 +676,7 @@ coop_ao_carregar[#coop_ao_carregar + 1] = function()
 end
 coop_ao_trocar_jogador = coop_ao_trocar_jogador or {}
 coop_ao_trocar_jogador[#coop_ao_trocar_jogador + 1] = function(k)
+    for _, x in pairs(copias) do if x.k == k and x.de == 0 then x.k = -1; mudou = true end end -- v117: o lugar pode ser de outra pessoa agora; o que ele largou fica
     for v in pairs(vistos) do if v:match("^" .. k .. ":") then vistos[v] = nil end end
     coop_largar_limpar(k)
     for i = #respostas, 1, -1 do if respostas[i].de == k then table.remove(respostas, i) end end

@@ -1100,6 +1100,7 @@ local function olhar_parado(c, id, t, dt)
     if trinta then
         if dist < 40 then L(string.format("parado ha 30 s: %s (%s) em %.1f %.1f %.1f, a %.0f m%s", id, t.c, p.x, p.y, p.z, dist, t.onda and ", onda" or "")) end
     elseif t.onda and not SO_GENTE[t.c] and dist > 12 and sessao() ~= "entrar" then
+        if coop_corpo_estado and coop_corpo_estado(go, true) == "cru" then s.n = antes; return end -- v117: o corpo dele ainda nem comecou: espera
         L(string.format("preso longe da luta: %s (%s) a %.0f m, tirado para a onda andar", id, t.c, dist))
         hp:call("set_CurrentHitPoint", 0)
         pcall(function() go:call("getComponent(System.Type)", sdk.typeof("chainsaw.HitController")):call("checkKill", 0) end)
@@ -1428,6 +1429,7 @@ function coop_aleatorio_menu(U)
                 dados.ligado = v; salvar()
                 if v then
                     por_ganchos()
+                    if coop_dificuldade_janela then coop_dificuldade_janela(U) end -- v117: pergunta quanto mais dificil fica
                     visto_em = -1; pcall(conferir_campanha) -- jogo novo que mal comecou: ja vale agora, para quem ainda nao nasceu
                     if not ativo and no_jogo() and not no_comeco() then
                         avisar(TR("O sorteio só vale no próximo jogo novo. Este continua com os inimigos normais.", "The shuffle only applies to your next new game. This one keeps its regular enemies."), 10, 0xFF66CCEE)

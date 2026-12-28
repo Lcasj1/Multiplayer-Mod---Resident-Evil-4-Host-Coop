@@ -37,6 +37,8 @@ local quedas = {}
 pcall(function()
     local q = json.load_file("coop/quedas.json")
     if q then quedas = q end
+    -- v117: gente so cai com os grupos 3 e 1002. Uma pose de dano aprendida por engano fazia o script achar que o morto ja tinha caido
+    for k, a in pairs(quedas) do if k:find("^Ch1c0") and not (type(a) == "table" and (a[1] == 3 or a[1] == 1002)) then quedas[k] = nil end end
 end)
 local function tipo_de(s, c)
     if not s.tipo then pcall(function() s.tipo = c:get_type_definition():get_name() end) end
@@ -102,6 +104,8 @@ local function eh_chefe(s, c, hp, v)
     -- v6: um sorteado com a vida original (regenerador, Verdugo) passa disso, mas segue quem manda como qualquer minichefe
     local sorteado = coop_aleatorio_classe ~= nil and s.id ~= nil and coop_aleatorio_classe(s.id) ~= nil
     s.chefao = l ~= false and s.mx >= CHEFE_AUTO and not s.comum and not sorteado
+    -- v118: Krauser e Saddler. O Krauser tem de 300 a 7000 de vida e nunca chegava a "chefao": trocava de dono a cada tiro, com duas IAs
+    if s.luta ~= false then s.luta = l ~= false and not sorteado and (s.tipo_chefe:find("^Ch1b7z0") or s.tipo_chefe:find("^Ch1f[78cd]z0")) ~= nil end
     s.chefe = (l == true) or (l ~= false and ((modo_chefe() and s.mx >= CHEFE_VIDA) or (s.chefao and no_barco)))
     if s.chefe then s.queda_ok, s.reforcou = true, true end
     return s.chefe
@@ -172,7 +176,8 @@ local ler_banco, ler_mot, ler_quadro = metodo(TL, "get_MotionBankID"), metodo(TL
 -- v72: bichos que ficam FORA do co-op (cada jogo cuida do seu, sem mandar nem receber nada).
 -- Cobra (Ch8g2z0, KindID 81107): quando um matava e o outro tentava matar, o jogo do outro ficava
 -- tocando o som dela sem parar. Agora a cobra de cada um e so dele.
-local FORA_DO_COOP = { [81107] = true }
+local FORA_DO_COOP = { [81107] = true, [200007] = true } -- v117: Del Lago: um para cada jogo, com a mesma vida (coop_dellago.lua)
+coop_inimigos_sem_dellago = true
 local function r3(n) return math.floor(n * 1000 + 0.5) / 1000 end
 local function st(id) local s = S[id]; if not s then s = { o = 0, dono_t = -10, dd_dele = {}, dd_rec = {}, k_de = {}, g_igual = {}, f_de = {}, dif_em = {}, fila = {} }; S[id] = s end; return s end
 
@@ -246,8 +251,19 @@ local function conferir_morte(c)
         if hit then hit:call("checkKill", 0) end
     end)
 end
+-- v117: corpo que nunca comecou ou que o jogo desligou (o aldeao dentro do armario fechado): ver coop_corpo.lua
+local function corpo_espera(s, c, agora)
+    if not coop_corpo_espera then return false end
+    if s.esp_q == nil or agora - s.esp_q >= 0.1 or agora < s.esp_q then
+        s.esp_q = agora
+        local ok, v = pcall(function() return coop_corpo_espera(s, ler_go(c), agora) end)
+        s.esp = not ok or v == true
+    end
+    return s.esp
+end
+local function corpo_cru(c) return coop_corpo_estado ~= nil and coop_corpo_estado(c:call("get_BodyGameObject"), true) == "cru" end
 local function matar(s, c, hp)
-    if s.matou or not hp then return end
+    if s.matou or not hp or corpo_cru(c) then return end
     s.matou = true
     pcall(function() hp:call("set_CurrentHitPoint", 0) end)
     conferir_morte(c)
@@ -410,6 +426,7 @@ local function golpear(s, c, hp, dano, mata) -- v6: dano e mata escolhidos (coop
         if not hit then error("sem controle de dano") end
         -- v115: controle de dano ainda por montar (acabou de nascer): o jogo le o que ainda nao existe
         if hit:call("get_Setuped") ~= true or hit:call("get_Delegate") == nil then sem_modelo = true; error("ainda nascendo") end
+        if coop_corpo_estado and coop_corpo_estado(go, true) ~= "pronto" then sem_modelo = true; error("corpo desligado") end -- v117
         local aqui, tipo = go:get_address(), tipo_do_tiro(tipo_de(s, c))
         local base, daqui = modelo_por_go[aqui], true
         if not base then
@@ -420,7 +437,7 @@ local function golpear(s, c, hp, dano, mata) -- v6: dano e mata escolhidos (coop
                 if dc and (dc:call("get_Damage") or 0) > 0 and tiro_completo(dc) then base = dc end
             end
             if not base then daqui = false end
-            if not base and ((s.mx or 0) >= GRANDE or s.chefe) then base = modelo_geral end -- os grandes nao caem so com a vida em zero
+            if not base and ((s.mx or 0) >= GRANDE or s.chefe or s.luta) then base = modelo_geral end -- os grandes nao caem so com a vida em zero
         end
         if not base then sem_modelo = true; error("sem modelo de tiro") end
         local atual = hp:call("get_CurrentHitPoint") or 0
@@ -449,6 +466,7 @@ local function golpear(s, c, hp, dano, mata) -- v6: dano e mata escolhidos (coop
     if coop_log_gravar then coop_log_gravar("coop/golpes_log.json", golpes_log) end
     return ok
 end
+function coop_inimigos_golpe_final(c, hp, mx) return golpear({ mx = mx, tipo_chefe = "Del Lago" }, c, hp) and not sem_modelo end -- v117: para o coop_dellago.lua
 local junta = {} -- o que e definido mais abaixo e usado aqui em cima
 -- v112: Krauser e Saddler trocam de fase (roupa, golpes, foguete da Ada) dentro da funcao que recebe o TIRO, e nao quando a vida muda.
 -- O dano do parceiro so mexia na vida: aqui a fase nao vinha. Agora ele entra como um tiro de verdade que nao mata, juntando o dano de
@@ -505,7 +523,7 @@ local G = {}
 local G2 = {} -- v79: golpes nos inimigos comuns mortos pelo parceiro que continuavam agindo (RPG)
 local function morte_do_parceiro(id, s, c, hp)
     if coop_fases and not s.sem_fase then s.sem_fase = true; coop_fases.morrer(s, c, hp) end -- v6: morreu la sem se transformar
-    if (s.mx or 0) >= GRANDE or s.chefe then
+    if (s.mx or 0) >= GRANDE or s.chefe or s.luta then
         s.queda_ok, s.reforcou, s.grande_morto = true, true, true -- nada de queda forcada nem sobe-e-desce da vida
         if c:call("get_IsProcessedCharacterOnDead") then return end
         local g = G[id]
@@ -585,6 +603,15 @@ end
 
 -- para o modo de teste (coop_teste.lua): finge pacotes do parceiro
 function coop_estado() return S, por_id end
+function coop_inimigos_cutucar(id) -- v118: um tiro de verdade que nao tira vida, para o jogo daqui conferir a fase do chefe (coop_lutas.lua)
+    local s, c = S[id], por_id[id]
+    local hp = s and c and s.luta and not s.morto_em and c:call("get_HitPoint")
+    local v = hp and hp:call("get_CurrentHitPoint") or 0
+    if v < 2 then return false end
+    local ok = golpear(s, c, hp, 1, false) and not sem_modelo
+    if (hp:call("get_CurrentHitPoint") or 0) ~= v then hp:call("set_CurrentHitPoint", v) end
+    return ok
+end
 
 local function nlerp(q, x, y, z, w, t)
     if q.x * x + q.y * y + q.z * z + q.w * w < 0 then x, y, z, w = -x, -y, -z, -w end
@@ -606,7 +633,7 @@ local minha_pausa, minha_cena, preso = false, false, false
 -- v115: inimigo que apareceu agora (no aleatorio nascem varios juntos, e o parceiro pode ja estar matando um deles) ou jogo parado numa
 -- pausa de verdade: nada de tiro, morte nem dano ainda. O dano vem somado e a morte se repete no pacote, entao nada se perde
 local NASCENDO = 1.0
-local function vida_espera(s, agora) return minha_pausa or s.desde == nil or agora - s.desde < NASCENDO end
+local function vida_espera(s, agora, c) return minha_pausa or s.desde == nil or agora - s.desde < NASCENDO or corpo_espera(s, c, agora) end
 local caido_desde = nil
 local resetado_em = -100
 local function ativo(k, agora) return k ~= eu_n() and rede[k].chegou ~= nil and agora - rede[k].chegou < 1.5 end
@@ -775,6 +802,7 @@ local function processar_um(k, it, agora, tp, caiu)
         local d = do_jogador[k][id]
         if not d then d = {}; do_jogador[k][id] = d end
         d.t, d.hp, d.g, d.k = agora, it.hp, it.g or 0, it.k or d.k
+        if it.x then d.x, d.y, d.z = it.x, it.y, it.z end
     end
     -- v44: morte que nao achou o inimigo certo pelo codigo (codigo diferente nos dois PCs, ou repetido):
     -- procura o inimigo vivo mais perto do lugar onde ele morreu, so entre os que o parceiro nao conhece
@@ -792,7 +820,7 @@ local function processar_um(k, it, agora, tp, caiu)
                     if dd < md then melhor, md, sm = x, dd, st(x.id) end
                 end
             end
-            if melhor then
+            if melhor and not corpo_espera(sm, melhor.c, agora) then
                 mortos_por_lugar[chave] = true
                 matar(sm, melhor.c, ler_hp(melhor.c))
                 sm.morte_parceiro, sm.mp_t = sm.morte_parceiro or frame, sm.mp_t or agora
@@ -816,7 +844,7 @@ local function processar_um(k, it, agora, tp, caiu)
         if minha_cena then return end
         local hp = ler_hp(c)
         local atual = hp and ler_vida(hp)
-        local espera = vida_espera(s, agora)
+        local espera = vida_espera(s, agora, c)
         if espera then atual = nil end
         local gd, gm = it.g or (it.hp and it.hp <= 0 and 1 or 0), vezes(id)
         -- v6: o meu tiro pode ter comecado a troca neste mesmo quadro: olha antes de aceitar uma morte ou um dano que mataria
@@ -832,7 +860,11 @@ local function processar_um(k, it, agora, tp, caiu)
                 -- o de agora e um novo (onda) e fica
                 mata = gd > gm
                 -- v6: aqui ele esta no meio da troca (o jogo nao deixa morrer): a morte se repete no pacote e vale quando a troca acabar
-                if s.trocando then return end
+                if s.trocando then
+                    -- v117: o daqui so esta fingindo de morto (nao leva dano nenhum enquanto finge) e la ele morreu de vez: morre ja
+                    if not (coop_fases.fingindo and coop_fases.fingindo(s, c)) then return end
+                    coop_fases.desistir(s, c)
+                end
             elseif gd > gm then
                 if s.g_igual[k] and agora - s.g_igual[k] < 3 then mata = true -- la ja morreu e nasceu outro
                 else mortos[id] = { g = gd, t = -1000 } end -- primeiro contato: acerta a conta
@@ -891,6 +923,20 @@ local function processar_um(k, it, agora, tp, caiu)
                     pcall(function() hp:call("set_CurrentHitPoint", it.hp) end)
                     s.ultimo_hp, s.esperado_ate, s.chegou_em, s.ad, s.fila = it.hp, frame + 3, nil, nil, {}
                 end
+            elseif s.luta and not difere and it.du ~= 1 then
+                -- v118: Krauser e Saddler: os dois ja contaram os mesmos tiros de todos e la a vida esta menor (entrou depois, vida travada numa
+                -- fase): desce para a de la, como um tiro, e o jogo daqui passa de fase se for o caso. Nunca sobe
+                local ld = s.l_dif or {}
+                s.l_dif = ld
+                if it.hp < atual and ref == atual and not s.dano_fila and type(it.dr) == "table" and not caiu and agora - resetado_em > 8 and agora - s.desde > 2
+                    and mesma_conta(k, id, s, it, agora) then
+                    ld[k] = ld[k] or agora
+                    if agora - ld[k] > 0.7 then
+                        ld[k] = nil
+                        if not dano_do_parceiro(s, c, hp, atual, atual - it.hp) then hp:call("set_CurrentHitPoint", it.hp); s.ultimo_hp = it.hp end
+                        s.esperado_ate = frame + 3
+                    end
+                else ld[k] = nil end
             elseif not difere and it.du ~= 1 and it.d and s.dono == k and it.hp ~= atual and ref == atual and mesma_conta(k, id, s, it, agora)
                 and ((s.mx or 0) < 5000 or s.igualar or (coop_aleatorio_classe and coop_aleatorio_classe(id) ~= nil)) -- chefe de verdade tem fases: so os sorteados
                 and (not s.k_de[k] or s.k_de[k] == s.k) then
@@ -987,6 +1033,7 @@ local function montar_lista()
                 end
                 l[#l + 1] = it
             end
+        elseif corpo_espera(s, c, agora) or s.desl_em then -- v117: guardado no armario ou desligado neste jogo: quem tem ele andando e que manda
         elseif s.dono == "eu" and not repetidos[id] then
             local env = s.env
             if not env then env = { ate = 0, n = -100 }; s.env = env end
@@ -1033,6 +1080,7 @@ local function montar_lista()
                 local g = vezes(id); if g > 0 then it.g = g end
                 if s.h then it.h = s.h end
                 if x.k and vez % 18 == 0 then it.k = x.k end
+                if s.luta then it.dr = {}; for j = 1, 4 do it.dr[j] = math.floor(s.dd_dele[j] or 0) end end -- v118
                 l[#l + 1] = it
             end
         end
@@ -1074,7 +1122,7 @@ local function anotar_queda(id, s, c, dq)
     local tipo = tipo_de(s, c)
     -- morte de verdade aqui (nao foi o parceiro nem o script): aprende a queda desse tipo
     if dq == 15 and not s.morte_parceiro and not s.matou and type(b) == "number" and type(m) == "number"
-        and b ~= 0 and not quedas[tipo] and tipo ~= "?" then
+        and b ~= 0 and not quedas[tipo] and tipo ~= "?" and (b == 3 or b == 1002 or not tipo:find("^Ch1c0")) then
         quedas[tipo] = { b, m }
         pcall(function() json.dump_file("coop/quedas.json", quedas) end)
     end
@@ -1093,10 +1141,10 @@ local function morrendo(s, c) -- esta tocando alguma animacao de morte?
 end
 -- morto pelo parceiro: confere que o jogo daqui terminou a morte; se ele continua agindo, da o golpe de verdade
 local function conferir_morto(id, s, c, hp)
-    if s.proc or minha_cena or minha_pausa or os.clock() - (s.desde or 0) < NASCENDO then return end -- v98: nada de golpe nem de tirar do jogo no meio de uma cutscene
+    if s.proc or minha_cena or minha_pausa or os.clock() - (s.desde or 0) < NASCENDO or corpo_espera(s, c, os.clock()) then return end -- v98: nada de golpe nem de tirar do jogo no meio de uma cutscene
     local dq = frame - s.morto_em
     if dq > 10 and dq % 5 == 0 then s.proc = morte_processada(c); if s.proc then return end end
-    if (s.mx or 0) >= GRANDE or s.chefe then
+    if (s.mx or 0) >= GRANDE or s.chefe or s.luta then
         -- chefe e minichefe: insiste no golpe mesmo que o parceiro ja tenha parado de contar
         if dq % 10 == 0 and os.clock() - s.morto_t < 20 then morte_do_parceiro(id, s, c, hp) end
         return
@@ -1141,8 +1189,19 @@ local function dist_de(k, pe) local p = rede[k].pos; return p and math.sqrt(long
 -- quem esta caido (ha mais de 1 s) nao puxa inimigo: conta como longe, e os que estavam com ele vao para quem esta de pe
 local function fora_da_luta(k, agora) local c; if k == eu_n() then c = caido_desde else c = rede[k].caido end; return c ~= nil and agora - c > 1 end
 -- chefao: um dono so durante a luta, o de menor numero que pode mandar (o host, se ele estiver na luta)
-local function mestre(id, s, agora)
+local function mestre(id, s, agora, pe)
     local reserva = nil
+    if s.luta and pe then
+        -- v118: Krauser e Saddler: o mesmo, mas quem esta bem mais longe da luta passa a vez (com folga, para nao ficar indo e voltando)
+        local dist, menor = {}, nil
+        for k = 1, 4 do
+            if (k == eu_n() or tem_ele(k, id, s, agora)) and not fora_da_luta(k, agora) then
+                dist[k] = k == eu_n() and math.sqrt(longe2(pe, eu_pos[1], eu_pos[2], eu_pos[3])) or dist_de(k, pe)
+                menor = math.min(menor or 1e9, dist[k])
+            end
+        end
+        for k = 1, 4 do if dist[k] and dist[k] <= menor + (dono_n(s) == k and 25 or 15) then return k end end
+    end
     for k = 1, 4 do
         if k == eu_n() or tem_ele(k, id, s, agora) then
             if not fora_da_luta(k, agora) then return k end
@@ -1181,14 +1240,14 @@ local function decidir_dono(id, s, pe, agora)
         end
         s.some_desde = nil
         if s.preso and s.h_dono ~= 2 and id == colado then tomar(s, agora) -- so o que esta me segurando (o mais colado)
-        elseif s.chefao and s.h_dono ~= 2 and agora - s.dono_t > 1 and mestre(id, s, agora) == eu_n() then tomar(s, agora) end
+        elseif (s.chefao or s.luta) and s.h_dono ~= 2 and agora - s.dono_t > 1 and mestre(id, s, agora, pe) == eu_n() then tomar(s, agora) end
         return
     end
     -- eu mando: so quem manda entrega (assim nunca dois decidem diferente)
     local caido = fora_da_luta(eu_n(), agora)
     if not mk or s.h == 2 or (s.h and not caido) or agora - s.dono_t < minimo(s, 1.5) then s.cand = nil; return end
-    if s.chefao then
-        local m = mestre(id, s, agora)
+    if s.chefao or s.luta then
+        local m = mestre(id, s, agora, pe)
         if m ~= eu_n() then entregar(s, m, agora) end
         return
     end
@@ -1240,11 +1299,12 @@ local function em_cima(c)
     return d < 4.84, d
 end
 junta.em_cima = em_cima
+junta.camada, junta.morrendo, junta.golpear, junta.trocar = camada, morrendo, golpear, trocar -- v117: para o coop_corpo.lua
 
 -- acertei um inimigo de outro: assumo na hora, a nao ser que ele esteja segurando alguem, seja chefao, ou tenha trocado de dono
 -- agora ha pouco. Se o dono tambem esta acertando ele (h = 1), espera mais: senao a posse iria e voltaria a cada tiro
 local function pode_assumir(s, agora)
-    return not s.chefao and s.h_dono ~= 2 and agora - s.dono_t >= minimo(s, s.h_dono == 1 and 1.2 or 0.4)
+    return not s.chefao and not s.luta and s.h_dono ~= 2 and agora - s.dono_t >= minimo(s, s.h_dono == 1 and 1.2 or 0.4)
 end
 local function quadro()
     local cm = unico("chainsaw.CharacterManager")
@@ -1333,7 +1393,7 @@ local function quadro()
             -- quem acertou por ultimo manda, para a reacao ao tiro aparecer nos dois. Se ele esta segurando o parceiro,
             -- ou acabou de trocar de dono, a reacao toca so aqui por um instante
             if s.dono and s.dono ~= "eu" and v > 0 then
-                if pode_assumir(s, agora) then tomar(s, agora) else s.reage_ate, s.quer_ate = agora + 0.5, agora + 0.6 end
+                if pode_assumir(s, agora) then tomar(s, agora) elseif not s.luta then s.reage_ate, s.quer_ate = agora + 0.5, agora + 0.6 end
             end
         end
         if not (s.esperado_ate and frame <= s.esperado_ate and v > (s.ultimo_hp or v)) then s.ultimo_hp = v end
@@ -1358,7 +1418,7 @@ local function quadro()
                 G[id], G2[id] = nil, nil
             end
             -- sem corpo na cena (longe demais): espera chegar perto, sem gastar as tentativas
-            if s.f_quer and v > 0 and not s.trocando and not minha_pausa and not minha_cena and not em_cima(c) and agora - s.desde > 1 and ler_go(c) then
+            if s.f_quer and v > 0 and not s.trocando and not minha_pausa and not minha_cena and not em_cima(c) and agora - s.desde > 1 and ler_go(c) and not corpo_espera(s, c, agora) then
                 local deu = false
                 local function golpe(dano, mata) deu = golpear(s, c, hp, dano, mata); return deu or sem_modelo and "espera" end
                 local antes = s.f_quer
@@ -1367,6 +1427,14 @@ local function quadro()
                     coop_fases.olhar(s, c, ler_vida(hp) or v, agora)
                 elseif antes and not s.f_quer and s.f and s.f & antes == antes and not coop_fases.mesma_vida(s) then s.chegou_em, s.ad = agora, {} end
             end
+        end
+        -- v117: caido, sem vida (ou fingindo de morto) e se mexendo: termina a morte dele
+        if coop_vigia_morto and com_fases and (v <= 0 or s.trocando) and not s.vg_ok and not s.chefe and (s.mx or 0) < GRANDE
+            and not minha_cena and not minha_pausa and tipo_de(s, c):find("^Ch1c0") and not (s.morte_parceiro and v <= 0 and not s.proc and s.morto_em and agora - s.morto_t < 5)
+            and ler_go(c) and not corpo_espera(s, c, agora) and not s.desl_em then
+            local ok, r = pcall(coop_vigia_morto, id, s, c, hp, v, agora, junta)
+            if not ok then coop_inimigos_erro = tostring(r)
+            elseif r == "sumir" then s.resolvido, s.vg_ok = true, true; pcall(function() c:call("eliminate") end); sumiram = sumiram + 1 end
         end
         if v <= 0 and s.trocando then
             if not s.dono then s.dono, s.dono_t = "eu", agora end
@@ -1402,7 +1470,7 @@ local function quadro()
             if cfg.vida then
                 local pe = ler_pos(c)
                 local t = pe and draw.world_to_screen(Vector3f.new(pe.x, pe.y + 1.9, pe.z))
-                if t then draw.text(tostring(v), t.x - 10, t.y, s.dono == "eu" and 0xAA5555FF or 0xAAFFAA55) end
+                if t then draw.text(tostring(coop_dificuldade_vida and coop_dificuldade_vida(c, v) or v), t.x - 10, t.y, s.dono == "eu" and 0xAA5555FF or 0xAAFFAA55) end
             end
         end
     end
@@ -1465,7 +1533,7 @@ local function chao_de(bu) -- o GroundAdsorber deste corpo, ja pronto para usar;
 end
 local tem_warp = {} -- por tipo de corpo
 local function levar_corpo(s, c, x, y, z, agora, ja)
-    if s.sem_corpo or not CONSERTOS.corpo or agora - (s.desde or agora) < NASCENDO then return false end
+    if s.sem_corpo or not CONSERTOS.corpo or agora - (s.desde or agora) < NASCENDO or corpo_espera(s, c, agora) or s.desl_em then return false end
     if lev_q ~= frame then lev_q, lev_n = frame, 0 end
     if lev_n >= 6 and not ja then return false end -- area cheia que acabou de carregar: o resto vai nos quadros seguintes
     lev_n = lev_n + 1
@@ -1509,7 +1577,7 @@ end
 local function pode_seguir(id, s, agora, c)
     return s.dono ~= "eu" and s.b and s.b_em and rede[s.b_de].off and agora - s.b_em < silencio(s) and not s.morto_em and not s.preso and not s.chefe
         and not repetidos[id] and not s.trocando and not (s.trocou_em and agora - s.trocou_em < 0.5) -- v6: trocando de fase, quem anima e o jogo daqui
-        and not em_cima(c) and not s.b_pend and not pendurado(s, c, agora)
+        and not em_cima(c) and not s.b_pend and not pendurado(s, c, agora) and not corpo_espera(s, c, agora) and not s.desl_em
 end
 
 -- a amostra do quadro: calculada uma vez e usada na animacao e no lugar
@@ -1817,7 +1885,9 @@ local function animar(x, agora)
                 s.insistiu = (s.insistiu or 0) + 1
             end
         end
-    elseif pode_seguir(id, s, agora, c) and mesma_especie(s) then
+    -- v117: morreu neste mesmo quadro (a conta dos mortos so e feita no proximo): por a animacao do dono por cima apagava a queda, e ele
+    -- ficava no chao repetindo o que o outro ainda fazia
+    elseif not (x.hp and (ler_vida(x.hp) or 1) <= 0) and pode_seguir(id, s, agora, c) and mesma_especie(s) then
         seguir_animacao(s, c, agora)
     elseif CONSERTOS.pose and s.posta and not s.morto_em and not s.trocando and not s.chefe then devolver_animacao(s, c, agora)
     end

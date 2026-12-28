@@ -58,6 +58,16 @@ local RENOVAR, estreias, estreou = { 4, 15 }, {}, {}
 local lento = {} -- arquivo que demorou a ser lido neste PC
 local antiga = nil -- o boneco de antes, na tela ate o novo estar inteiro: { go, tr, c, criadas, pares, pose, desde }
 local function id_peca(p) return p.m .. "|" .. (p.mt or "") end -- a mesma malha com outra textura e outra roupa
+-- v117 desempenho: os nomes compridos de cada peca sao colados uma vez por lista recebida, e nao em toda conferencia
+local coladas = setmetatable({}, { __mode = "k" })
+local function chaves_da_peca(p)
+    local k = coladas[p]
+    if not k or k.n ~= p.n or k.m ~= p.m or k.mt ~= p.mt then
+        k = { n = p.n, m = p.m, mt = p.mt, falha = p.n .. "|" .. p.m, id = p.n .. "|" .. id_peca(p) }
+        coladas[p] = k
+    end
+    return k
+end
 local function e_ac(p) return p.m:match("([^/]+)$"):find("^ac%d") ~= nil end
 local remapear_ate = -1
 local function por_mesh(go, p)
@@ -101,7 +111,10 @@ local function chave_lista(l) local s = {}; for _, v in ipairs(l) do s[#s + 1] =
 local function aplicar_arma(c, p)
     if not c.mesh or not c.tr or not (p.px or p.jo or c.px_k or c.jo_k) then return end
     local px, jo = p.px or {}, p.jo or {}
-    local kx, kj = chave_lista(px), chave_lista(jo)
+    if c.lido_p ~= p or c.lido_px ~= p.px or c.lido_jo ~= p.jo then -- v117: a mesma lista de antes: as chaves tambem sao as mesmas
+        c.lido_p, c.lido_px, c.lido_jo, c.kx, c.kj = p, p.px, p.jo, chave_lista(px), chave_lista(jo)
+    end
+    local kx, kj = c.kx, c.kj
     local novo = c.criado_t and os.clock() - c.criado_t < 4 -- a malha pode ainda estar carregando
     if c.px_k ~= kx or (novo and frame % 30 == 0) then
         local era = c.px or {}
@@ -114,12 +127,18 @@ local function aplicar_arma(c, p)
     if c.jo_k == kj and not (novo and frame % 10 == 0) and frame - (c.jo_em or 0) < 60 then return end
     c.jo_k, c.jo_em = kj, frame
     pcall(function()
-        local js = c.tr:call("get_Joints")
-        if not js then return end
+        local lj = c.jn_l -- v118: juntas da arma e os nomes delas, guardados por 10 s
+        if novo or not lj or os.clock() - c.jn_em > 10 then
+            local js = c.tr:call("get_Joints")
+            if not js then return end
+            lj = {}
+            for i, j in ipairs(js:get_elements()) do lj[i] = { j, j:call("get_Name") } end
+            c.jn_l, c.jn_em = #lj > 0 and lj or nil, os.clock()
+        end
         local quer, mexidas = {}, {}
         for _, e in ipairs(jo) do if type(e[1]) == "string" and #e >= 9 then quer[e[1]] = e end end
-        for _, j in ipairs(js:get_elements()) do
-            local nome = j:call("get_Name")
+        for _, x in ipairs(lj) do
+            local j, nome = x[1], x[2]
             local e = quer[nome]
             if e or (c.mexidas and c.mexidas[nome]) then
                 local lp, lr, ls = j:call("get_LocalPosition"), j:call("get_LocalRotation"), j:call("get_LocalScale")
@@ -138,6 +157,7 @@ end
 
 -- troca as pecas do parceiro que nao carregaram pelas suas do mesmo tipo (ou tira, se voce nao tem)
 local function trocar_falhas(v)
+    if next(falhou) == nil then return v end -- v117
     local tem = false
     for _, p in ipairs(v) do if falhou[p.n .. "|" .. p.m] then tem = true; break end end
     if not tem then return v end
@@ -147,6 +167,11 @@ local function trocar_falhas(v)
     for _, p in ipairs(v) do
         if falhou[p.n .. "|" .. p.m] then
             local q = meus[p.n]
+            -- v117: acessorio da Ada que este jogo nao tem (falta o Separate Ways): ela fica com o cabelo dela, e o resto some
+            if p.n == "hair_ac" or p.n == "ac_ada" and (p.m:find("ac3700", 1, true) or p.m:find("ac4000", 1, true)) then
+                local cab = "_Mercenaries/Character/ch/cha8/cha800/20/cha800_20"
+                q = { n = "hair_ada", m = cab .. ".mesh", mt = cab .. ".mdf2", s = p.s, pj = p.pj, lp = p.lp, lr = p.lr }
+            elseif p.n == "ac_ada" then q = nil end
             -- v58: arma que voce nao tem (DLC): usa a arma comum da mesma familia (ex.: wp4004 -> wp4000)
             local fam = p.n:match("^(wp%d%d)%d%d$")
             if not q and fam and not p.pai then
@@ -240,6 +265,9 @@ local function posicionar(tr, p, c)
     -- (antes eram 5 chamadas ao jogo por peca a cada 2 quadros, mesmo com tudo igual)
     if c then
         local lp, lr = p.lp or {}, p.lr or {}
+        -- v117: a mesma lista de antes: o lugar pedido tambem e o mesmo
+        if c.pos_chave and c.pos_lp == p.lp and c.pos_lr == p.lr and c.pos_pj == p.pj and p.lp and p.lr and frame - (c.pos_em or 0) < 60 then return end
+        c.pos_lp, c.pos_lr, c.pos_pj = p.lp, p.lr, p.pj
         local k = string.format("%s|%s,%s,%s|%s,%s,%s,%s", tostring(p.pj), tostring(lp[1]), tostring(lp[2]), tostring(lp[3]),
             tostring(lr[1]), tostring(lr[2]), tostring(lr[3]), tostring(lr[4]))
         if c.pos_chave == k and frame - (c.pos_em or 0) < 60 then return end
@@ -502,8 +530,9 @@ local function sincronizar(v)
     if raiz_c then raiz_c.tr = raiz_tr; aplicar_bits(raiz_c, base); aplicar_arma(raiz_c, base); conferir_carregou(raiz_c, base) end
     local por_n = {}
     for _, p in ipairs(v) do
-        if p ~= base and not falhou[p.n .. "|" .. p.m] then
-            local chave = p.n .. "|" .. id_peca(p)
+        local ks = p ~= base and chaves_da_peca(p)
+        if ks and not falhou[ks.falha] then
+            local chave = ks.id
             local c = criadas[chave]
             if c and presa(c) then apagar(c.go); criadas[chave] = nil; c = nil end
             -- acessorio (lanterna, oculos) que estreou: so ele e montado de novo, uma vez, com a textura ja lida
@@ -829,6 +858,43 @@ local function conferir_lugar(p)
         L("posicao de fabrica nao fica na junta: volta a escrever todas")
     end
 end
+-- v118 desempenho: a pose e escrita duas vezes por quadro (antes do LateUpdate e antes do desenho) e a segunda quase sempre repete a primeira.
+-- Com cada amigo a mais sao 60 escritas a mais por quadro. Aqui o script confere se a primeira ainda esta la na hora do desenho: junta por
+-- junta, 3 voltas inteiras sem nenhuma diferenca. So entao a segunda deixa de repetir, e continua conferindo 4 juntas em todo quadro.
+-- Uma diferenca que seja: escreve tudo na hora, como antes, e fica assim por 10 s. Na terceira vez, fica assim ate reiniciar os scripts.
+local uma_vez = { certas = 0, vez = 0, sim = false, saiu = 0, desde = -100, pares = nil }
+coop_pose_info = coop_pose_info or {}; coop_pose_info[1] = uma_vez -- so para o medidor ler
+local primeira = false -- a pose deste quadro ja entrou na primeira vez
+local function mexido() return coop_boneco_mexido ~= nil and coop_boneco_mexido() end -- o tranco do tiro gira juntas depois da pose
+local function ja_esta_la() -- true: a segunda escrita nao mudaria nada
+    local u, n = uma_vez, #pares
+    if u.pares ~= pares then u.pares, u.certas, u.sim = pares, 0, false end -- corpo novo: confere de novo
+    if u.saiu >= 3 or not pose_remota or mexido() or os.clock() - u.desde < 10 then return false end
+    for _ = 1, math.min(n, u.sim and 4 or 10) do
+        u.vez = u.vez % n + 1
+        local p = pares[u.vez]
+        local s = estado[p[3]]
+        if not s then u.certas, u.sim = 0, false; return false end
+        local q = J_getRot:call(p[2])
+        local d = q.x * s.x + q.y * s.y + q.z * s.z + q.w * s.w
+        if d * d < 0.999999 * (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w) * (s.x * s.x + s.y * s.y + s.z * s.z + s.w * s.w) then -- uns 0,1 grau
+            if u.sim then u.saiu = u.saiu + 1; L("a pose nao ficou ate o desenho: volta a escrever as duas vezes (" .. u.saiu .. ")") end
+            u.certas, u.sim, u.desde = 0, false, os.clock()
+            return false
+        end
+        if p[5] then -- junta fora do lugar de fabrica (quadril): a posicao tambem tem de estar la
+            local v = J_getPos:call(p[2])
+            if math.abs(v.x - s.px) + math.abs(v.y - s.py) + math.abs(v.z - s.pz) > 0.0005 then
+                if u.sim then u.saiu = u.saiu + 1 end
+                u.certas, u.sim, u.desde = 0, false, os.clock()
+                return false
+            end
+        end
+        u.certas = u.certas + 1
+    end
+    if not u.sim and u.certas >= n * 3 then u.sim = true; L("pose do boneco: basta escrever uma vez por quadro") end
+    return u.sim
+end
 local function copiar_pose_rapido()
     vez_conf = vez_conf + 1
     if conferidas < 20 then conferidas = conferidas + 1 end
@@ -868,7 +934,9 @@ local function pose_da_antiga() -- o que esta na tela enquanto o novo carrega: a
         end
     end
 end
-local function copiar_pose()
+local function copiar_pose(segunda)
+    local tem_primeira = segunda and primeira
+    primeira = false
     if antiga then pcall(pose_da_antiga) end
     if #pares == 0 then return end
     if not (raiz_go and objeto_vivo(raiz_go)) then pares = {}; return end -- a area foi embora neste quadro
@@ -876,12 +944,19 @@ local function copiar_pose()
         if pose_remota and ultimo_quadro_pose ~= frame then
             ultimo_quadro_pose = frame
             avancar_pose()
+            tem_primeira = false
         end
+        if clone_oculto then return end -- v117: escondido (cutscene, sem dados): a pose segue em dia aqui, sem escrever as juntas
         -- v70: jeito rapido (metodos guardados); se falhar uma vez, fica no jeito antigo
         if J_setRot and metodos_ok ~= false then
+            if tem_primeira and pular_pos then
+                local okc, la = pcall(ja_esta_la)
+                if okc and la then return end
+                if not okc then uma_vez.saiu = 3 end
+            end
             local okr, er = pcall(copiar_pose_rapido)
             if not okr and pular_pos then pular_pos = false; okr, er = pcall(copiar_pose_rapido) end
-            if okr then metodos_ok = true; return end
+            if okr then metodos_ok, primeira = true, not segunda; return end
             metodos_ok = false
             L("pose rapida falhou, voltando ao jeito antigo: " .. tostring(er))
         end
@@ -904,7 +979,7 @@ local function copiar_pose()
     end)
 end
 re.on_pre_application_entry("LateUpdateBehavior", copiar_pose)
-re.on_pre_application_entry("PrepareRendering", copiar_pose)
+re.on_pre_application_entry("PrepareRendering", function() copiar_pose(true) end)
 
 -- v80: save carregado (o posicao.lua chama uns 2 s depois): esquece o que era da partida anterior,
 -- como o Reset scripts fazia. Opcoes e escolhas do menu ficam.

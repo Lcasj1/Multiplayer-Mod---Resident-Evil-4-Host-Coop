@@ -1,4 +1,4 @@
-# RE4 Coop for up to 4 players (4P v13, .dll version)
+# RE4 Coop for up to 4 players (4P v15, .dll version)
 
 Online co-op for up to 4 players in Resident Evil 4 (2023, Steam). This version has no program to run: players extract a zip into
 the game folder, open the game and press F10.
@@ -40,7 +40,7 @@ On Ubuntu 24.04 (or WSL), from the root of the repository:
 sudo apt install g++-mingw-w64-x86-64-posix cmake
 cmake -S 4-players/plugin -B build -DCMAKE_TOOLCHAIN_FILE=mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-python3 4-players/package/make_zip.py build/re4_coop_4p.dll dinput8.dll RE4Coop-4P-v13-dll.zip
+python3 4-players/package/make_zip.py build/re4_coop_4p.dll dinput8.dll RE4Coop-4P-v15-dll.zip
 ```
 
 This gives the same `re4_coop_4p.dll` that players download, byte for byte. The hash is in
@@ -51,12 +51,12 @@ Visual Studio 2022 also builds the plugin (`cmake -S 4-players/plugin -B build -
 
 ## Compatibility
 
-Everyone in the session needs 4P v13, either this .dll version or `RE4Coop-4P-v13.exe`; the two connect to each other. It does not
-connect to 4P v12 or older, nor to the 2-player versions.
+Everyone in the session needs 4P v15, either this .dll version or `RE4Coop-4P-v15.exe`; the two connect to each other. It does not
+connect to 4P v13 or older, nor to the 2-player versions.
 
 ## The program version
 
-[`exe-version`](exe-version) has the source of `RE4Coop-4P-v13.exe`, the console program that did the same job from outside the
+[`exe-version`](exe-version) has the source of `RE4Coop-4P-v15.exe`, the console program that did the same job from outside the
 game. It uses the scripts of this folder, except for the three in `exe-version/scripts`. To build it, copy REFramework's
 `dinput8.dll` into `third_party/REFramework/` at the root of the repository and run in `4-players/exe-version`:
 
@@ -75,6 +75,20 @@ Back up your saves before trying it.
 
 ## Changes
 
+- 4P v15
+  - Enemy difficulty: Hard, Very hard, Nightmare or your own values for health, damage and stagger, with separate values for bosses.
+    The host picks it and it applies to everyone right away.
+  - Ada's own accessories, with their effects (F10 > You). Needs Separate Ways.
+  - HUNK's neck break, up close on common enemies. The animation is still being polished.
+  - Drop items on the floor from the case, for anyone to pick up.
+  - A heartbeat line under your friends' names shows their health.
+  - Krauser (knife fight and final fight) and Saddler share health, position and phase.
+  - Del Lago: the boat waits for everyone, all damage counts on the same health, and the fight ends for everyone at once.
+  - Fixed: crash when a friend opened the village closet and killed the villager inside; dead enemies that kept spinning on the ground;
+    nearby enemies that took too long to appear; Ashley's footsteps after a friend pulled her away; knife slashes of other characters
+    that hit too hard.
+  - If the game gets stuck on a black screen when you quit, it closes by itself after about 10 seconds.
+  - Less work per frame for each connected player and for character swaps.
 - 4P v13
   - An item you give to a friend falls on the floor and everyone sees it. Whoever picks it up first keeps it.
   - A small panel opens by itself next to the case to give ammo, healing items, gunpowder, resources and grenades.

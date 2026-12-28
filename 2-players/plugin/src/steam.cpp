@@ -118,7 +118,7 @@ void on_game_frame() {
 constexpr uint64_t kGame = 2050650;
 constexpr int kChannel = 2740;                      // virtual port only of the mod
 const char* const kLobbyKey = "re4coop";
-const char* const kLobbyVersion = "2p116";          // only the same version gets in
+const char* const kLobbyVersion = "2p118";          // only the same version gets in
 constexpr int kGuests = 1;
 constexpr int kSendNow = 1 | 4;                     // NoNagle, NoDelay: what cannot go now is dropped, the next packet is newer
 
@@ -366,7 +366,7 @@ void look_after_all(int64_t now) {
 std::string g_my_step, g_exe = "-"; int64_t g_step_at = -10000;
 void steps(int64_t now) {
     if (g_lobby == 0) { g_my_step.clear(); for (Link* y : g_links) y->step.clear(); return; }
-    std::string m = std::string("v116 ") + (g_hosting ? "h" : "c") + " dll:" + g_exe;
+    std::string m = std::string("v118 ") + (g_hosting ? "h" : "c") + " dll:" + g_exe;
     for (Link* y : g_links)
         m += " e" + std::to_string(y->state) + " m" + std::to_string(y->reason) + " n" + std::to_string(y->tries + 1) + (y->relay ? " servidor" : " direto")
             + " env" + (y->sent > 0 ? "1" : "0") + " rec" + (y->got > 0 && now - y->seen < 3000 ? "1" : "0");

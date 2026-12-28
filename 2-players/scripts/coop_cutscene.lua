@@ -137,7 +137,7 @@ local function grupo()
             if cena and em_comum(cena.ids, d.i) then
                 g.na_cena = g.na_cena + 1
                 if d.v == 1 then g.votos = g.votos + 1; g.quer = g.quer or J.k end
-            elseif cena and em_comum(cena.ids, d.s) then g.viram = g.viram + 1
+            elseif cena and (em_comum(cena.ids, d.s) or cena.dl and coop_dellago_nao_vem(J, cena.ids)) then g.viram = g.viram + 1 -- v117: na luta do lago, quem nao vem nao conta
             else
                 g.fora = g.fora + 1
                 if cena and em_comum(cena.ids, d.so) then g.velhas = g.velhas + 1 end
@@ -238,7 +238,7 @@ local function passo()
     local ids = tocando()
     if not cena then
         if #ids == 0 then return end
-        cena = { ids = ids, desde = agora }
+        cena = { ids = ids, desde = agora, dl = coop_dellago_espera and coop_dellago_espera(ids) or nil } -- v117: as cenas do Del Lago esperam sempre
         L("cena " .. table.concat(ids, ","))
     elseif #ids > 0 then cena.ids = ids end
     cena.vista_em = agora
@@ -247,19 +247,19 @@ local function passo()
     -- esperar os outros no comeco da cena
     if not cena.liberada and not cena.espera and agora - cena.desde > 0.4 then
         cena.liberada = true
-        local porque = not (op.esperar or g.liga) and "ninguem ligou a espera" or g.n == 0 and "parceiro sem sinal"
+        local porque = not (op.esperar or g.liga or cena.dl) and "ninguem ligou a espera" or g.n == 0 and "parceiro sem sinal"
             or g.fora == 0 and (g.viram > 0 and "ele ja viu esta cena" or "todos ja estao nela") or nil
         if porque then L("sem esperar: " .. porque)
         else
             cena.espera, cena.liberada, cena.esperando_desde, cena.parei = true, false, agora, cena.ids
-            cena.velha = g.velhas == g.fora
+            cena.velha = g.velhas == g.fora and not cena.dl
             parar(cena.ids)
             L("esperando o parceiro" .. (cena.velha and " (ele viu esta cena antes de carregar o save)" or ""))
         end
     end
     if cena.espera then
         if g.fora == 0 then continuar(g.n == 0 and "parceiro sem sinal" or g.viram > 0 and "todos chegaram ou ja viram esta cena" or "todos chegaram")
-        elseif agora - cena.esperando_desde > (cena.velha and ESPERA_VELHA or ESPERA_MAX) then continuar("passou do tempo de espera")
+        elseif agora - cena.esperando_desde > (cena.dl or cena.velha and ESPERA_VELHA or ESPERA_MAX) then continuar("passou do tempo de espera")
         elseif agora - (cena.confere or cena.esperando_desde) > 0.4 then
             -- a cena esta mesmo parada? se nao (ou se o menu de pausa do jogo soltou), para de novo; em ultimo caso, pela tela de pausa
             cena.confere = agora
@@ -469,7 +469,7 @@ re.on_frame(function()
         if cena.espera then
             faixa(GRUPO and TR("Esperando jogadores ", "Waiting for players ") .. (1 + g.na_cena + g.viram) .. "/" .. (1 + g.n)
                 or TR("Esperando o parceiro 1/2", "Waiting for player 1/2"),
-                TR("O jogo não travou. Começa sozinha em ", "The game isn't frozen. It starts by itself in ") .. math.max(0, math.ceil((cena.velha and ESPERA_VELHA or ESPERA_MAX) - (os.clock() - (cena.esperando_desde or os.clock()))))
+                TR("O jogo não travou. Começa sozinha em ", "The game isn't frozen. It starts by itself in ") .. math.max(0, math.ceil((cena.dl or cena.velha and ESPERA_VELHA or ESPERA_MAX) - (os.clock() - (cena.esperando_desde or os.clock()))))
                 .. TR(" s, ou aperte F6 para começar agora", " s, or press F6 to start now"))
         elseif op.votar and g.na_cena > 0 and not cena.pulou then
             local conta = TR("Pular ", "Skip ") .. (g.votos + (cena.voto and 1 or 0)) .. "/" .. (1 + g.na_cena)

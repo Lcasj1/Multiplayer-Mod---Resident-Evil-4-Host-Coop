@@ -353,9 +353,174 @@ function coop_mov_nativo()
     return peso
 end
 
+-- v117: o golpe que esta tocando agora: quem, numero, quadro, quantos quadros tem (coop_pescoco.lua)
+-- v118: com o HUNK vale qualquer golpe de perto (900 a 907). So 900, 902 e 906 tem movimento dele; nos outros cinco o jogo toca o do Leon, e
+-- por isso a quebra de pescoco nunca comecava.
+function coop_mov_golpe()
+    if not posto or not motor then return nil end
+    local ok, id, q, fim = pcall(function()
+        local c = motor:call("getLayer", 0)
+        if c:call("get_MotionBankID") ~= 1000 then return nil end
+        return c:call("get_MotionID"), c:call("get_Frame"), c:call("get_EndFrame")
+    end)
+    if not ok or not id then return nil end
+    if posto.proprios[1000] and posto.proprios[1000][id] or posto.quem == "hunk" and id >= 900 and id <= 907 then return posto.quem, id, q or 0, fim end
+end
+
 -- o golpe: cada movimento de chute diz com que nome procurar a area de acerto no corpo ("FootballKick" do HUNK, "FatalKick_RS" da Ada,
 -- "FatalKnife" do Krauser). O corpo do Leon nao tem esses nomes, e o chute passaria sem acertar: nesse caso vale a area do chute do Leon.
+-- v117: o golpe do Wesker. Os quatro golpes de mao dele (900 a 903) batem com uma area de 1 m em volta de cada mao, mas ela so existe no corpo
+-- dele: no do Leon o mesmo nome ("FatalRoundKick") e a perna direita, que fica de 1,1 a 1,7 m antes do inimigo. Por isso nao tirava vida.
+-- Duas coisas, so com o Wesker e so nesses quatro: (1) vale a area da perna da frente, que e maior; (2) enquanto o golpe esta valendo, quem
+-- estiver a 1 m das maos leva o golpe pelo pedido do proprio jogo (HitController.requestAttack): o dano, a reacao, a morte, a dificuldade e o
+-- envio ao parceiro sao os de um chute normal. Uma vez por inimigo em cada golpe, e so com o corpo dele pronto (ver coop_corpo.lua).
+local MAO = { [900] = "FatalKick_R", [901] = "FatalKick", [902] = "FatalKick_R", [903] = "FatalKick" }
+local PONTOS = { -- as areas deste golpe no corpo dele no jogo: junta, raio, e onde fica o centro a partir da junta
+    { "L_Hand", 1.0, -0.168, -0.027, -0.024 }, { "R_Hand", 1.0, -0.024, -0.378, -0.21 }, { "R_Forearm", 1.0, -0.522, -0.207, 0.391 },
+    { "L_Shin", 0.3, 0, 0, 0 }, { "R_Shin", 0.4, 0, 0, 0 }, { "L_Foot", 0.3, 0, 0, 0 }, { "R_Foot", 0.4, 0, 0, 0 },
+}
+local DEPOIS, MAX = 0.15, 8
+local mao = nil           -- o golpe de mao de agora: { id, chave, g, h, em, hc, feito = { inimigo -> true }, vida = { inimigo -> vida } }
+local mao_vezes = 0
+local T_HC, T_CC
+local function dado_de(col, tipo) -- o dado de ataque ou de dano de uma area, se for mesmo desse tipo
+    local ud = col and col:call("get_UserData")
+    if ud and ud:get_type_definition():is_a(tipo) then return ud end
+end
+local function corpo_pronto(go) -- "pronto" do coop_corpo.lua; sem ele, a mesma conferencia feita aqui
+    if coop_corpo_estado then return coop_corpo_estado(go, true) == "pronto" end
+    local ef = go:call("getComponent(System.Type)", sdk.typeof("chainsaw.EPVExpertDamageEffect"))
+    if ef then
+        for _, f in ipairs(sdk.find_type_definition("chainsaw.EPVExpertDamageEffect"):get_fields()) do
+            if not f:is_static() and f:get_type():get_full_name():find("EPVExpertDamageEffectPlayer", 1, true) then
+                local l = f:get_data(ef)
+                if l == nil then return false end
+                local n = l:get_size()
+                if n > 0 and (l:get_element(0) == nil or l:get_element(n - 1) == nil) then return false end
+            end
+        end
+    end
+    return go:call("get_UpdateSelf") ~= false
+end
+local function area_de_dano(hit) -- por onde o inimigo recebe golpe: o tronco (nos inimigos do jogo a area 0 e a cabeca e a 1 e o tronco)
+    local r, um = hit:call("get_RequestSetCollider"), nil
+    if r then
+        for g = 0, math.min(r:call("getRequestSetGroupsCount") or 0, 6) - 1 do
+            for i = 0, math.min(r:call("getNumRequestSets(System.UInt32)", g) or 0, 64) - 1 do
+                for j = 0, math.min(r:call("getNumCollidablesFromIndex(System.UInt32, System.UInt32)", g, i) or 0, 2) - 1 do
+                    local ud = dado_de(r:call("getCollidableFromIndex(System.UInt32, System.UInt32, System.UInt32)", g, i, j), "chainsaw.collision.DamageUserData")
+                    if ud and j == 1 then return ud end
+                    um = um or ud
+                end
+                if um then return um end
+            end
+        end
+    end
+    local ok, ud = pcall(function() return hit:call("get_DamageCalcInfo"):call("get_DamageUserData") end) -- por onde ele levou o ultimo golpe
+    return ok and ud or nil
+end
+local function inimigos(f)
+    local l = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("get_EnemyContextList")
+    for i = 0, (l and l:call("get_Count") or 0) - 1 do
+        pcall(function()
+            local c = l:call("get_Item", i)
+            local go = c and c:call("get_BodyGameObject")
+            local hp = go and c:call("get_HitPoint")
+            local v = hp and hp:call("get_CurrentHitPoint") or 0
+            if v > 0 then f(c, go, v) end
+        end)
+    end
+end
+local function dist2(m, p, alto) -- da mao ao inimigo em pe: uma linha dos pes ate a cabeca
+    local y = math.max(p.y, math.min(p.y + alto, m.y))
+    local dx, dy, dz = m.x - p.x, m.y - y, m.z - p.z
+    return dx * dx + dy * dy + dz * dz
+end
+local function golpe_de_mao(f, hc) -- no gancho, com a area do golpe valendo. Devolve a chave a usar
+    if posto.quem ~= "wesker" or not motor then return nil end
+    local c = motor:call("getLayer", 0)
+    if c:call("get_MotionBankID") ~= 1000 then return nil end
+    local id, q = c:call("get_MotionID"), c:call("get_Frame") or 0
+    local chave = MAO[id]
+    if not chave or not (posto.proprios[1000] and posto.proprios[1000][id]) then return nil end
+    local agora = os.clock()
+    if not mao or mao.id ~= id or q < mao.q - 1 or agora - mao.em > 0.5 then mao = { id = id, chave = chave, feito = {}, n = 0, quadros = 0, t = agora } end
+    mao.em, mao.q, mao.hc = agora, q, hc
+    return chave
+end
+local vida_antes = nil -- { id, inimigo -> vida }: a ultima vista antes de a area valer, para nao somar com a do proprio jogo
+local function ver_antes()
+    local c = motor:call("getLayer", 0)
+    local id = c:call("get_MotionBankID") == 1000 and c:call("get_MotionID")
+    if not id or not MAO[id] then vida_antes = nil; return end
+    local v = {}
+    inimigos(function(_, go, hp) v[go:get_address()] = hp end)
+    vida_antes = { id = id, v = v }
+end
+local function bater()
+    local g = mao
+    if not g then if posto and posto.quem == "wesker" and motor then ver_antes() end return end
+    local agora = os.clock()
+    if agora - g.em > DEPOIS or not posto or posto.quem ~= "wesker" or not eu or g.t and agora - g.t > 1.5 then
+        if g.n > 0 or mao_vezes < 6 then mao_vezes = mao_vezes + 1; L("golpe de mao " .. g.id .. ": " .. g.n .. " inimigos" .. (g.porque and " (" .. g.porque .. ")" or "")) end
+        mao = nil; return
+    end
+    g.quadros = g.quadros + 1
+    if not g.vida then g.vida = vida_antes and vida_antes.id == g.id and vida_antes.v or {}; vida_antes = nil end
+    if g.quadros < 2 or g.n >= MAX or not g.h then return end -- o primeiro quadro e da area do proprio jogo
+    local tr = eu:call("get_Transform")
+    local ms = {}
+    for _, o in ipairs(PONTOS) do
+        local j = tr:call("getJointByName", o[1])
+        if j then
+            local p, q, x, y, z = j:call("get_Position"), j:call("get_Rotation"), o[3], o[4], o[5]
+            local tx, ty, tz = 2 * (q.y * z - q.z * y), 2 * (q.z * x - q.x * z), 2 * (q.x * y - q.y * x)
+            ms[#ms + 1] = { { x = p.x + x + q.w * tx + q.y * tz - q.z * ty, y = p.y + y + q.w * ty + q.z * tx - q.x * tz, z = p.z + z + q.w * tz + q.x * ty - q.y * tx }, o[2] }
+        end
+    end
+    if #ms == 0 then g.porque = "sem as maos"; return end
+    if not g.dado then
+        local id = g.hc:call("findRequestSetId", g.g, g.h)
+        local r = g.hc:call("get_RequestSetCollider")
+        if not r or not id or id == 4294967295 or id == -1 then g.porque = "sem area"; return end
+        g.dado = dado_de(r:call("getCollidable(System.UInt32, System.UInt32, System.UInt32)", g.g, id, 0), "chainsaw.collision.AttackUserData")
+        if not g.dado then g.porque = "sem dado de ataque"; return end
+        g.dado = g.dado:add_ref()
+    end
+    T_HC, T_CC = T_HC or sdk.typeof("chainsaw.HitController"), T_CC or sdk.typeof("via.physics.CharacterController")
+    inimigos(function(c, go, v)
+        local a = go:get_address()
+        if g.feito[a] or g.n >= MAX then return end
+        local p = go:call("get_Transform"):call("get_Position")
+        if math.abs(p.x - ms[1][1].x) > 5 or math.abs(p.z - ms[1][1].z) > 5 then return end
+        local raio = 0.25
+        pcall(function() local cc = go:call("getComponent(System.Type)", T_CC); local x = cc and cc:call("get_Radius"); if x then raio = math.max(0.2, math.min(1.5, x)) end end)
+        local perto = false
+        for _, m in ipairs(ms) do if dist2(m[1], p, 1.6) <= (m[2] + raio) ^ 2 then perto = true end end
+        if not perto then return end
+        if g.vida[a] and v < g.vida[a] then g.feito[a] = true; g.n = g.n + 1; return end -- a area do jogo ja pegou
+        local hit = go:call("getComponent(System.Type)", T_HC)
+        if not hit or hit:call("get_Setuped") ~= true or hit:call("get_Delegate") == nil or not corpo_pronto(go) then g.porque = "corpo ainda nao pronto"; return end
+        local dano = area_de_dano(hit)
+        if not dano then g.porque = "inimigo sem area de dano"; return end
+        g.feito[a] = true -- antes do pedido: um erro no meio nunca repete o golpe
+        g.hc:call("requestAttack(via.GameObject, chainsaw.collision.AttackUserData, chainsaw.collision.DamageUserData)", go, g.dado, dano)
+        g.n = g.n + 1
+    end)
+end
 local PADRAO = "FatalKick"
+-- v118: a area do chute so entra no lugar da de um golpe de perto. A facada comum ("KnifeAttack", "KnifeAttackCombo") tambem nao existe no corpo do
+-- Leon, porque quem acerta e a faca; sem o mod o jogo nao faz nada com ela no corpo. Trocada pela do chute, cada facada batia como um chute.
+local FACA = { [3130781808] = true, [3414751484] = true }
+local DE_GOLPE = { [2970507752] = true, [386066785] = true, [3103505388] = true, [658554481] = true } -- FootballKick, FatalKick_RS, FatalKnife, Hidden_Blade
+local function de_golpe(h)
+    if FACA[h] then return false end
+    if DE_GOLPE[h] then return true end
+    local c = motor and motor:call("getLayer", 0)
+    if not c or c:call("get_MotionBankID") ~= 1000 then return false end
+    local id = c:call("get_MotionID")
+    return id >= 900 and id <= 999 or id >= 7900 and id <= 7999
+end
 local tem_area, trocados = {}, {}
 local gancho = false
 local function por_gancho()
@@ -370,22 +535,40 @@ local function por_gancho()
                 local hc = sdk.to_managed_object(args[2])
                 if not hc or hc:call("get_GameObject"):get_address() ~= eu_a then return end
                 local f = sdk.to_managed_object(args[3])
+                if posto.quem == "hunk" then coop_golpe_area = os.clock() end -- v117: a area do golpe comecou a valer (coop_pescoco.lua)
                 local h = f:call("get_KeyNameHash")
                 if h == 0 then return end
                 local g = f:call("get_RequestSetGroup")
+                local bem, chave = pcall(golpe_de_mao, f, hc) -- v117
+                if bem and chave then
+                    if mao.hash == nil then
+                        f:call("set_KeyNameForm", chave)
+                        local n = f:call("get_KeyNameHash")
+                        local id = procurar:call(hc, g, n)
+                        if id ~= nil and id ~= 4294967295 and id ~= -1 then mao.hash = n
+                        else mao.hash = false; mao.g, mao.h = g, h; f:call("set_KeyNameForm", "FatalRoundKick") end -- nao ha essa area: fica a de antes
+                    elseif mao.hash and h ~= mao.hash then f:call("set_KeyNameForm", chave) end
+                    if mao.hash then mao.g, mao.h = g, mao.hash end
+                    return
+                end
                 local k = g .. "|" .. h
                 if tem_area[k] == nil then
                     local id = procurar:call(hc, g, h)
                     tem_area[k] = id ~= nil and id ~= 4294967295 and id ~= -1
-                    if not tem_area[k] then L("golpe sem area no corpo do Leon (" .. k .. "): usa a do chute dele") end
+                    if not tem_area[k] then L("area que o corpo do Leon nao tem (" .. k .. "): " .. (de_golpe(h) and "golpe, usa a do chute dele" or "nao e golpe de perto, fica como no jogo")) end
                 end
-                if not tem_area[k] then f:call("set_KeyNameForm", PADRAO); trocados[k] = true end
+                if not tem_area[k] and de_golpe(h) then f:call("set_KeyNameForm", PADRAO); trocados[k] = true end
             end)
         end, function(r) return r end)
     end)
     L("gancho do golpe: " .. (ok and "ok" or tostring(e):sub(1, 120)))
 end
 
+re.on_pre_application_entry("UpdateBehavior", function()
+    if not mao and not (posto and posto.quem == "wesker") then return end
+    local ok, e = pcall(bater)
+    if not ok then mao = nil; L("golpe de mao: " .. tostring(e):sub(1, 160)) end
+end)
 re.on_frame(function()
     quadro = quadro + 1
     if quadro % 15 ~= 7 then return end
@@ -399,8 +582,9 @@ function coop_mov_menu(U)
     local m, v = U.chave("mov_proprio", TR("Movimentos do personagem", "The character's own moves"),
         TR("Corrida, luta, chutes e finalizações de cada um. Desligado, tudo como o Leon.", "Running, fighting, kicks and finishers of each one. Off: everything like Leon."), ligado)
     if m then ligado = v; pcall(json.dump_file, ARQ, { ligado = ligado }) end
+    if ligado and coop_pescoco_menu and coop_troca_montado and coop_troca_montado() == "hunk" then coop_pescoco_menu(U) end -- v117
 end
 
 coop_ao_carregar = coop_ao_carregar or {}
-coop_ao_carregar[#coop_ao_carregar + 1] = function() posto, eu, eu_a, motor, tem_area, ver_nomes = nil, nil, nil, nil, {}, true end -- o corpo e limpo na conferencia seguinte (olhar)
+coop_ao_carregar[#coop_ao_carregar + 1] = function() posto, eu, eu_a, motor, tem_area, ver_nomes, mao = nil, nil, nil, nil, {}, true, nil end -- o corpo e limpo na conferencia seguinte (olhar)
 re.on_script_reset(function() local m = posto and posto.m or motor; if m then tirar(m) end end)

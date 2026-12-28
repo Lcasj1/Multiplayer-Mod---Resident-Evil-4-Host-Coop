@@ -785,6 +785,98 @@ end)
 
 -- entre um quadro e outro a area pode ter ido embora com o corpo dela
 local function corpo_vivo() local ok, g = pcall(function() return A.c:call("get_BodyGameObject") end); return ok and g ~= nil and g:get_address() == A.ba end
+-- v117: os passos dela. Enquanto ela e uma copia (ou esta escondida), o jogo daqui continua andando com a dele por dentro, para voltar para o
+-- meu Leon, e cada pe que encostava no chao fazia o som (e a poeira) no lugar da copia, fora do passo que se ve, por alguns segundos.
+-- Agora esses sons ficam parados enquanto ela e copia, e por 1,5 s depois de um puxao (F5). A regra e uma so e roda todo quadro: se nao e
+-- hora de calar, devolve. Entao virar guia, desligar, cutscene, pausa, corpo novo e reinicio dos scripts devolvem sempre.
+local calada = nil -- { ba, go, pe = passos no chao, seq = sons da animacao }: so o que foi desligado aqui
+local achar_log = {}
+local function dizer(m) if not achar_log[m] then achar_log[m] = true; L(m) end end
+local PASSO = "soundlib.SoundJointContactTriggerListBehavior"
+local function e_passo(o)
+    if o == nil or type(o) == "number" or type(o) == "boolean" or type(o) == "string" then return false end
+    local ok, v = pcall(function() return o:get_type_definition():is_a(PASSO) end)
+    return ok and v == true
+end
+local function na_lista(v) -- lista, dicionario ou vetor do jogo
+    local r = nil
+    pcall(function() for i = 0, v:call("get_Count") - 1 do local o = v:call("get_Item", i); if e_passo(o) then r = o; return end end end)
+    if not r then pcall(function() for _, o in ipairs(v:get_elements()) do if e_passo(o) then r = o; return end end end) end
+    if not r then pcall(function()
+        for _, x in ipairs(v:get_field("_entries"):get_elements()) do local o = x:get_field("value"); if e_passo(o) then r = o; return end end
+    end) end
+    return r
+end
+local function achar_passo(som) -- a parte do som que cuida dos pes: nao e um componente, fica dentro do som do corpo
+    local td = sdk.find_type_definition("soundlib.SoundContainer")
+    local achei
+    pcall(function()
+        local m = td:get_method("getExtension")
+        local tipo = m and m:get_param_types()[1]:get_full_name()
+        for _, n in ipairs({ "chainsaw.SoundJointContactTriggerAppListBehavior", PASSO }) do
+            local arg = tipo == "System.Type" and sdk.typeof(n) or tipo == "System.String" and n or nil
+            local o = arg and m:call(som, arg)
+            if e_passo(o) then achei = o; return end
+        end
+    end)
+    if achei then dizer("passos: achados pelo pedido do jogo"); return achei end
+    for _, f in ipairs(td:get_fields()) do
+        if not f:is_static() and not f:get_type():is_primitive() then
+            local ok, o = pcall(function()
+                local v = f:get_data(som)
+                if v == nil then return nil end
+                return e_passo(v) and v or na_lista(v)
+            end)
+            if ok and o then dizer("passos: achados em " .. f:get_name()); return o end
+        end
+    end
+end
+local function vivo(go)
+    if coop_go_vivo then return coop_go_vivo(go) end
+    local ok, v = pcall(function() return go:call("get_Transform") ~= nil end)
+    return ok and v
+end
+local function devolver_passos()
+    local c = calada
+    if not c then return end
+    calada = nil
+    if not vivo(c.go) then return end -- o corpo sumiu, e o que foi desligado foi com ele
+    if c.pe then pcall(function() c.pe:call("set_Enabled", true) end) end
+    if c.seq then pcall(function() c.seq:call("set_Enabled", true) end) end
+end
+local function calar_passos()
+    if calada and calada.ba ~= A.ba then devolver_passos() end
+    if not A.som_visto then
+        A.som_visto = true
+        for _, g in ipairs(pecas(A.go, {}, 2)) do -- o corpo e o que esta logo abaixo dele
+            local som = g:call("getComponent(System.Type)", sdk.typeof("chainsaw.SoundContainerApp"))
+            local pe = som and achar_passo(som)
+            if pe then
+                A.pe = pe:add_ref()
+                local s = g:call("getComponent(System.Type)", sdk.typeof("chainsaw.SoundMotionSequenceApp"))
+                A.seq = s and s:add_ref() or nil
+                break
+            end
+        end
+        if not A.pe then L("passos: nao achei os sons dos pes dela, ficam como antes") end
+    end
+    if not A.pe then return end
+    if not calada then calada = { ba = A.ba, go = A.go } end
+    for k, o in pairs({ pe = A.pe, seq = A.seq }) do -- so desliga (e depois so devolve) o que estava ligado
+        if o:call("get_Enabled") == true then o:call("set_Enabled", false); calada[k] = o end
+    end
+end
+re.on_frame(function()
+    local agora = os.clock()
+    local ok, quer = pcall(function()
+        if not V.liga or not A or not A.tr or fora ~= nil then return false end
+        if V.saltou and agora - V.saltou < 1.5 and lo.n == 0 then return true end
+        return P.d ~= eu_n() and guia_ativo(agora) and lo.n == 0 and not lo.resgate
+    end)
+    if ok and quer and corpo_vivo() then tentar("calar passos", calar_passos)
+    elseif calada then devolver_passos() end
+end)
+if re.on_script_reset then re.on_script_reset(devolver_passos) end
 local antes = nil
 re.on_pre_application_entry("LateUpdateBehavior", function()
     local agora = os.clock()

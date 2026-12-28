@@ -10,6 +10,20 @@ local procurado = {} -- codigo -> { hora em que vale procurar de novo, espera } 
 local falta_desde = {} -- codigo -> hora em que comecou a faltar (as ondas e o sorteio nascem com atraso proprio)
 local como_ler = nil -- jeito de ler o codigo que funcionou (metodo ou campo)
 local function L(m) log.info("[coop_spawns] " .. m) end
+-- v117: perto de voce o pedido sai com 1,5 s de falta, e nao 4 (o inimigo aparecia atrasado). So se a area dele ja esta carregada e
+-- ativa aqui; se nao estiver, vale a espera de antes
+local ESPERA, ESPERA_PERTO, PERTO = 4, 1.5, 45
+local function area_pronta(p)
+    local ok, v = pcall(function()
+        local cm, area = sdk.get_managed_singleton("chainsaw.CharacterManager"), p:get_field("_StageID")
+        return cm:call("isReady", area) == true and cm:call("isActive", area) == true
+    end)
+    return ok and v
+end
+local function meu_lugar()
+    local ok, p = pcall(function() return sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPlayerContextRef"):call("get_Position") end)
+    return ok and p or nil
+end
 
 local function texto(v) local ok, s = pcall(function() return v:call("ToString()") end); return ok and s or nil end
 local function id_do_param(p)
@@ -59,7 +73,7 @@ local function tentar(faltando)
         local alvos = ctl:call("get_SpawnTargets")
         for _, p in ipairs(alvos and alvos:get_elements() or {}) do
             local s = id_do_param(p)
-            if s and faltando[s] then
+            if s and faltando[s] and (faltando[s] ~= "cedo" or area_pronta(p)) then
                 -- pede so uma vez cada inimigo (pedir de novo com ele carregando deixava ele preso)
                 local ja = false
                 pcall(function() ja = p:get_field("RequestedReady") or p:get_field("RequestedSpawn") end)
@@ -114,38 +128,49 @@ local function conferir()
         if ok and s then tenho[s] = true end
     end
     local agora, faltando, procurar, n = os.clock(), {}, false, 0
+    local pode, eu = {}, meu_lugar() -- pode: quem ja da para pedir ("cedo" = antes dos 4 s)
     for id, d in pairs(dele) do
         local m = mortos[id]
         if not tenho[id] and agora - d.t < 2 and (d.hp or 0) > 0 and not (m and m.g > (d.g or 0)) then
             n = n + 1
             falta_desde[id] = falta_desde[id] or agora
             local q, w = pedidos[id], procurado[id]
-            if agora - falta_desde[id] >= 4 then faltando[id] = true end
+            local ha = agora - falta_desde[id]
+            if ha >= ESPERA then faltando[id], pode[id] = true, true
+            elseif ha >= ESPERA_PERTO and eu and d.x and (eu.x - d.x) ^ 2 + (eu.y - d.y) ^ 2 + (eu.z - d.z) ^ 2 < PERTO * PERTO then pode[id] = "cedo" end
             -- pedido feito e ainda nao nasceu: espera 20 s antes da segunda (e ultima) vez
-            if faltando[id] and not (q and (q[2] >= 2 or agora - q[1] < 20)) and not (w and agora < w[1]) then procurar = true end
+            if pode[id] and not (q and (q[2] >= 2 or agora - q[1] < 20)) and not (w and agora < w[1]) then procurar = true end
         else falta_desde[id] = nil end
     end
     coop_faltando = faltando
     local achou = 0
     if procurar then
         local alvo = {}
-        for id in pairs(faltando) do
+        for id, quando in pairs(pode) do
             local q, w = pedidos[id], procurado[id]
             if not (q and (q[2] >= 2 or agora - q[1] < 20)) then
-                alvo[id] = true
-                local espera = w and math.min(w[2] * 2, 45) or 1.4
+                alvo[id] = quando
+                local espera = quando ~= "cedo" and w and math.min(w[2] * 2, 45) or 1.4
                 procurado[id] = { agora + espera, espera }
             end
         end
-        achou = tentar(alvo)
+        local ok, r = pcall(tentar, alvo)
+        if ok then achou = r
+        else -- o jogo as vezes devolve a lista pela metade: tenta de novo logo, sem aumentar a espera
+            for id in pairs(alvo) do procurado[id] = { agora + 0.5, 0.7 } end
+            L("procura falhou, de novo em 0,5 s: " .. tostring(r):sub(1, 120))
+        end
     end
     txt = string.format("spawns: %d so nos outros jogos, %d pedidos agora", n, achou)
 end
 
+local conferi_em = 0
 re.on_frame(function()
     frame = frame + 1
     -- v53: desencontrado das outras tarefas periodicas
-    if (frame + 45) % 90 == 0 then
+    -- v117: com alguem faltando, confere a cada 0,4 s
+    if (frame + 45) % 90 == 0 or next(falta_desde) and os.clock() - conferi_em >= 0.4 then
+        conferi_em = os.clock()
         local ok, e = pcall(conferir)
         if not ok then txt = "spawns erro: " .. tostring(e) end
     end

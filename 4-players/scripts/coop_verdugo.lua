@@ -91,6 +91,7 @@ local function cuidar(id, v, agora)
     local S = coop_estado()
     local s = S[id]
     if not s or not s.dono or s.morto_em then v.q = nil; return end
+    if coop_corpo_estado and coop_corpo_estado(v.b:call("get_GameObject")) ~= "pronto" then return end -- v117: corpo desligado ou que nem comecou
     local frio = v.h:call("get_IsFrozen") == true
     if frio and not v.frio and not v.forcado then -- congelou neste jogo
         v.congelei = true

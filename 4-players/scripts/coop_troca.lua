@@ -65,6 +65,28 @@ local PERS = {
 }
 local POR_ID = {}
 for _, p in ipairs(PERS) do POR_ID[p.id] = p end
+-- v117: os acessorios da Ada (menu Extras do jogo, "Acessorio da Ada"). Sao os dela mesma, do Separate Ways, lidos do jogo instalado; o mod so
+-- diz qual usar. O numero e o do proprio jogo (chainsaw.CostumeAccessory). m = malha, mt = material (sem o final), cab = "troca" (outra cor do
+-- cabelo) ou "tira" (o chapeu cobre o cabelo). ef = o efeito que o jogo da a ele; gemeo = o acessorio do Leon com o mesmo efeito, usado
+-- quando a campanha nao tem o dela na tabela. Os outros sao so aparencia no jogo tambem.
+local AC = { pecas_de = {}, falhou = {}, qual = {}, lista = {
+    { id = 2001, m = "ac30/ac3000/10/ac3000_10", nome = "Óculos (Retangulares)", en = "Glasses (Rectangle)" },
+    { id = 2002, m = "ac30/ac3001/10/ac3001_10", nome = "Óculos (Windsor)", en = "Glasses (Windsor)" },
+    { id = 2003, m = "ac30/ac3002/10/ac3002_10", nome = "Óculos (Redondos)", en = "Glasses (Round)" },
+    { id = 2004, m = "ac31/ac3100/10/ac3100_10", nome = "Óculos de Sol (Windsor)", en = "Sunglasses (Windsor)" },
+    { id = 2005, m = "ac31/ac3101/10/ac3101_10", nome = "Óculos de Sol (Grandes)", en = "Sunglasses (Oversized)" },
+    { id = 2006, m = "ac31/ac3102/10/ac3102_10", nome = "Óculos de Sol (Browline)", en = "Sunglasses (Browline)" },
+    { id = 2008, m = "ac33/ac3300/10/ac3300_10", nome = "Conjunto da Condessa", en = "Countess Set",
+        por_roupa = { vestido = "ac33/ac3304/10/ac3304_10", casual = "ac33/ac3301/10/ac3301_10" } }, -- o jogo troca a malha pelo corpo
+    { id = 2009, m = "ac34/ac3400/10/ac3400_10", nome = "Brinco de Urso Fofo", en = "Cute Bear Earring" },
+    { id = 2011, cab = "troca", mt = "ac36/ac3600/30/ac3600_30", nome = "Cor do Cabelo (Loiro)", en = "Hair Color (Blonde)" },
+    { id = 2007, cab = "troca", mt = "ac36/ac3601/30/ac3601_30", nome = "Cor do Cabelo (Verde)", en = "Hair Color (Green)" },
+    { id = 2015, m = "ac38/ac3800/20/ac3800_20", nome = "Conjunto de Lobo", en = "Wolf Set", ef = "luta", gemeo = 1018 },
+    { id = 2017, m = "ac40/ac4000/10/ac4000_10", cab = "tira", nome = "Chapéu de Urso", en = "Bear Hat", ef = "faca", gemeo = 1019 },
+    { id = 2014, m = "ac37/ac3700/10/ac3700_10", cab = "tira", nome = "Chapéu de Galinha", en = "Chicken Hat", ef = "dano", gemeo = 1017 },
+    { id = 2016, m = "ac39/ac3900/10/ac3900_10", nome = "Conjunto de Gato", en = "Cat Set", ef = "municao", gemeo = 1020 },
+} }
+AC.RAIZ, AC.CABELO = "_AnotherOrder/Character/ac/", "_Mercenaries/Character/ch/cha8/cha800/20/cha800_20"
 -- nome da peca igual ao do Leon, para o boneco do parceiro montar do mesmo jeito
 local function nome_peca(nn)
     if nn == "00" then return "body" elseif nn:sub(1, 1) == "0" then return "jacket" elseif nn:sub(1, 1) == "1" then return "head" end
@@ -96,6 +118,7 @@ pcall(function()
     local c = json.load_file("coop/troca.json")
     if c and type(c.r) == "table" then for k, v in pairs(c.r) do if type(v) == "string" then roupa[k] = v end end end
     local v = c and ANTIGOS[c.id]
+    if c and type(c.a) == "table" and type(c.a.ada) == "number" then AC.qual.ada = math.floor(c.a.ada) end -- v117: o acessorio dela
     if v then escolhido, roupa[v[1]] = v[1], v[2] elseif c and type(c.id) == "string" and POR_ID[c.id] then escolhido = c.id end
 end)
 local function sem_troca() return escolhido == "leon" and not roupa_de("leon").p end -- o Leon com a roupa que o jogo deu a ele
@@ -116,6 +139,17 @@ local troca_v = nil       -- v84: andamento da troca (ver conferir)
 local cache_res = {}
 
 local function L(m) log.info("[coop_troca] " .. m) end
+-- o acessorio que vale agora (so com a Ada), ou nil
+function AC.atual()
+    local a = escolhido == "ada" and AC.qual.ada
+    if not a or AC.falhou[a] then return nil end
+    for _, x in ipairs(AC.lista) do if x.id == a then return x end end
+end
+function AC.arquivos(x) -- malha e material, sem o final
+    if x.cab == "troca" then return AC.CABELO, AC.RAIZ .. x.mt end
+    return AC.RAIZ .. (x.por_roupa and x.por_roupa[roupa_de("ada").id] or x.m), AC.RAIZ .. x.m
+end
+function AC.salvar() pcall(json.dump_file, "coop/troca.json", { id = escolhido, r = roupa, a = AC.qual }) end
 
 local function recurso(caminho, tipo)
     if cache_res[caminho] then return cache_res[caminho] end
@@ -147,11 +181,15 @@ do
         end
     end
 end
+local volta = nil -- v118 desempenho: na conferencia de cada 10 quadros, os filhos do Leon e a malha de cada um sao lidos uma vez so
 local function caminho_malha(go)
+    local v, a = volta, volta and go:get_address()
+    if v and v.malha[a] ~= nil then return v.malha[a] or nil end
     local m = go:call("getComponent(System.Type)", sdk.typeof("via.render.Mesh"))
     if not m then return nil end
     local p = nil
     pcall(function() p = m:call("getMesh"):call("get_ResourcePath") end)
+    if v and p then v.malha[a] = p end
     return p
 end
 local function e_de_troca(p)
@@ -174,6 +212,19 @@ end
 -- v111: o que nao esta aqui some sozinho (coop_0_pecas.lua)
 if coop_pecas_dono then coop_pecas_dono.eu = enderecos_criadas end
 local function cada_filho(tr, fn)
+    local v = volta
+    if v and v.tr == tr then
+        if not v.filhos then
+            local l, f = {}, tr:call("get_Child")
+            while f do
+                l[#l + 1] = f:call("get_GameObject")
+                f = f:call("get_Next")
+            end
+            v.filhos = l
+        end
+        for _, go in ipairs(v.filhos) do fn(go) end
+        return
+    end
     local f = tr:call("get_Child")
     while f do
         local go = f:call("get_GameObject")
@@ -341,9 +392,10 @@ local function montar(pers, corpo, pasta)
     corpo_novo = nil
     local tr_corpo_novo = nil
     local r = roupa_de(pers.id)
+    local sem_cabelo = pers.id == "ada" and AC.atual() and AC.atual().cab ~= nil -- o chapeu cobre, ou vem outra cor
     for _, peca in ipairs(r.p or {}) do
         local base, base_mat, malha, nn = endereco_peca(peca)
-        local h = recurso(base .. ".mesh", "via.render.MeshResource")
+        local h = not (sem_cabelo and nn:sub(1, 1) == "2") and recurso(base .. ".mesh", "via.render.MeshResource")
         if h then
             local ok, e = pcall(function()
                 local nome = nome_peca(nn)
@@ -381,6 +433,29 @@ local function montar(pers, corpo, pasta)
             end)
             if not ok then L("peca " .. base .. " falhou: " .. tostring(e)) end
         end
+    end
+    -- v117: o acessorio da Ada fica preso nas juntas do corpo novo, como o cabelo. Se um arquivo nao existe, ela aparece sem ele
+    local x = AC.atual()
+    if x and pers.id == "ada" and tr_corpo_novo then
+        local ok, e = pcall(function()
+            local cm, cmt = AC.arquivos(x)
+            local h, mt = recurso(cm .. ".mesh", "via.render.MeshResource"), recurso(cmt .. ".mdf2", "via.render.MeshMaterialResource")
+            if not h or not mt then AC.sem_arquivo = true; return end
+            local nome = x.cab == "troca" and "hair_ac" or "ac_ada"
+            local go = mk_fld:call(nil, nome, pasta):add_ref()
+            if coop_peca_nova then coop_peca_nova(go, "eu") end
+            go:call(".ctor")
+            local m = go:call("createComponent(System.Type)", sdk.typeof("via.render.Mesh")):add_ref()
+            m:call(".ctor()")
+            m:call("setMesh", h)
+            m:call("set_Material", mt)
+            local t = go:call("get_Transform")
+            t:call("set_Parent", tr_corpo_novo)
+            t:call("set_SameJointsConstraint", true)
+            criadas[#criadas + 1] = { end_go = go:get_address(), mesh = m, n = nome, m = cm, mt = cmt .. ".mdf2", criado = frame, ac = x.id }
+            L("acessorio " .. x.id .. " " .. ler_malha(m))
+        end)
+        if not ok then AC.sem_arquivo = true; L("acessorio falhou: " .. tostring(e)) end
     end
     montado_para = pers.id
     L("montado " .. pers.id .. " (" .. #criadas .. " pecas)")
@@ -640,6 +715,26 @@ local function foi_nosso(b, lp)
     end
     return false
 end
+-- v118 desempenho: a roupa do Leon (presa nas mesmas juntas do corpo) nunca e item. Quem e roupa fica guardado por 30 quadros; arma (wp), nunca
+local e_roupa, roupa_em = {}, 0
+local function cada_item(tr, fn)
+    if frame - roupa_em > 30 or frame < roupa_em then e_roupa, roupa_em = {}, frame end
+    local f = tr:call("get_Child")
+    while f do
+        local prox = f:call("get_Next")
+        local a = f:get_address()
+        if not e_roupa[a] then
+            local go = f:call("get_GameObject")
+            if go then
+                if e_roupa[a] == nil then
+                    e_roupa[a] = f:call("get_SameJointsConstraint") == true and not (go:call("get_Name") or ""):find("^wp") and f or false
+                end
+                if not e_roupa[a] then fn(go, f) end
+            end
+        end
+        f = prox
+    end
+end
 local function ajustar_itens(tr_leon, na_luneta)
     local agora = { 0, 0, 0 }
     local minhas = enderecos_criadas()
@@ -647,7 +742,7 @@ local function ajustar_itens(tr_leon, na_luneta)
     -- v77: olhando pela luneta (camera colada na mao do Leon) a arma fica EXATAMENTE onde o jogo pos,
     -- senao o tubo da luneta sai do centro e tampa a visao
     -- v81: quem mede e a copiar_pose (as maos usam a mesma resposta, no mesmo quadro)
-    cada_filho(tr_leon, function(go)
+    cada_item(tr_leon, function(go, t)
         local a = go:get_address()
         if minhas[a] then return end
         if not go:call("get_DrawSelf") then
@@ -656,7 +751,6 @@ local function ajustar_itens(tr_leon, na_luneta)
             if g then vistos[a] = true; g.visto = false end
             return
         end
-        local t = go:call("get_Transform")
         if t:call("get_SameJointsConstraint") then return end
         local pj = t:call("get_ParentJoint")
         local par = pj and pj ~= "" and corpo_novo.por_nome[pj]
@@ -757,7 +851,34 @@ end
 local Q_ID = { 0, 0, 0, 1 }
 -- v112: quanto do movimento de agora foi feito para o proprio personagem (coop_movimentos): esse vai direto, sem conversao de esqueleto
 local nativo = 0
+local rot_base -- a rotacao da junta sem a pose do pescoco
 local function rot_novo(p, q)
+    local x, y, z, w = rot_base(p, q)
+    local s = coop_pescoco -- v117: { w = peso, r = { junta -> giro } } enquanto o HUNK quebra um pescoco (coop_pescoco.lua)
+    local r = s and montado_para == "hunk" and s.r[p[6]]
+    if not r then return x, y, z, w end
+    local a, b = 1 - s.w, s.w
+    if x * r[1] + y * r[2] + z * r[3] + w * r[4] < 0 then b = -b end
+    x, y, z, w = x * a + r[1] * b, y * a + r[2] * b, z * a + r[3] * b, w * a + r[4] * b
+    local t = math.sqrt(x * x + y * y + z * z + w * w)
+    if t < 1e-6 then return r[1], r[2], r[3], r[4] end
+    return x / t, y / t, z / t, w / t
+end
+local function lugar_quadril(par, x, y, z) -- o quadril vai para perto do inimigo, so na aparencia
+    local s = coop_pescoco
+    if not s or montado_para ~= "hunk" then return x, y, z end
+    local pai = par[2]:call("get_Parent")
+    local q = (pai or corpo_novo.tr):call("get_Rotation")
+    local ox, oz, oy = s.dx, s.dz, 0
+    if q then -- do mundo para o lado do pai do quadril
+        local ax, ay, az = -q.x, -q.y, -q.z
+        local tx, ty, tz = 2 * (ay * oz), 2 * (az * ox - ax * oz), 2 * (-ay * ox)
+        ox, oy, oz = ox + q.w * tx + ay * tz - az * ty, q.w * ty + az * tx - ax * tz, oz + q.w * tz + ax * ty - ay * tx
+    end
+    local b = s.w
+    return x + (s.hip[1] + ox - x) * b, y + (s.hip[2] + oy - y) * b, z + (s.hip[3] + oz - z) * b
+end
+rot_base = function(p, q)
     local o, op = p[7], p[8]
     if not o or nativo >= 1 then return q.x, q.y, q.z, q.w end
     if troca_op.braco_leon then
@@ -801,7 +922,7 @@ local function abrir_bracos(graus, tr_leon)
         local W = { lw.x, lw.y, lw.z, lw.w }
         if not (troca_op.braco_leon and p[9]) and p[7] then W = qm(W, p[7]) end
         local D = qm(qm(qc(W), R), W)
-        p[11] = D
+        p[11], p.mexida = D, true
         local q = p[2]:call("get_LocalRotation")
         q.x, q.y, q.z, q.w = qmul(q.x, q.y, q.z, q.w, D[1], D[2], D[3], D[4])
         p[2]:call("set_LocalRotation", q)
@@ -833,18 +954,36 @@ local function limpar_apoio()
     if not pn then return end
     for _, l in pairs(JUNTAS_BRACO) do for _, n in ipairs(l) do if pn[n] then pn[n][12] = nil end end end
 end
-local function jpos(j) local v = j:call("get_Position"); return { v.x, v.y, v.z } end
-local function jgiro(j) return q_de(j:call("get_Rotation")) end
+-- v118: os metodos da junta ficam guardados, como na copia da pose. Se um deles falhar uma vez, volta para o jeito pelo nome
+local JJ = nil
+pcall(function()
+    local tj = sdk.find_type_definition("via.Joint")
+    local l = { p = tj:get_method("get_Position"), g = tj:get_method("get_Rotation"), l = tj:get_method("get_LocalRotation"), s = tj:get_method("set_LocalRotation") }
+    if l.p and l.g and l.l and l.s then JJ = l end
+end)
+local function pelo_metodo(m, j, q) if q then return m:call(j, q) end return m:call(j) end
+local function le(j, qual, nome)
+    if JJ then
+        local ok, v = pcall(pelo_metodo, JJ[qual], j)
+        if ok and v then return v end
+        JJ = nil
+    end
+    return j:call(nome)
+end
+local function jpos(j) local v = le(j, "p", "get_Position"); return { v.x, v.y, v.z } end
+local function jgiro(j) return q_de(le(j, "g", "get_Rotation")) end
 local function por_giro(p, q4)
-    local q = p[2]:call("get_LocalRotation")
+    local q = p.qv or le(p[2], "l", "get_LocalRotation")
+    p.qv = q -- so um lugar para por os quatro numeros
     q.x, q.y, q.z, q.w = q4[1], q4[2], q4[3], q4[4]
-    p[2]:call("set_LocalRotation", q)
+    if not (JJ and pcall(pelo_metodo, JJ.s, p[2], q)) then p[2]:call("set_LocalRotation", q) end
     p[12] = q4 -- vai tambem para o parceiro (jr_novo)
+    p.mexida = true
 end
 -- gira a junta no mundo por R (em volta dela mesma)
 local function girar_mundo(p, R)
     local W = jgiro(p[2])
-    por_giro(p, qm(q_de(p[2]:call("get_LocalRotation")), qm(qm(qc(W), R), W)))
+    por_giro(p, qm(q_de(le(p[2], "l", "get_LocalRotation")), qm(qm(qc(W), R), W)))
 end
 -- giro que a mao do personagem tem que ter para ficar igual a do Leon
 local function giro_da_mao(p)
@@ -958,7 +1097,7 @@ local function subir_ate_a_arma(corpo)
 end
 local function esconder_cabeca(sim)
     for _, c in ipairs(criadas) do
-        if (c.n == "head" or c.n == "hair") and (c.oculta or false) ~= sim then
+        if (c.n == "head" or c.n == "hair" or c.ac) and (c.oculta or false) ~= sim then
             if pcall(function() c.mesh:call("get_GameObject"):call("set_DrawSelf", not sim) end) then c.oculta = sim end
         end
     end
@@ -996,6 +1135,7 @@ local function maos_na_arma(abriu, corpo)
     local ll, lr = jpos(lh[1]), jpos(rh[1])
     local dist = vlen(vsub(ll, lr))
     local preso = preso_na_arma(corpo)
+    corpo_novo.preso_v = preso -- v118: a segunda copia do quadro compara com este
     local peso = math.max(preso, math.min(1, (0.7 - dist) / 0.2))
     if peso <= 0 then return end
     local T = vadd(ll, vsub(jpos(rh[2]), lr)) -- a arma andou o mesmo que a mao direita
@@ -1017,15 +1157,85 @@ pcall(function()
     local a, b = tj:get_method("get_LocalRotation"), tj:get_method("set_LocalRotation")
     if a and b then J_giro, J_por_giro = a, b end
 end)
+-- v118 desempenho: a pose entra no corpo novo duas vezes por quadro (antes do LateUpdate e antes do desenho). Na segunda quase todas as juntas
+-- do Leon estao iguais as da primeira. Continua lendo todas as do Leon nas duas vezes, mas na segunda so escreve as que mudaram. Antes
+-- disso confere que a primeira escrita continua la (3 voltas por todas as juntas), e segue conferindo 3 por quadro. Uma diferenca: escreve tudo.
+local U = { certas = 0, vez = 0, sim = false, saiu = 0, desde = -100, pares = nil, primeira = false }
+coop_pose_info = coop_pose_info or {}; coop_pose_info.eu = U -- so para o medidor ler
+local function ficou_la(pares, k) -- a primeira escrita deste quadro ainda esta no corpo novo?
+    local n = #pares
+    if U.pares ~= pares then U.pares, U.certas, U.sim = pares, 0, false end
+    if U.saiu >= 3 or os.clock() - U.desde < 10 then return false end
+    for _ = 1, math.min(n, U.sim and 3 or 8) do
+        U.vez = U.vez % n + 1
+        local p = pares[U.vez]
+        if not p.x then return false end
+        if not p.mexida then
+            local q = J_giro:call(p[2])
+            local d = q.x * p.x + q.y * p.y + q.z * p.z + q.w * p.w
+            if d * d < 0.999999 * (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w) * (p.x * p.x + p.y * p.y + p.z * p.z + p.w * p.w) then
+                if U.sim then U.saiu = U.saiu + 1; L("a pose nao ficou ate o desenho: volta a escrever as duas vezes (" .. U.saiu .. ")") end
+                U.certas, U.sim, U.desde = 0, false, os.clock()
+                return false
+            end
+        end
+        if p[3] and p.hx then -- o quadril tambem anda: o lugar dele tem de estar la
+            local v = p[2]:call("get_LocalPosition")
+            if math.abs(v.x - p.hx * k) + math.abs(v.y - p.hy * k) + math.abs(v.z - p.hz * k) > 0.0005 then
+                if U.sim then U.saiu = U.saiu + 1 end
+                U.certas, U.sim, U.desde = 0, false, os.clock()
+                return false
+            end
+        end
+        U.certas = U.certas + 1
+    end
+    if not U.sim and U.certas >= n * 3 then U.sim = true; L("pose do corpo novo: a segunda copia so escreve o que mudou") end
+    return U.sim
+end
+-- a segunda copia: devolve false se algo mudou (entao as maos sao refeitas), true se esta tudo como a primeira deixou
+local function so_o_que_mudou(pares, k)
+    local mudaram, n, tudo = U.mudaram or {}, 0, true
+    U.mudaram = mudaram
+    for _, p in ipairs(pares) do
+        local q = J_giro:call(p[1])
+        if q.x ~= p.lx or q.y ~= p.ly or q.z ~= p.lz or q.w ~= p.lw then n = n + 1; mudaram[n] = p; p.novo = q; tudo = false end
+        if p[3] then
+            local v = p[1]:call("get_LocalPosition")
+            if v.x ~= p.hx or v.y ~= p.hy or v.z ~= p.hz then
+                tudo = false
+                v.x, v.y, v.z = v.x * k, v.y * k, v.z * k
+                p[2]:call("set_LocalPosition", v)
+            end
+        end
+    end
+    if tudo then return true end
+    for _, p in ipairs(pares) do
+        local q = p.novo
+        if q or p.mexida then -- a que foi levada pelas maos volta para a pose, como antes, e as maos sao refeitas em cima
+            q = q or J_giro:call(p[1])
+            p.novo = nil
+            q.x, q.y, q.z, q.w = rot_novo(p, q)
+            J_por_giro:call(p[2], q)
+            p.mexida = nil
+        end
+    end
+    for i = 1, n do mudaram[i] = nil end
+    return false
+end
 local function girar_juntas(pares, k, rapido)
     for _, p in ipairs(pares) do
         local q
         if rapido then q = J_giro:call(p[1]) else q = p[1]:call("get_LocalRotation") end
-        q.x, q.y, q.z, q.w = rot_novo(p, q)
+        p.lx, p.ly, p.lz, p.lw = q.x, q.y, q.z, q.w
+        local x, y, z, w = rot_novo(p, q)
+        q.x, q.y, q.z, q.w = x, y, z, w
+        p.x, p.y, p.z, p.w, p.mexida = x, y, z, w, nil
         if rapido then J_por_giro:call(p[2], q) else p[2]:call("set_LocalRotation", q) end
         if p[3] then
             local v = p[1]:call("get_LocalPosition")
+            p.hx, p.hy, p.hz = v.x, v.y, v.z
             v.x, v.y, v.z = v.x * k, v.y * k, v.z * k
+            if coop_pescoco then v.x, v.y, v.z = lugar_quadril(p, v.x, v.y, v.z) end
             p[2]:call("set_LocalPosition", v)
         end
     end
@@ -1056,13 +1266,39 @@ local function copiar_pose(com_itens)
             lp0.x, lp0.y, lp0.z = 0, 0, 0
             tn:call("set_LocalPosition", lp0)
         end
-        if not (J_giro and pcall(girar_juntas, corpo_novo.pares, k, true)) then
+        -- v118: segunda copia do quadro, com o mesmo jeito da primeira (mesmo tamanho, sem pescoco, sem metralhadora)?
+        local leve, igual = false, false
+        local era = U.primeira
+        U.primeira = false
+        if com_itens and era and J_giro and era.k == k and era.nativo == nativo and era.para == montado_para and not coop_pescoco and not na_metralha() then
+            local okf, la = pcall(ficou_la, corpo_novo.pares, k)
+            if not okf then U.saiu = 3 end
+            if okf and la then
+                local okm, r = pcall(so_o_que_mudou, corpo_novo.pares, k)
+                if okm then leve, igual = true, r else U.saiu = 3 end
+            end
+        end
+        if not leve and not (J_giro and pcall(girar_juntas, corpo_novo.pares, k, true)) then
             J_giro = nil -- falhou uma vez: fica no jeito antigo
             girar_juntas(corpo_novo.pares, k, false)
         end
         local ab = montado_para and tonumber(troca_op.abrir[montado_para]) or 0
         local abriu = math.abs(ab) > 0.05
         camera_perto()
+        if igual and perto == era.perto and not (perto and montado_para and POR_ID[montado_para].baixinho)
+            and (not corpo_novo.preso_v or math.abs(preso_na_arma(corpo) - corpo_novo.preso_v) < 0.0005) then
+            -- nada mudou desde a primeira copia: os bracos e as maos ja estao no lugar certo. So faltam as armas
+            if coop_troca_mover_itens ~= false then ajustar_itens(corpo:call("get_Transform"), perto) end
+            return
+        end
+        if igual then for _, p in ipairs(corpo_novo.pares) do if p.mexida then -- a camera ou a arma mudou: as maos partem da pose
+            local q = J_giro:call(p[1])
+            q.x, q.y, q.z, q.w = rot_novo(p, q)
+            J_por_giro:call(p[2], q)
+            p.mexida = nil
+        end end end
+        if not com_itens and U.saiu < 3 and not coop_pescoco then U.primeira = { k = k, nativo = nativo, para = montado_para, perto = perto } end
+        corpo_novo.preso_v = nil
         if abriu then
             pcall(abrir_bracos, ab, corpo:call("get_Transform"))
         else
@@ -1070,7 +1306,9 @@ local function copiar_pose(com_itens)
             if pn["R_UpperArm"] then pn["R_UpperArm"][11] = nil end
             if pn["L_UpperArm"] then pn["L_UpperArm"][11] = nil end
         end
-        local okm, em = pcall(maos_na_arma, abriu, corpo)
+        local okm, em = true, nil
+        if coop_pescoco and montado_para == "hunk" and coop_pescoco.w > 0.3 then limpar_apoio() -- as maos estao na cabeca do inimigo
+        else okm, em = pcall(maos_na_arma, abriu, corpo) end
         if not okm then
             limpar_apoio()
             if not erro_maos then erro_maos = true; L("maos na arma falhou: " .. tostring(em)) end
@@ -1094,7 +1332,7 @@ local function jp_novo()
         for i = 1, #lidas // 3 do
             local par, b = corpo_novo and corpo_novo.por_indice and corpo_novo.por_indice[i], i * 3 - 3
             local x, y, z = lidas[b + 1], lidas[b + 2], lidas[b + 3]
-            if par and not par[3] then x, y, z = par[4][1], par[4][2], par[4][3] elseif par then x, y, z = x * k, y * k, z * k end
+            if par and not par[3] then x, y, z = par[4][1], par[4][2], par[4][3] elseif par then x, y, z = lugar_quadril(par, x * k, y * k, z * k) end
             jp[b + 1], jp[b + 2], jp[b + 3] = r3(x), r3(y), r3(z)
         end
         return jp
@@ -1107,7 +1345,7 @@ local function jp_novo()
         else
             local v = j:call("get_LocalPosition")
             x, y, z = v.x, v.y, v.z
-            if par then x, y, z = x * k, y * k, z * k end
+            if par then x, y, z = lugar_quadril(par, x * k, y * k, z * k) end
         end
         jp[#jp + 1] = r3(x); jp[#jp + 1] = r3(y); jp[#jp + 1] = r3(z)
     end
@@ -1237,14 +1475,20 @@ local function corpo_pronto()
     for _, c in ipairs(criadas) do if c.n == "body" then return malha_pronta(c) end end
     return false
 end
+function AC.pronto(c) -- v117: material que nao existe neste jogo fica com 0 materiais
+    local ok, n = pcall(function() return c.mesh:call("get_MaterialNum") end)
+    return malha_pronta(c) and (not ok or type(n) ~= "number" or n > 0)
+end
 local function todas_prontas()
-    if not corpo_pronto() then return false end
-    for _, c in ipairs(criadas) do if not malha_pronta(c) then return false end end
+    if not corpo_pronto() or AC.sem_arquivo and AC.atual() then return false end
+    for _, c in ipairs(criadas) do if not malha_pronta(c) or c.ac and not AC.pronto(c) then return false end end
     return true
 end
 local function remontar(tr, corpo, pasta)
+    volta = nil -- v118: vao nascer pecas novas
     soltar_itens(tr)
     criadas, montado_para, corpo_novo, escala = {}, nil, nil, nil
+    AC.sem_arquivo = nil
     limpar_extras(tr) -- some com as pecas de antes (como o Reset scripts)
     montar(POR_ID[escolhido], corpo, pasta)
     -- v75: de um personagem para outro, o Leon aparece enquanto o novo carrega (nunca fica invisivel)
@@ -1292,12 +1536,13 @@ end
 -- aparecer, com os arquivos pedidos outra vez, como no Reset scripts. Cada vez custa uns 3 ms e nada pisca.
 -- v114: uma vez so, 4 s depois (a segunda so quando o disco demorou a ler). Roupa que ja foi renovada nesta sessao nao precisa outra vez.
 local RENOVAR, renovada = { 4, 15 }, {}
+function AC.chave() local x = AC.atual(); return chave_escolha() .. (x and "/" .. x.id or "") end
 local function apareceu()
     if not todas_prontas() then return false end
     -- v112: a malha chega antes dos materiais; quem foi montado nessa hora ficava uns 2 s com as pecas que deviam sumir (mascara, braco mutante)
     for _, c in ipairs(criadas) do if c.fora or c.off then limpar_materiais(c.mesh, c.m, c.fora); c.pe = tirar_partes(c.mesh, c.off) end end
     troca_v.ok = true
-    if not troca_v.nasceu then troca_v.nasceu, troca_v.passo, troca_v.lento = os.clock(), renovada[chave_escolha()] and 9 or 1, troca_v.tent >= 4 end
+    if not troca_v.nasceu then troca_v.nasceu, troca_v.passo, troca_v.lento = os.clock(), renovada[AC.chave()] and 9 or 1, troca_v.tent >= 4 end
     for _, c in ipairs(criadas) do L("conferir " .. c.n .. " " .. tostring(c.m) .. " -> " .. ler_malha(c.mesh)) end
     L(montado_para .. " apareceu, tentativa " .. (troca_v.tent + 1))
     return true
@@ -1308,7 +1553,7 @@ local function renovar(tr, corpo, pasta)
     local ok, cena = pcall(function() return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true end)
     if ok and cena then return false end -- no meio de uma cutscene espera ela acabar
     troca_v.passo = troca_v.lento and troca_v.passo + 1 or #RENOVAR + 1
-    if troca_v.passo > #RENOVAR then renovada[chave_escolha()] = true end
+    if troca_v.passo > #RENOVAR then renovada[AC.chave()] = true end
     local antes = cache_res
     cache_res = {} -- pede os arquivos de novo; os de antes ficam vivos ate o fim desta conta
     cache_res[leon_quadril_ref or ""] = antes[leon_quadril_ref or ""]
@@ -1338,6 +1583,11 @@ local function conferir(tr, corpo, pasta)
     end
     if apareceu() then return true end
     if os.clock() - troca_v.em < math.min((troca_v.tent + 1) / 3, 1) then return false end -- v95: pelo relogio (a 144 fps desistia em 4 s)
+    if AC.atual() and (AC.sem_arquivo or troca_v.tent >= 5) and corpo_pronto() then -- v117: so falta o acessorio: aparece sem ele
+        local so_ele = true
+        for _, c in ipairs(criadas) do if not c.ac and not malha_pronta(c) then so_ele = false end end
+        if so_ele then AC.desistir(); troca_v.tent = 0; remontar(tr, corpo, pasta); return apareceu() end
+    end
     if troca_v.tent < 10 then
         troca_v.tent = troca_v.tent + 1
         remontar(tr, corpo, pasta)
@@ -1350,6 +1600,108 @@ local function conferir(tr, corpo, pasta)
     return false
 end
 
+-- ===== v117: o efeito do acessorio =====
+-- E o proprio jogo que da o efeito: StatusEffectManager.onAccessoryChecnged(quem, o de antes, o novo) tira os efeitos de um e poe os do outro,
+-- sem mexer nos do acessorio que o Leon ja usa. Vale so com a Ada na tela com o acessorio posto; em qualquer outra hora sai.
+-- O jogo guarda os efeitos no save: na hora de salvar o efeito sai e volta logo depois, para o save nunca ficar com ele.
+-- Se esse cuidado nao puder ser posto nesta versao do jogo, o efeito nao entra (a aparencia sim).
+do
+    local posto, sujo, guarda, conferido = nil, false, nil, 0 -- posto = { id do acessorio no jogo, quem, de }
+    local function gerente() return sdk.get_managed_singleton("chainsaw.StatusEffectManager") end
+    local MUDA = "onAccessoryChecnged(chainsaw.ContextID, chainsaw.CostumeAccessory, chainsaw.CostumeAccessory)"
+    local function mudar(quem, de, para) local g = gerente(); if not g then return false end; g:call(MUDA, quem, de, para); return true end
+    local function por_guarda()
+        if guarda ~= nil then return guarda end
+        guarda = pcall(function()
+            local T = sdk.find_type_definition("chainsaw.StatusEffectManager")
+            local salva, le = T:get_method("saveGameSaveData"), T:get_method("loadGameSaveData")
+            assert(salva and le and T:get_method(MUDA), "faltam funcoes")
+            local tirei = nil
+            sdk.hook(salva, function()
+                tirei = nil
+                if posto and pcall(mudar, posto.quem, posto.id, 0) then tirei = posto end
+            end, function(r)
+                local p = tirei; tirei = nil
+                if p and p == posto then pcall(mudar, p.quem, 0, p.id) end
+                return r
+            end)
+            sdk.hook(le, function() end, function(r) sujo = true; return r end) -- save carregado: os efeitos de antes foram embora
+        end)
+        if not guarda then L("efeito: nao deu para proteger o save, fica so a aparencia") end
+        return guarda
+    end
+    function AC.tirar_efeito()
+        local p = posto
+        if not p then return end
+        posto = nil
+        pcall(mudar, p.quem, p.id, 0)
+        L("efeito do acessorio " .. p.de .. " tirado")
+    end
+    local QUAL = { dano = 1000000, luta = 1000100, faca = 1000200, municao = 1100000 } -- chainsaw.StatusEffectID
+    local function valor(g, quem, ef)
+        if ef == "municao" then return g:call("isInfiniteAmmo(chainsaw.ContextID)", quem) == true end
+        return g:call("getCurrStatusEffectValue(chainsaw.ContextID, chainsaw.StatusEffectID)", quem, QUAL[ef])
+    end
+    function AC.cuidar_efeito(ctx) -- ctx = o meu Leon, ou nil quando nao e hora
+        local x = ctx and montado_para == "ada" and troca_v.ok and AC.atual()
+        if x and not x.ef then x = nil end
+        if x then
+            local tem = false
+            for _, c in ipairs(criadas) do if c.ac == x.id then tem = true end end
+            if not tem then x = nil end
+        end
+        if not x then AC.tirar_efeito(); return end
+        local quem = ctx:call("get_ContextID")
+        if not quem then return end
+        if posto and posto.de == x.id and posto.quem:get_address() == quem:get_address() then
+            -- o jogo refez a lista (save, area nova): poe de novo, sem somar
+            if sujo or os.clock() - conferido > 10 then sujo, conferido = false, os.clock(); mudar(quem, posto.id, posto.id) end
+            return
+        end
+        AC.tirar_efeito()
+        local g = gerente()
+        if not g or not por_guarda() then return end
+        local id = x.id
+        local l = g:call("getAccessoryEffects(chainsaw.CostumeAccessory)", id)
+        if not l or l:call("get_Count") == 0 then
+            id = x.gemeo
+            l = g:call("getAccessoryEffects(chainsaw.CostumeAccessory)", id)
+            if not l or l:call("get_Count") == 0 then AC.sem_efeito = x.id; return end
+            if AC.dele ~= nil and AC.dele.a == quem:get_address() and AC.dele.id == id then AC.sem_efeito = nil; return end
+            -- o Leon ja usa o gemeo? Tira e ve se o valor muda; se mudou, o efeito ja valia: poe de volta e deixa com ele
+            local v = valor(g, quem, x.ef)
+            mudar(quem, id, 0)
+            if valor(g, quem, x.ef) ~= v then mudar(quem, 0, id); AC.dele = { a = quem:get_address(), id = id }; AC.sem_efeito = nil; return end
+        end
+        AC.sem_efeito = nil
+        posto = { id = id, quem = quem:add_ref(), de = x.id }
+        sujo, conferido = false, os.clock()
+        mudar(quem, id, id)
+        L("efeito do acessorio " .. x.id .. " (" .. id .. ") valendo")
+    end
+    function AC.efeito_agora() return posto end -- para teste
+end
+-- escolher no popup: pede os arquivos primeiro e so troca quando ja deu tempo de ler, para a Ada nao sumir da tela
+function AC.escolher(id)
+    AC.qual.ada = id ~= 0 and id or nil
+    if id ~= 0 then AC.falhou[id] = nil end
+    AC.sem_arquivo, AC.msg = nil, nil
+    AC.salvar()
+    if escolhido ~= "ada" then return end
+    local x = AC.atual()
+    if x then local cm, cmt = AC.arquivos(x); recurso(cm .. ".mesh", "via.render.MeshResource"); recurso(cmt .. ".mdf2", "via.render.MeshMaterialResource") end
+    AC.trocar_em = os.clock() + (x and 0.5 or 0)
+end
+function AC.desistir()
+    local x = AC.atual()
+    if not x then return end
+    AC.falhou[x.id] = true
+    AC.qual.ada = nil
+    AC.salvar()
+    AC.sem_arquivo = nil
+    AC.msg = coop_tr and coop_tr("Esse acessório não carregou. Ele é do Separate Ways, que precisa estar instalado.", "That accessory didn't load. It comes from Separate Ways, which has to be installed.") or ""
+    L("acessorio " .. x.id .. " nao existe neste jogo: tirado")
+end
 function coop_troca_escolher(id, qual)
     if not POR_ID[id] then return end
     escolhido = id
@@ -1359,7 +1711,8 @@ function coop_troca_escolher(id, qual)
     -- v84: toda escolha zera a troca e monta do zero, mesmo clicando no mesmo personagem
     troca_v.refazer, troca_v.tent, troca_v.quedas, troca_v.nasceu, troca_v.passo = true, 0, 0, nil, 1
     conferido_leon = nil
-    pcall(json.dump_file, "coop/troca.json", { id = id, r = roupa })
+    AC.falhou, AC.trocar_em = {}, nil
+    AC.salvar()
     troca_do_zero = true
     if coop_reset_pela_troca then coop_reset_pela_troca() end
 end
@@ -1393,6 +1746,7 @@ re.on_frame(function()
     frame = frame + 1
     if estado_sujo and frame % 30 == 0 then gravar_estado() end
     if frame % 10 ~= 0 then return end
+    local com_ada = nil -- v117: chegou ate o fim com um personagem montado (o efeito do acessorio so vale assim)
     local ok, e = pcall(function()
         -- v105: um dos outros trocou de personagem: o boneco dele esquece as pecas que nao tinham carregado
         if frame % 30 == 0 and coop_outros then
@@ -1456,10 +1810,12 @@ re.on_frame(function()
             if sem_troca() then garantir_leon_visivel(tr, ce) end
             return
         end
+        if AC.trocar_em and os.clock() >= AC.trocar_em then AC.trocar_em = nil; if montado_para == "ada" then troca_v.refazer = true end end
         if montado_para ~= escolhido or troca_v.refazer then
             troca_v.tent, troca_v.nasceu = 0, nil
             remontar(tr, corpo, pasta)
         end
+        volta = troca_v.ok and { tr = tr, malha = {} } or nil
         limpar_extras(tr)
         local aparecendo = conferir(tr, corpo, pasta)
         if coop_troca_mover_itens == false then soltar_itens(tr) end
@@ -1472,15 +1828,44 @@ re.on_frame(function()
         end
         -- v75: o Leon so some quando o corpo novo ja apareceu (antes sumia na hora e ficava invisivel enquanto carregava)
         if aparecendo and (certo or not corpo_novo) then mostrar_novo(true); esconder_leon(tr) else mostrar_novo(false) end
+        com_ada = ctx
     end)
+    volta = nil
     if not ok then L("erro: " .. tostring(e)) end
+    local oke, ee = pcall(AC.cuidar_efeito, com_ada)
+    if not oke and not AC.erro then AC.erro = true; L("efeito: " .. tostring(ee)) end
 end)
 
 -- desenhado dentro do F10 > Voce (o coop_menu.lua chama e passa as pecas do menu em U)
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
 local ajustes_abertos = false
+-- v117: janelinha dos acessorios, no jeito da das roupas. So a Ada tem
+local EFEITO_T = {
+    luta = { "+50% de dano nos golpes corpo a corpo", "+50% melee damage" }, faca = { "+50% de dano com a faca", "+50% knife damage" },
+    dano = { "-30% de dano recebido", "30% less damage taken" }, municao = { "Munição infinita", "Infinite ammo" },
+}
+function AC.rotulo() local x = AC.atual(); return TR("Acessório", "Accessory") .. ": " .. (x and TR(x.nome, x.en) or TR("Nenhum", "None")) end
+local janela_roupas
+function AC.janela(U)
+    if not U.popup then return end
+    U.popup(TR("Acessórios da Ada", "Ada's accessories"), function()
+        local com, sem, atual = {}, { { 0, TR("Nenhum", "None"), AC.qual.ada == nil and "marcado" or nil } }, AC.atual()
+        for _, x in ipairs(AC.lista) do
+            local t = x.ef and com or sem
+            t[#t + 1] = { x.id, TR(x.nome, x.en) .. (x.ef and ": " .. TR(EFEITO_T[x.ef][1], EFEITO_T[x.ef][2]) or "") .. (AC.falhou[x.id] and " (x)" or ""), atual == x and "marcado" or nil }
+        end
+        local c = U.botoes(sem, 2, 36)
+        U.info(TR("Com o efeito deles (vale na campanha):", "With their effect (it works in the campaign):"))
+        c = U.botoes(com, 1, 34) or c
+        if c then AC.escolher(c) end
+        if AC.msg then U.info(AC.msg, U.VERMELHO) end
+        if atual and AC.sem_efeito == atual.id then U.info(TR("Neste jogo o efeito dele não existe: fica só a aparência.", "This game doesn't have its effect: looks only."), U.AMARELO) end
+        local b = U.botoes({ { "ac_roupas", TR("Escolher a roupa", "Choose the outfit") }, { "ac_ok", TR("Pronto", "Done") } }, 2, 34)
+        if b == "ac_roupas" then janela_roupas(U, "ada") elseif b then U.popup(nil) end
+    end)
+end
 -- v112: janelinha por cima do menu com as roupas da pessoa
-local function janela_roupas(U, id)
+function janela_roupas(U, id)
     if not U.popup then return end
     local p = POR_ID[id]
     U.popup(TR("Roupas: ", "Outfits: ") .. TR(p.nome, p.en or p.nome), function()
@@ -1496,6 +1881,7 @@ local function janela_roupas(U, id)
         end
         if c then coop_troca_escolher(id, c) end
         if msg then U.info(msg, U.VERMELHO) end
+        if id == "ada" and U.botoes({ { "abrir_ac2", AC.rotulo() } }, 1, 36) then AC.janela(U); return end -- v117
         if U.botoes({ { "roupa_ok", TR("Pronto", "Done") } }, 1, 34) then U.popup(nil) end
     end)
 end
@@ -1517,6 +1903,8 @@ function coop_troca_menu(U)
             local r = roupa_de(escolhido)
             if U.botoes({ { "abrir_roupas", TR("Escolher a roupa", "Choose the outfit") .. ": " .. TR(r.nome, r.en), "cheio" } }, 1, 36) then janela_roupas(U, escolhido) end
         end
+        if escolhido == "ada" and U.botoes({ { "abrir_ac", AC.rotulo(), "cheio" } }, 1, 36) then AC.janela(U) end -- v117: so ela tem
+        if escolhido == "ada" and AC.msg then U.info(AC.msg, U.VERMELHO) end
         if montado_para and coop_mov_menu then coop_mov_menu(U) end
         U.info(TR("Seu parceiro vê o mesmo personagem e a mesma roupa.", "Your partner sees the same character and outfit."))
         if msg then U.info(msg, U.VERMELHO) end
@@ -1553,8 +1941,56 @@ function coop_troca_menu(U)
     end)
 end
 
+-- v117: textos dos acessorios nos outros idiomas (os nomes sao os do proprio jogo)
+AC.IDI = {
+    ["Glasses (Rectangle)"] = { "Gafas (rectangulares)", "Lunettes rectangulaires", "Brille (viereckige Gläser)", "Occhiali rettangolari", "Очки (прямоугольные)" },
+    ["Glasses (Windsor)"] = { "Gafas (Windsor)", "Lunettes Windsor", "Brille (Windsor)", "Occhiali Windsor", "Очки (Виндзор)" },
+    ["Glasses (Round)"] = { "Gafas (redondas)", "Lunettes rondes", "Brille (runde Gläser)", "Occhiali rotondi", "Очки (круглые)" },
+    ["Sunglasses (Windsor)"] = { "Gafas de sol (Windsor)", "Lunettes de soleil Windsor", "Sonnenbrille (Windsor)", "Occhiali da sole Windsor", "Тёмные очки (Виндзор)" },
+    ["Sunglasses (Oversized)"] = { "Gafas de sol (grandes)", "Lunettes de soleil Oversize", "Sonnenbrille (Oversize)", "Occhiali da sole oversize", "Тёмные очки (крупные)" },
+    ["Sunglasses (Browline)"] = { "Gafas de sol (ajustadas)", "Lunettes de soleil Browline", "Sonnenbrille (Browline)", "Occhiali da sole Browline", "Тёмные очки (Броулайн)" },
+    ["Countess Set"] = { "Set de condesa", "Parure de comtesse", "Schmuck-Set", "Set da contessa", "Набор «Графиня»" },
+    ["Cute Bear Earring"] = { "Pendiente de osito", "Boucle d'oreille ourson", "Niedlicher Bären-Ohrring", "Orecchino con orsetto", "Серёжка с медвежонком" },
+    ["Hair Color (Blonde)"] = { "Color de pelo (Rubia)", "Coloration blonde", "Haarfarbe (blond)", "Capelli biondi", "Цвет волос (светлый)" },
+    ["Hair Color (Green)"] = { "Color de pelo (Verde)", "Coloration verte", "Haarfarbe (grün)", "Capelli verdi", "Цвет волос (зелёный)" },
+    ["Wolf Set"] = { "Set de loba", "Set de loup", "Wolfs-Set", "Set da lupo", "Набор «Волчица»" },
+    ["Bear Hat"] = { "Sombrero de oso", "Chapeau d'ours", "Bärenmütze", "Cappello da orso", "Шапка с медведем" },
+    ["Chicken Hat"] = { "Sombrero de pollo", "Chapeau de coq", "Hühnerkopf", "Cappello da gallo", "Шапка с курицей" },
+    ["Cat Set"] = { "Set de gata", "Set de chat", "Katzen-Set", "Set da gatto", "Набор «Кошка»" },
+    -- a janela das roupas nao tinha traducao para estes
+    ["Outfits: "] = { "Ropa: ", "Tenues : ", "Outfits: ", "Abiti: ", "Наряды: " },
+    ["Choose the outfit"] = { "Elegir la ropa", "Choisir la tenue", "Outfit wählen", "Scegli l'abito", "Выбрать наряд" },
+    ["That outfit didn't load in this game."] = { "Esa ropa no se cargó en este juego.", "Cette tenue n'a pas chargé dans ce jeu.", "Dieses Outfit wurde in diesem Spiel nicht geladen.",
+        "Quell'abito non si è caricato in questo gioco.", "Этот наряд не загрузился в этой игре." },
+    ["That outfit comes from a DLC this game doesn't have."] = { "Esa ropa es de un DLC que este juego no tiene.", "Cette tenue vient d'un DLC que ce jeu n'a pas.",
+        "Dieses Outfit gehört zu einem DLC, den dieses Spiel nicht hat.", "Quell'abito è di un DLC che questo gioco non ha.", "Этот наряд из DLC, которого нет в этой игре." },
+    ["DLC outfits (they need the DLC installed):"] = { "Ropa de DLC (necesita el DLC instalado):", "Tenues de DLC (le DLC doit être installé) :", "DLC-Outfits (der DLC muss installiert sein):",
+        "Abiti dei DLC (serve il DLC installato):", "Наряды из DLC (нужно установленное DLC):" },
+    ["Your partner sees the same character and outfit."] = { "Tu compañero ve el mismo personaje y la misma ropa.", "Ton partenaire voit le même personnage et la même tenue.",
+        "Dein Partner sieht dieselbe Figur und dasselbe Outfit.", "Il tuo compagno vede lo stesso personaggio e lo stesso abito.", "Напарник видит того же персонажа и тот же наряд." },
+    ["None"] = { "Ninguno", "Aucun", "Keines", "Nessuno", "Нет" },
+    ["Accessory"] = { "Accesorio", "Accessoire", "Accessoire", "Accessorio", "Аксессуар" },
+    ["Ada's accessories"] = { "Accesorios de Ada", "Accessoires d'Ada", "Adas Accessoires", "Accessori di Ada", "Аксессуары Ады" },
+    ["+50% melee damage"] = { "+50% de daño cuerpo a cuerpo", "+50 % de dégâts au corps à corps", "+50 % Nahkampfschaden", "+50% di danni corpo a corpo", "+50% урона в ближнем бою" },
+    ["+50% knife damage"] = { "+50% de daño con cuchillo", "+50 % de dégâts au couteau", "+50 % Messerschaden", "+50% di danni con il coltello", "+50% урона ножом" },
+    ["30% less damage taken"] = { "-30% de daño recibido", "-30 % de dégâts subis", "-30 % erlittener Schaden", "-30% di danni subiti", "-30% получаемого урона" },
+    ["Infinite ammo"] = { "Munición infinita", "Munitions infinies", "Unendlich Munition", "Munizioni infinite", "Бесконечные патроны" },
+    ["With their effect (it works in the campaign):"] = { "Con su efecto (vale en la campaña):", "Avec leur effet (il marche dans la campagne) :", "Mit ihrem Effekt (gilt in der Kampagne):",
+        "Con il loro effetto (vale nella campagna):", "С их эффектом (действует в кампании):" },
+    ["That accessory didn't load. It comes from Separate Ways, which has to be installed."] = { "Ese accesorio no se cargó. Es de Separate Ways, que tiene que estar instalado.",
+        "Cet accessoire n'a pas chargé. Il vient de Separate Ways, qui doit être installé.", "Dieses Accessoire wurde nicht geladen. Es gehört zu Separate Ways, das installiert sein muss.",
+        "Quell'accessorio non si è caricato. È di Separate Ways, che deve essere installato.", "Этот аксессуар не загрузился. Он из Separate Ways, которое должно быть установлено." },
+    ["This game doesn't have its effect: looks only."] = { "Este juego no tiene su efecto: solo la apariencia.", "Ce jeu n'a pas son effet : apparence seulement.",
+        "Dieses Spiel hat seinen Effekt nicht: nur das Aussehen.", "Questo gioco non ha il suo effetto: solo l'aspetto.", "В этой игре нет его эффекта: только внешний вид." },
+}
+re.on_frame(function()
+    if not AC.IDI or type(coop_idiomas_txt) ~= "table" then return end
+    for k, v in pairs(AC.IDI) do if not coop_idiomas_txt[k] then coop_idiomas_txt[k] = v end end
+    AC.IDI = nil
+end)
 -- ao reiniciar os scripts: tira o personagem novo e devolve o Leon como era
 re.on_script_reset(function()
+    pcall(AC.tirar_efeito)
     pcall(function()
         local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
         local corpo = cm:call("getPlayerContextRef"):call("get_BodyGameObject")

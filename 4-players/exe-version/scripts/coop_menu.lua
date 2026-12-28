@@ -39,6 +39,7 @@ pcall(function()
     if type(c.placa) == "table" then
         if c.placa.mostrar ~= nil then coop_placa_op.mostrar = c.placa.mostrar == true end
         if c.placa.pers ~= nil then coop_placa_op.pers = c.placa.pers == true end
+        if c.placa.vida ~= nil then coop_placa_op.vida = c.placa.vida == true end -- v117
         coop_placa_op.tam = math.max(60, math.min(180, tonumber(c.placa.tam) or 100))
         coop_placa_op.dist = math.max(10, math.min(150, tonumber(c.placa.dist) or 60))
     end
@@ -1070,6 +1071,7 @@ local function aba_inimigos()
     end)
     if coop_inimigos_menu then coop_inimigos_menu(U) end
     if coop_aleatorio_menu then coop_aleatorio_menu(U) end
+    if coop_dificuldade_menu then coop_dificuldade_menu(U) end -- v117
     if coop_armas_menu then coop_armas_menu(U) end
     if coop_itens_aleatorios_menu then coop_itens_aleatorios_menu(U) end
     if coop_partilha_menu_itens then coop_partilha_menu_itens(U) end
@@ -1104,6 +1106,8 @@ local function aba_tela()
     cartao("tel_hud", TR("Na tela do jogo", "On the game screen"), function()
         local m, v = chave("hudl", TR("Mostrar distância e ping", "Show distance and ping"), TR("A linha no canto de cima.", "The line in the top corner."), coop_hud_linha)
         if m then coop_hud_linha = v; salvar_menu() end
+        m, v = chave("vidap", TR("Vida dos amigos", "Friends' health"), TR("Linha de batimento embaixo do nome e no painel da maleta.", "A heartbeat line under their name and in the case panel."), coop_placa_op.vida ~= false)
+        if m then coop_placa_op.vida = v; salvar_menu() end
         m, v = chave("depurar", TR("Mostrar textos de teste", "Show debug text"), TR("Só para achar erros.", "Only for finding bugs."), coop_depurar == true)
         if m then coop_depurar = v; coop_hud_limpo = not v; salvar_menu() end
     end)

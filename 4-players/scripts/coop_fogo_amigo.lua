@@ -279,6 +279,7 @@ local function aplicar_baque(boneco, k)
         end
     end)
 end
+function coop_boneco_mexido(k) local b = bonecos[k]; return b ~= nil and b.baque ~= nil end -- v118 desempenho: enquanto o tranco dura, a pose entra inteira nas duas vezes
 local function aplicar_baques() for k, b in pairs(bonecos) do aplicar_baque(b, k) end end
 re.on_pre_application_entry("LateUpdateBehavior", aplicar_baques)
 re.on_pre_application_entry("PrepareRendering", aplicar_baques)

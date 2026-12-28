@@ -254,6 +254,7 @@ local function girar(l, m, ex, ey, ez, ang)
     local inv = { w = m.w, x = -m.x, y = -m.y, z = -m.z }
     return qmul(l, qmul(qmul(inv, { w = c, x = ex * s, y = ey * s, z = ez * s }), m))
 end
+function coop_boneco_mexido() return baque ~= nil end -- v118 desempenho: enquanto o tranco dura, a pose entra inteira nas duas vezes
 local function aplicar_baque()
     if not baque then return end
     local a = quanto(os.clock() - baque.t, baque.f)

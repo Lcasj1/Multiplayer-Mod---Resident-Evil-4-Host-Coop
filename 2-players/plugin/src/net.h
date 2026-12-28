@@ -1,4 +1,4 @@
-// The co-op session of two players: one hosts, the other joins. The packets are the same as the ones of the RE4Coop-v116 program, so
+// The co-op session of two players: one hosts, the other joins. The packets are the same as the ones of the RE4Coop-v118 program, so
 // the two versions can play together.
 //  * The host only takes as partner whoever sends back, in a PONG, the number that was mailed to its address in a PING. A stray packet
 //    from the internet, or one with a false address, does not get into the session and gets nothing but a reply of the same size.

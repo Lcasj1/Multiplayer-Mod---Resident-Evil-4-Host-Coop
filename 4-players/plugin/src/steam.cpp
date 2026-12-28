@@ -118,7 +118,7 @@ void on_game_frame() {
 constexpr uint64_t kGame = 2050650;
 constexpr int kChannel = 2741;                      // virtual port only of the mod
 const char* const kLobbyKey = "re4coop";
-const char* const kLobbyVersion = "4p13";           // only the same version gets in
+const char* const kLobbyVersion = "4p15";           // only the same version gets in
 constexpr int kGuests = 3;
 constexpr int kSendNow = 1 | 4;                     // NoNagle, NoDelay: what cannot go now is dropped, the next packet is newer
 

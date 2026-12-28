@@ -89,6 +89,8 @@ end
 
 -- quem = numero do jogador, ou nada para puxar todos os que nao estao perto
 function coop_puxar(quem)
+    local nao = coop_dellago_sem_puxar and coop_dellago_sem_puxar(quem) -- v117: barco e luta do lago
+    if nao then avisar(nao, 4, 0xFF66CCEE); return end
     local _, tr = meu_corpo()
     if not tr then avisar(TR("Puxar: seu Leon não está carregado", "Pull: your Leon isn't loaded"), 3, 0xFF5A5AE6); return end
     local p = tr:call("get_Position")
@@ -98,7 +100,8 @@ function coop_puxar(quem)
         if not quem or J.k == quem then
             local r = J.r
             local longe = not r.x or dist2(r, p) > 5 * 5 or math.abs(r.y - p.y) > 2
-            if quem or longe then vao[#vao + 1] = J.k else perto = perto + 1 end
+            if not quem and longe and coop_dellago_sem_puxar and coop_dellago_sem_puxar(J.k) then -- v117: esse fica (barco, luta do lago)
+            elseif quem or longe then vao[#vao + 1] = J.k else perto = perto + 1 end
         end
     end
     if #vao == 0 then
@@ -175,6 +178,8 @@ end
 coop_leon_ocupado = ocupado
 
 function coop_ir_ate(k)
+    local nao = coop_dellago_sem_puxar and coop_dellago_sem_puxar(k) -- v117: barco e luta do lago
+    if nao then avisar(nao, 4, 0xFF66CCEE); return end
     local r = coop_jogador and coop_jogador(k) and coop_jogador(k).r
     if not (r and r.x) then avisar(TR("Sem dados desse jogador", "No data from that player"), 3, 0xFF5A5AE6); return end
     if ocupado() then avisar(TR("Espere a cena, porta ou escada terminar", "Wait for the scene, door or ladder to finish"), 3, 0xFF66CCEE); return end
