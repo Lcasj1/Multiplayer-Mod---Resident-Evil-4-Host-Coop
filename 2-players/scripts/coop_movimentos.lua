@@ -9,7 +9,8 @@
 --   conta como do personagem depois que a duracao de um movimento dela aparece no corpo. Se um movimento do Leon sumir, ela sai.
 -- REGISTRO (coop/movimentos_log.json): cada lista lida ou nao, e de quem foi cada golpe tocado.
 -- NAO ENTRA: segurar e atirar (as maos ja se ajustam na arma do jeito do Leon) e o que e feito a dois com o inimigo, como a facada
---   final, o golpe por tras e o "pescoco" do HUNK: ali o jogo toca um par (um movimento em cada corpo) e trocar so um lado prende os dois.
+--   final e o golpe por tras: ali o jogo toca um par (um movimento em cada corpo) e trocar so um lado prende os dois. O "pescoco" do HUNK e um
+--   par tambem, e tem script proprio, que cuida dos dois corpos (coop_pescoco.lua).
 -- Os arquivos sao os do jogo instalado; o mod so diz quais usar. Hunnigan nao tem movimentos no jogo: usa os da Ada. Salazar: os do Leon.
 local CONJ = {
     ada = {
@@ -51,6 +52,9 @@ local CONJ = {
     hunk = {
         { "_Mercenaries/Animation/ch/chi3/motlist/chi3_general.motlist", 1000, 0x0, 0x0, prova = { { 900, 97 }, { 902, 187 }, { 906, 187 } }, um = 900, falta = nil,
             dele = "900 902 906 7900-7901" },
+        -- v119: o lado dele na quebra de pescoco, num banco que o Leon nao usa: so toca quando o coop_pescoco.lua pede
+        { "_Mercenaries/Animation/ch/chc0/motlist/0th/chi3/chc0_jack_chi3_0th_com.motlist", 9102, 0x0, 0x0, prova = { { 1210, 220 } }, um = 1210, falta = nil,
+            dele = "1210" },
     },
     wesker = {
         { "_Mercenaries/Animation/ch/chi5/motlist/chi5_general.motlist", 1000, 0x0, 0x0, prova = { { 900, 125 }, { 901, 175 }, { 902, 120 } }, um = 900, falta = nil,
@@ -278,7 +282,8 @@ local function hora_boa() -- nao mexe no meio de uma cena, de um agarrao ou da q
     if coop_caido and coop_caido() then return false end
     local ok, r = pcall(function()
         if sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true then return false end
-        return sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPlayerContextRef"):call("get_IsJacked") ~= true
+        local p = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPlayerContextRef")
+        return p:call("get_IsJacked") ~= true and p:call("get_IsInGrappleDamage") ~= true
     end)
     return not ok or r
 end
@@ -314,7 +319,7 @@ local function olhar()
     end
     -- o jogo pode refazer a lista de bancos (troca de arma, de area): poe de novo
     if tem < #posto.listas and hora_boa() then for _, l in ipairs(posto.listas) do por(motor, l) end end
-    conferir()
+    if posto.faltam > 0 and hora_boa() then conferir() end -- v120: a conferencia tambem tira e poe listas
 end
 
 -- registro: de quem foi o golpe (900 a 999) ou o primeiro passo de corrida que o corpo acabou de comecar
@@ -353,6 +358,12 @@ function coop_mov_nativo()
     return peso
 end
 
+-- v119: o motor do corpo, se este movimento do personagem ja foi lido e esta nele (coop_pescoco.lua)
+function coop_mov_tem(banco, id)
+    local t = posto and motor and posto.proprios[banco]
+    return t and t[id] and motor or nil
+end
+
 -- v117: o golpe que esta tocando agora: quem, numero, quadro, quantos quadros tem (coop_pescoco.lua)
 -- v118: com o HUNK vale qualquer golpe de perto (900 a 907). So 900, 902 e 906 tem movimento dele; nos outros cinco o jogo toca o do Leon, e
 -- por isso a quebra de pescoco nunca comecava.
@@ -385,7 +396,34 @@ local mao_vezes = 0
 local T_HC, T_CC
 local function dado_de(col, tipo) -- o dado de ataque ou de dano de uma area, se for mesmo desse tipo
     local ud = col and col:call("get_UserData")
-    if ud and ud:get_type_definition():is_a(tipo) then return ud end
+    if not ud then return end
+    if ud:get_type_definition():is_a(tipo) then return ud end
+    -- v119: numa area de ataque o dado da forma e um intermediario, e o AttackUserData e o "pai" dele. Por isso os golpes de mao do Wesker
+    -- diziam "sem dado de ataque" e nao pegavam ninguem
+    local ok, pai = pcall(function() return ud:call("get_ParentUserData") end)
+    if ok and pai and pai:get_type_definition():is_a(tipo) then return pai end
+    return nil, ud:get_type_definition():get_full_name()
+end
+-- v119: o dado de ataque da area "h" (nome dela em numero). Primeiro pelo caminho direto; se o jogo guarda a area noutro lugar, olha todas as do corpo
+local ATAQUE = "chainsaw.collision.AttackUserData"
+local function achar_ataque(r, grupo, id, h)
+    local ok, d, vi = pcall(function() return dado_de(r:call("getCollidable(System.UInt32, System.UInt32, System.UInt32)", grupo, id, 0), ATAQUE) end)
+    if not ok then d, vi = nil, tostring(d):sub(1, 60) end
+    if d then return d end
+    pcall(function()
+        for g = 0, math.min(r:call("getRequestSetGroupsCount") or 0, 16) - 1 do
+            for i = 0, math.min(r:call("getNumRequestSets(System.UInt32)", g) or 0, 256) - 1 do
+                pcall(function()
+                    if (r:call("getNumCollidablesFromIndex(System.UInt32, System.UInt32)", g, i) or 0) < 1 then return end
+                    local x, y = dado_de(r:call("getCollidableFromIndex(System.UInt32, System.UInt32, System.UInt32)", g, i, 0), ATAQUE)
+                    vi = vi or y
+                    if x and x:call("get_KeyNameHash") == h then d = x end
+                end)
+                if d then return end
+            end
+        end
+    end)
+    return d, vi
 end
 local function corpo_pronto(go) -- "pronto" do coop_corpo.lua; sem ele, a mesma conferencia feita aqui
     if coop_corpo_estado then return coop_corpo_estado(go, true) == "pronto" end
@@ -483,8 +521,11 @@ local function bater()
         local id = g.hc:call("findRequestSetId", g.g, g.h)
         local r = g.hc:call("get_RequestSetCollider")
         if not r or not id or id == 4294967295 or id == -1 then g.porque = "sem area"; return end
-        g.dado = dado_de(r:call("getCollidable(System.UInt32, System.UInt32, System.UInt32)", g.g, id, 0), "chainsaw.collision.AttackUserData")
-        if not g.dado then g.porque = "sem dado de ataque"; return end
+        if g.procurei then return end -- ja olhou neste golpe e nao achou
+        g.procurei = true
+        local vi
+        g.dado, vi = achar_ataque(r, g.g, id, g.h)
+        if not g.dado then g.porque = "sem dado de ataque, so " .. tostring(vi); return end
         g.dado = g.dado:add_ref()
     end
     T_HC, T_CC = T_HC or sdk.typeof("chainsaw.HitController"), T_CC or sdk.typeof("via.physics.CharacterController")
@@ -535,7 +576,6 @@ local function por_gancho()
                 local hc = sdk.to_managed_object(args[2])
                 if not hc or hc:call("get_GameObject"):get_address() ~= eu_a then return end
                 local f = sdk.to_managed_object(args[3])
-                if posto.quem == "hunk" then coop_golpe_area = os.clock() end -- v117: a area do golpe comecou a valer (coop_pescoco.lua)
                 local h = f:call("get_KeyNameHash")
                 if h == 0 then return end
                 local g = f:call("get_RequestSetGroup")
@@ -564,6 +604,170 @@ local function por_gancho()
     L("gancho do golpe: " .. (ok and "ok" or tostring(e):sub(1, 120)))
 end
 
+-- ===== v119: o Wesker avanca ate o inimigo para bater, como no modo Mercenarios =====
+-- O jogo ja tem esse avanco: todo golpe de perto estica o passo ate o alvo (PlayerBehaviorTreeAction_MFSM_AdjustApproach), andando de verdade,
+-- com parede, chao e inimigo valendo. So que a tabela da campanha foi feita para os chutes do Leon: com o inimigo a menos de 2 m o golpe ja comeca
+-- no quadro 31 ou 35, e o soco do Wesker bate no 23; mais longe, o passo acaba depois do soco. Por isso ele so acertava colado. E la o alcance dele
+-- e de 10 m, contra 3 do Leon.
+-- Aqui a tabela em memoria (nunca o arquivo) passa a ser a dos golpes dele, enquanto ele esta na tela: comeca antes, chega antes de bater, e o
+-- golpe pode ser pedido de ate 6 m, que e o que o passo do jogo cobre. Trocou de personagem, desligou, carregou um save: volta tudo.
+-- SEM CAIR: de longe, so com chao seguido ate o inimigo (coop_chao). Com um buraco no meio, o alcance fica o de sempre.
+local AV = { quem = nil, lista = {}, alc = {}, dado = nil, perto = nil, falhou = false, ver = 0 }
+AV.LONGE, AV.NOTA = 6.0, 10.0
+-- golpe -> { quadro em que o passo termina (antes de bater), a que distancia do inimigo ele para, { quadro inicial, mistura } de perto, do meio e de longe }
+AV.GOLPES = {
+    wesker = {
+        [900] = { 22, 0.9, { 10, 6 }, { 5, 8 }, { 0, 10 } }, [901] = { 37, 0.9, { 20, 6 }, { 14, 8 }, { 0, 10 } },
+        [902] = { 20, 0.8, { 8, 6 }, { 3, 8 }, { 0, 10 } }, [903] = { 24, 0.8, { 11, 6 }, { 6, 8 }, { 0, 10 } },
+        [906] = { 36, 1.0, { 20, 6 }, { 14, 8 }, { 0, 10 } }, [907] = { 37, 1.0, { 20, 6 }, { 12, 8 }, { 0, 10 } },
+        [904] = {}, [905] = {}, -- estes dois sao os do Leon: so valem de mais longe
+    },
+    hunk = { [900] = { 22, 1.0, { 10, 6 }, { 4, 8 }, { 0, 10 } } }, -- o dele bate no 23, com o mesmo problema
+}
+AV.FAIXAS = { { 0, 1.6 }, { 1.6, 1.4 }, { 3, 9 } } -- distancia: de onde, e por quantos metros
+AV.TIPOS = { [200000] = true, [200001] = true, [200002] = true, [200005] = true, [200008] = true } -- mais o padrao; os chefes ficam como no jogo
+function AV.lugar(o, nome) -- onde o campo fica no objeto
+    AV.onde = AV.onde or {}
+    local t = o:get_type_definition()
+    local k = t:get_full_name() .. nome
+    if not AV.onde[k] then AV.onde[k] = t:get_field(nome):get_offset_from_base() end
+    return AV.onde[k]
+end
+function AV.mudar(l, o, nome, mais, v, inteiro) -- muda um numero do objeto e guarda o de antes
+    local a = AV.lugar(o, nome) + mais
+    local antes = inteiro and o:read_dword(a) or o:read_float(a)
+    l[#l + 1] = { o, a, antes, v, inteiro }
+    if inteiro then o:write_dword(a, v) else o:write_float(a, v + 0.0) end
+end
+function AV.voltar(l) -- devolve o que ainda esta como o mod deixou
+    for i = #l, 1, -1 do
+        local x = l[i]
+        pcall(function()
+            if x[5] then if x[1]:read_dword(x[2]) == x[4] then x[1]:write_dword(x[2], x[3]) end
+            elseif math.abs(x[1]:read_float(x[2]) - x[4]) < 0.001 then x[1]:write_float(x[2], x[3]) end
+        end)
+        l[i] = nil
+    end
+end
+function AV.tirar()
+    AV.voltar(AV.alc); AV.voltar(AV.lista)
+    if AV.quem then L("avanco de " .. AV.quem .. " tirado: tabela do jogo de volta") end
+    AV.quem, AV.dado, AV.perto, AV.longo, AV.buraco = nil, nil, nil, nil, nil
+end
+function AV.elementos(a) return a and a:get_elements() or {} end
+function AV.achar() -- os numeros do jogador neste jogo (PlayerCommonParamUserData)
+    local ctx = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPlayerContextRef")
+    for _, de in ipairs({ "get_HeadUpdater", "get_BodyUpdater" }) do
+        local ok, r = pcall(function()
+            local p = ctx:call(de):call("get_CommonParam")
+            if p and not p:get_type_definition():get_field("_KickApproachData") then p = p:call("get_PlayerCommonParamUserData") end
+            return p
+        end)
+        if ok and r and r:get_type_definition():get_field("_KickApproachData") then return r end
+    end
+    -- por outro nome neste jogo: procura no proprio jogador o campo que e desse tipo
+    local ok, r = pcall(function()
+        local t = ctx:get_type_definition()
+        while t do
+            for _, f in ipairs(t:get_fields()) do
+                if not f:is_static() and f:get_type():get_full_name() == "chainsaw.PlayerCommonParameter" then
+                    local p = f:get_data(ctx)
+                    if p then return p:call("get_PlayerCommonParamUserData") end
+                end
+            end
+            t = t:get_parent_type()
+        end
+    end)
+    return ok and r or nil
+end
+function AV.por(quem, d)
+    local n, estranho = 0, 0
+    for _, a in ipairs(AV.elementos(d:get_field("_KickApproachData"))) do
+        local g = a:get_field("_BankID") == 1000 and AV.GOLPES[quem][a:get_field("_MotionID")]
+        local info = g and AV.elementos(a:get_field("_Info"))
+        if info and #info == 3 then
+            -- so mexe se a tabela for a que eu li no jogo: tres faixas, 0 a 2, 2 a 3 e 3 a 5 m
+            local certa = true
+            for i, x in ipairs(info) do
+                local r = AV.lugar(x, "_DistanceRange")
+                if math.abs(x:read_float(r) - ({ 0, 2, 3 })[i]) > 0.01 or math.abs(x:read_float(r + 4) - ({ 2, 1, 2 })[i]) > 0.01 then certa = false end
+            end
+            if not certa then estranho = estranho + 1
+            else
+                n = n + 1
+                if quem == "wesker" then AV.mudar(AV.lista, info[3], "_DistanceRange", 4, 9) end
+                if g[1] then
+                    AV.mudar(AV.lista, a, "_AdjustEndFrame", 0, g[1]); AV.mudar(AV.lista, a, "_AdjustDistance", 0, g[2])
+                    AV.mudar(AV.lista, info[1], "_Type", 0, 1, true) -- 2 = nao anda; de perto ele tambem acerta o passo
+                    AV.mudar(AV.lista, info[1], "_DistanceRange", 4, AV.FAIXAS[1][2])
+                    AV.mudar(AV.lista, info[2], "_DistanceRange", 0, AV.FAIXAS[2][1]); AV.mudar(AV.lista, info[2], "_DistanceRange", 4, AV.FAIXAS[2][2])
+                    for i = 1, 3 do AV.mudar(AV.lista, info[i], "_BeginFrame", 0, g[2 + i][1]); AV.mudar(AV.lista, info[i], "_InterpolationFrame", 0, g[2 + i][2]) end
+                end
+            end
+        end
+    end
+    AV.quem, AV.dado = quem, d
+    L("avanco de " .. quem .. ": " .. n .. " golpes com o tempo dele" .. (estranho > 0 and ", " .. estranho .. " com tabela diferente da que eu conheco, deixados como estao" or ""))
+end
+function AV.alcance() -- quem: de quao longe o golpe pode ser pedido
+    local f = AV.dado:get_field("_FatalRangeUserData")
+    local function um(c)
+        local k, r, nt = c:get_field("_Kick"), c:get_field("_RoundKick"), c:get_field("_Notice")
+        local q = AV.lugar(k, "_Range")
+        if math.abs(k:read_float(q) - 3) > 0.01 or math.abs(r:read_float(q) - 3.5) > 0.01 then return end
+        AV.mudar(AV.alc, k, "_Range", 0, AV.LONGE); AV.mudar(AV.alc, r, "_Range", 0, AV.LONGE)
+        if nt:read_float(q) < AV.NOTA then AV.mudar(AV.alc, nt, "_Range", 0, AV.NOTA) end
+    end
+    um(f:get_field("_FatalRange"))
+    for _, x in ipairs(AV.elementos(f:get_field("_FatalRangeList"))) do if AV.TIPOS[x:read_dword(AV.lugar(x, "_CharacterKindID"))] then um(x:get_field("_CharacterFatalRange")) end end
+end
+function AV.tem_chao(p, t) -- chao seguido de p ate t? (o jogo confere as paredes; buraco, nao)
+    if not coop_chao then return false end
+    local dx, dz = t.x - p.x, t.z - p.z
+    local n, y = math.ceil(math.sqrt(dx * dx + dz * dz) / 0.7), p.y
+    for i = 1, n - 1 do
+        local h = coop_chao(p.x + dx * i / n, y, p.z + dz * i / n, 1.5)
+        if not h or h < y - 0.75 then return false end
+        if h < y + 0.75 then y = h end -- mais alto que isso e alguem no caminho, nao o chao
+    end
+    return math.abs(y - t.y) < 1.2
+end
+function AV.alvo_longe(p) -- o inimigo que o jogo escolheu para o golpe esta longe e sem chao ate ele?
+    local ctx, a = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPlayerContextRef"), {}
+    pcall(function()
+        local s = ctx:call("get_HeadUpdater"):call("get_TargetSelectorDriver")
+        for _, m in ipairs({ "get_LastFatalTarget", "get_LockonTarget", "get_TargetObject" }) do pcall(function() local o = s:call(m); if o then a[o:get_address()] = true end end) end
+    end)
+    local ruim = nil
+    inimigos(function(c, go)
+        local e = go:get_address()
+        if ruim or not (a[e] or a[c:get_address()] or AV.buraco == e) then return end
+        local t = go:call("get_Transform"):call("get_Position")
+        local d = math.sqrt((t.x - p.x) ^ 2 + (t.z - p.z) ^ 2)
+        if d > 2.8 and d < AV.LONGE + 1.5 and not AV.tem_chao(p, t) then ruim = e end
+    end)
+    return ruim
+end
+function AV.olhar() -- umas 4 vezes por segundo
+    local q = posto and posto.quem
+    if q and not (AV.GOLPES[q] and quer() == q and posto.proprios[1000] and posto.proprios[1000][900]) then q = nil end
+    if AV.quem and AV.quem ~= q then AV.tirar() end
+    if not q or AV.falhou then return end
+    local agora = os.clock()
+    if not AV.quem or agora - AV.ver > 1 then
+        AV.ver = agora
+        local d = AV.achar()
+        if AV.dado and (not d or d:get_address() ~= AV.dado:get_address()) then AV.tirar() end -- outra area, outros dados
+        if not d then if not AV.avisei then AV.avisei = true; L("avanco: os dados do jogador ainda nao apareceram") end return end
+        if not AV.quem then AV.por(q, d) end
+    end
+    if q ~= "wesker" then return end
+    AV.buraco = AV.alvo_longe(eu:call("get_Transform"):call("get_Position"))
+    if AV.buraco and #AV.alc > 0 then AV.voltar(AV.alc); if not AV.disse then AV.disse = true; L("sem chao ate o inimigo: alcance do jogo") end
+    elseif not AV.buraco and #AV.alc == 0 then AV.alcance(); if not AV.longo then AV.longo = true; L("alcance do golpe: ate " .. AV.LONGE .. " m (" .. #AV.alc .. " numeros)") end end
+end
+function coop_mov_avanco() return AV end -- para teste
+
 re.on_pre_application_entry("UpdateBehavior", function()
     if not mao and not (posto and posto.quem == "wesker") then return end
     local ok, e = pcall(bater)
@@ -572,9 +776,11 @@ end)
 re.on_frame(function()
     quadro = quadro + 1
     if quadro % 15 ~= 7 then return end
-    if quer() then por_gancho() elseif not (posto or ver_nomes or next(todos)) then return end
+    if quer() then por_gancho() elseif not (posto or ver_nomes or next(todos) or AV.quem) then return end
     local ok, e = pcall(olhar)
     if not ok then L("erro: " .. tostring(e):sub(1, 160)) end
+    ok, e = pcall(AV.olhar)
+    if not ok then L("avanco: " .. tostring(e):sub(1, 160)); AV.tirar(); AV.falhou = true end
 end)
 
 -- menu: dentro do cartao "Seu personagem"
@@ -586,5 +792,5 @@ function coop_mov_menu(U)
 end
 
 coop_ao_carregar = coop_ao_carregar or {}
-coop_ao_carregar[#coop_ao_carregar + 1] = function() posto, eu, eu_a, motor, tem_area, ver_nomes, mao = nil, nil, nil, nil, {}, true, nil end -- o corpo e limpo na conferencia seguinte (olhar)
-re.on_script_reset(function() local m = posto and posto.m or motor; if m then tirar(m) end end)
+coop_ao_carregar[#coop_ao_carregar + 1] = function() AV.tirar(); posto, eu, eu_a, motor, tem_area, ver_nomes, mao = nil, nil, nil, nil, {}, true, nil end -- o corpo e limpo na conferencia seguinte (olhar)
+re.on_script_reset(function() AV.tirar(); local m = posto and posto.m or motor; if m then tirar(m) end end)

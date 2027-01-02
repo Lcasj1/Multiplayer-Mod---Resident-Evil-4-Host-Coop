@@ -21,6 +21,7 @@
 --  6. Registro de mortes: quem ja morreu num jogo morre no outro mesmo que o corpo ja tenha sumido, e um inimigo
 --     novo que usa o mesmo codigo nao morre por engano.
 --  7. Menos trabalho por quadro: o pacote so e montado no quadro em que sai, parados e distantes vao menos vezes.
+local jogador_eu = coop_eu or function() local cm = sdk.get_managed_singleton("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") or nil end -- v120: coop_0_pecas.lua
 local frame, txt = 0, "inimigos: 0"
 local por_id = {}        -- codigo -> contexto do inimigo (deste quadro)
 local S = {}             -- estado de cada inimigo por codigo
@@ -223,6 +224,10 @@ local CONSERTOS = {
     especie = true, -- um inimigo diferente nao desliga a animacao de todos
     morte = true,   -- levantar e morrer de novo
     fim = true,     -- fases do Krauser e do Saddler, e soldados presos no guindaste ou no bondinho
+    giro = true,    -- v119: o inimigo copiado vira por igual entre um pacote e outro, e chega na direcao certa na metade do tempo
+    velho = true,   -- v119: corpo recarregado no mesmo endereco: esquece a animacao e a lista de animacoes do corpo de antes
+    golpe = true,   -- v119: enquanto eu dou um golpe que segura o inimigo, a morte que vem do outro jogo espera o golpe acabar
+    vazio = true,   -- v121: morto que cai no vazio sem soltar o item (ver a parte 3 do coop_corpo.lua)
 }
 function coop_inimigos_consertos() return CONSERTOS end -- para teste
 -- v112: soldado preso num objeto que anda (guindaste, bondinho, plataforma): o lugar dele e o do objeto DAQUI. Copiar o lugar que ele
@@ -248,8 +253,10 @@ local function conferir_morte(c)
     pcall(function()
         local go = c:call("get_BodyGameObject")
         local hit = go and go:call("getComponent(System.Type)", T_HIT)
+        if hit and coop_gore_copia then coop_gore_copia(true) end -- v121
         if hit then hit:call("checkKill", 0) end
     end)
+    if coop_gore_copia then coop_gore_copia(nil) end
 end
 -- v117: corpo que nunca comecou ou que o jogo desligou (o aldeao dentro do armario fechado): ver coop_corpo.lua
 local function corpo_espera(s, c, agora)
@@ -359,6 +366,15 @@ local function copiar_dano(info)
     if (novo:call("get_Damage") or 0) <= 0 then return nil end
     return novo
 end
+local function de_personagem(info) -- v120: quem atacou e um personagem (jogador, inimigo, Ashley)?
+    local ok, v = pcall(function()
+        local d = info:call("get_AttackOwnerObject")
+        local h = d and d:call("getComponent(System.Type)", sdk.typeof("chainsaw.HitController"))
+        local x = h and h:call("get_Context")
+        return x ~= nil and x:get_type_definition():is_a("chainsaw.CharacterContext")
+    end)
+    return ok and v == true
+end
 -- v92: explosao que e copia da granada (ou da bomba) do parceiro: nao tira vida aqui. O dano que ela fez no jogo dele chega
 -- no pacote (dd). So passa quando a explosao mataria de qualquer jeito, para o inimigo cair como numa explosao.
 -- v115: tem tudo o que os inimigos leem sem conferir?
@@ -389,16 +405,19 @@ end
 pcall(function()
     local m = sdk.find_type_definition("chainsaw.HitController"):get_method("callbackDamageHit(chainsaw.HitController.DamageInfo)")
     sdk.hook(m, function(args)
+        local pula = false
         pcall(function()
             local hc = sdk.to_managed_object(args[2])
             local go = hc and hc:call("get_GameObject")
             local addr = go and go:get_address()
             if not addr then return end
+            local alvo = hc:call("get_Context")
+            local td = alvo and alvo:get_type_definition()
+            -- v121: corpo que ainda nao comecou: o jogo leria o que nao existe e fecharia
+            if coop_corpo_recusa and td and td:is_a("chainsaw.EnemyBaseContext") and coop_corpo_recusa(go, td:get_name()) then pula = true; return end
             local okc, copia = pcall(function() return tirar_dano_da_copia(sdk.to_managed_object(args[3]), addr) end)
             if okc and copia then return end
             -- v115: so tiro em inimigo, e so um tiro completo
-            local alvo = hc:call("get_Context")
-            local td = alvo and alvo:get_type_definition()
             if not td or not td:is_a("chainsaw.EnemyBaseContext") then return end
             local tipo, agora = tipo_do_tiro(td:get_name()), os.clock()
             local info = sdk.to_managed_object(args[3])
@@ -406,14 +425,18 @@ pcall(function()
             local meu = false
             pcall(function() local d = info:call("get_AttackOwnerObject"); meu = d ~= nil and d:get_address() == area_corpo end)
             -- o meu tiro vale mais que o golpe de um inimigo no outro; e so troca a cada 20 s
-            local troca = not t or (meu and not t.meu) or (agora - t.t > 20 and (meu or not t.meu))
+            local troca = not t or not t.gente or (meu and not t.meu) or (agora - t.t > 20 and (meu or not t.meu))
             if not grande and not troca or not tiro_completo(info) then return end
+            -- v120: golpe de coisa do cenario (pedra que rola, armadilha, barril) so serve enquanto nao ha outro, e o primeiro tiro de um personagem o troca
+            local gente = meu or de_personagem(info)
+            if t and not gente and t.gente then troca = false; if not grande then return end end
             local novo = copiar_dano(info)
             if not novo then return end
             if grande then modelo_por_go[addr] = novo end
-            if troca then modelo_tipo[tipo] = { m = novo, t = agora, meu = meu, a = addr } end
+            if troca then modelo_tipo[tipo] = { m = novo, t = agora, meu = meu, a = addr, gente = gente } end
             modelo_geral, geral_em = novo, agora
         end)
+        if pula then return sdk.PreHookResult.SKIP_ORIGINAL end
     end, function(r) return r end)
 end)
 local golpes_log = {}
@@ -456,8 +479,11 @@ local function golpear(s, c, hp, dano, mata) -- v6: dano e mata escolhidos (coop
         pcall(function() info:call("set_Damage", dano or math.max(info:call("get_Damage") or 0, atual + 100)) end)
         pcall(function() info:call("set_IsKill", mata ~= false) end)
         pcall(function() info:set_field("<DamageGameObject>k__BackingField", go) end)
+        if coop_rastro then coop_rastro("golpe copiado em " .. tostring(s.id) .. " " .. tostring(s.tipo), true) end -- v120
+        if coop_gore_copia then coop_gore_copia(info) end -- v121: e copia: nao sorteia pedaco aqui (coop_gore.lua)
         hit:call("callbackDamageHit(chainsaw.HitController.DamageInfo)", info)
     end)
+    if coop_gore_copia then coop_gore_copia(nil) end
     if sem_modelo and s.avisou_modelo then return ok end
     if sem_modelo then s.avisou_modelo = true end
     golpes_log[#golpes_log + 1] = string.format("%s %s golpe: %s  vida depois=%s", os.date("%H:%M:%S"), tostring(s.tipo_chefe),
@@ -574,8 +600,9 @@ local function camada(s, c)
     local go = ler_go(c)
     local addr = go and go:get_address()
     if not addr then return nil end
-    if s.lay_addr ~= addr then
+    if s.lay_addr ~= addr or CONSERTOS.velho and s.lay and s.mot:read_qword(0x10) == 0 then
         s.lay_addr, s.lay = addr, false
+        if CONSERTOS.velho then s.mot, s.tem = nil, nil end -- outro corpo: pode nao ter as animacoes que o de antes tinha
         pcall(function()
             local mot = go:call("getComponent(System.Type)", T_MOT)
             local lay = mot and mot:call("getLayer", 0)
@@ -664,6 +691,7 @@ local mortos = {}
 local do_jogador = { {}, {}, {}, {} }
 function coop_inimigos_jogador(k) return do_jogador[k], mortos end
 local function vezes(id) local m = mortos[id]; return m and m.g or 0 end
+function coop_inimigos_mortes(id) return vezes(id) end -- v121: para o coop_gore.lua
 local function anotar_morte(id, g) mortos[id] = { g = math.max(vezes(id) + 1, g or 0), t = os.clock() } end
 
 -- v88: quanto tempo sem noticia de um inimigo quer dizer que o parceiro parou de contar dele. Parado ou longe ele vem
@@ -705,6 +733,17 @@ local function guardar(k, s, it, tp, agora)
     s.b_em = agora
 end
 
+-- v119: direcao entre dois pacotes. Antes ficava a do primeiro ate a metade do caminho e saltava para a do segundo
+local QT = {}
+local function entre(a, c, k)
+    if not a or not c or k <= 0 then return a or c end
+    if k >= 1 then return c end
+    local s = a[1] * c[1] + a[2] * c[2] + a[3] * c[3] + a[4] * c[4] < 0 and -1 or 1
+    for i = 1, 4 do QT[i] = a[i] + (c[i] * s - a[i]) * k end
+    local n = math.sqrt(QT[1] ^ 2 + QT[2] ^ 2 + QT[3] ^ 2 + QT[4] ^ 2)
+    if n < 1e-6 then return c end
+    return { QT[1] / n, QT[2] / n, QT[3] / n, QT[4] / n }
+end
 -- lugar e animacao no instante T do relogio de quem manda
 local function amostra(s, T, frente)
     local b = s.b
@@ -728,7 +767,7 @@ local function amostra(s, T, frente)
         if k < 0 then k = 0 end
         if c.pulo then k = k < 0.5 and 0 or 1 end -- ele foi levado de lugar la: aqui tambem pula, sem deslizar
         x, y, z = a.x + (c.x - a.x) * k, a.y + (c.y - a.y) * k, a.z + (c.z - a.z) * k
-        q = k < 0.5 and a.q or c.q
+        q = CONSERTOS.giro and entre(a.q, c.q, k) or k < 0.5 and a.q or c.q
         vx, vy, vz = c.vx or 0, c.vy or 0, c.vz or 0
         local r = s.ritmo or 60
         if a.b == c.b and a.m == c.m then
@@ -886,6 +925,7 @@ local function processar_um(k, it, agora, tp, caiu)
             if dd_delta and dd_delta > 0 and na_nova and it.tr ~= 1 then s.fila[k] = (s.fila[k] or 0) + dd_delta end
         elseif s.fila[k] then dd_delta, s.fila[k] = (dd_delta or 0) + s.fila[k], nil end
         if mata and saddler_espera(s, c) then return end -- a morte se repete no pacote
+        if mata and junta.meu_golpe(s, c) then return end -- v119: idem: morre quando o meu golpe acabar
         if mata then
             morte_do_parceiro(id, s, c, hp)
             s.morte_parceiro, s.mp_t, s.g_morte = s.morte_parceiro or frame, s.mp_t or agora, gd
@@ -899,6 +939,7 @@ local function processar_um(k, it, agora, tp, caiu)
             -- dele continua valendo como referencia, senao o meu dano sumia da conta dos outros
             local ref = math.max(s.ultimo_hp or atual, atual)
             if tira > 0 and tira + (s.dano_fila or 0) >= atual and saddler_espera(s, c) then tira = atual - 1 end -- morre com o aviso de morte, depois da cena do foguete
+            if tira >= atual and junta.meu_golpe(s, c) then tira = atual - 1 end -- v119
             if tira > 0 then
                 if tira >= atual then
                     -- o seu dano + o dele passou da vida: morre aqui tambem (antes de chegar o pacote com vida 0)
@@ -1139,6 +1180,17 @@ local function morrendo(s, c) -- esta tocando alguma animacao de morte?
     if CONSERTOS.morte and (vazio(bk) or vazio(mo)) then return true, bk end
     return bk ~= nil and (banco_morte(bk, quedas[tipo_de(s, c)]) or (s.queda_mot ~= nil and bk == s.queda_mot[1])), bk
 end
+-- v121: tirar um corpo do jogo, sempre depois do item dele
+function junta.apagar(id, s, c)
+    -- v121: chefe da historia nunca: as cenas do fim da luta usam o corpo dele, e o jogo daqui procuraria quem ja nao existe
+    local t = tipo_de(s, c)
+    if (t:find("^Ch1f") or t:find("^Ch1b[57]")) and not (coop_aleatorio_classe and coop_aleatorio_classe(id)) then s.apagar, s.resolvido = nil, true; return end
+    if CONSERTOS.vazio and coop_morto_some and not coop_morto_some(id, s, c, os.clock(), ler_pos(c)) then return end
+    s.resolvido = true
+    s.apagar = nil
+    pcall(function() c:call("eliminate") end)
+    sumiram = sumiram + 1
+end
 -- morto pelo parceiro: confere que o jogo daqui terminou a morte; se ele continua agindo, da o golpe de verdade
 local function conferir_morto(id, s, c, hp)
     if s.proc or minha_cena or minha_pausa or os.clock() - (s.desde or 0) < NASCENDO or corpo_espera(s, c, os.clock()) then return end -- v98: nada de golpe nem de tirar do jogo no meio de uma cutscene
@@ -1173,7 +1225,7 @@ local function conferir_morto(id, s, c, hp)
         elseif g.n >= 3 and os.clock() - g.t > 3 and not s.resolvido and not s.preso then
             -- nem o golpe resolveu e ele continua agindo: sai do jogo, para nao ficar um morto andando
             -- v115: agarrado em voce (ou com voce caido do lado), sumir com ele deixava o seu personagem preso no golpe
-            if not morrendo(s, c) and not junta.em_cima(c) then s.resolvido = true; pcall(function() c:call("eliminate") end); sumiram = sumiram + 1 end
+            if not morrendo(s, c) and not junta.em_cima(c) then junta.apagar(id, s, c) end
         end
     end
 end
@@ -1261,9 +1313,29 @@ end
 -- (TargetJacked: voce esta dando um golpe corpo a corpo que prende o inimigo, como o suplex)
 local PB = "chainsaw.PlayerBaseContext"
 local p_preso, p_agarrado, p_golpe = metodo(PB, "get_IsJacked"), metodo(PB, "get_IsInGrappleDamage"), metodo(PB, "get_TargetJacked")
+-- v119: os dois no mesmo inimigo. Eu no meio de um golpe que prende ele em mim, e o outro mata: o tiro que mata entrava no meio do golpe e
+-- separava os dois corpos com a animacao pela metade. A morte e o dano se repetem no pacote: valem assim que o golpe acaba (no maximo 6 s).
+-- Quando e ele que ME segura nada muda: matar quem me segura e o que me solta.
+local golpe_em, golpe_alvo = nil, nil -- desde quando, e o contexto de quem estava mais perto quando comecou
 local function ler_preso(ctxp)
     preso = false
-    if ctxp then pcall(function() preso = p_preso(ctxp) == true or p_agarrado(ctxp) == true or p_golpe(ctxp) == true end) end
+    local meu = false
+    if ctxp then pcall(function()
+        preso = p_preso(ctxp) == true or p_agarrado(ctxp) == true
+        if not preso and p_golpe(ctxp) == true then preso, meu = true, true end
+    end) end
+    if not meu then golpe_em, golpe_alvo = nil, nil
+    elseif not golpe_em and CONSERTOS.golpe then
+        golpe_em = os.clock()
+        local md = 4.84
+        for _, c in pairs(eu_pos and por_id or {}) do
+            local ok, d = pcall(function() return ler_vida(ler_hp(c)) > 0 and longe2(ler_pos(c), eu_pos[1], eu_pos[2], eu_pos[3]) end)
+            if ok and d and d < md then md, golpe_alvo = d, c:get_address() end
+        end
+    end
+end
+function junta.meu_golpe(s, c)
+    return golpe_alvo ~= nil and not s.luta and os.clock() - golpe_em < 6 and c:get_address() == golpe_alvo
 end
 -- v111: a cena em que um inimigo mata voce de uma vez (motosserra, garrador...). Quem pede a tela de morte e a animacao DELE, no
 -- ponto certo. Se outro jogador mandava nele, a copia da animacao e do lugar entrava por cima: a cena nunca chegava nesse ponto, a
@@ -1282,6 +1354,33 @@ pcall(function()
         end
     end
 end)
+-- v121: El Gigante, Mendez, Salazar e outros grandes seguram voce longe do proprio pe (na mao, nas costas), e a distancia sozinha nao via: num
+-- jogo que nao manda nele, a animacao, o giro e o lugar de la entravam por cima do golpe em dupla. Aqui vale o que o jogo diz: o alvo dele sou eu
+local function grande_me_tem(c)
+    local ok, v = pcall(function()
+        local go = coop_inimigos_grandes and ler_go(c)
+        if not go or not coop_inimigos_grandes[go:get_address()] then return false end
+        local g = c:call("get_GrappleTarget")
+        return g ~= nil and g:get_address() == area_corpo
+    end)
+    return ok and v
+end
+-- v121: ele esta, neste jogo, com a Ashley num golpe em dupla (na perseguicao o Mendez pega ela caida no chao, e cada jogo decide isso sozinho):
+-- ate soltar, nada de animacao nem de lugar por cima
+local as_q, as_corpo, as_leva = -1, nil, nil
+local function com_a_ashley(s, c)
+    if as_q ~= frame then
+        as_q, as_corpo, as_leva = frame, nil, nil
+        pcall(function()
+            local p = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPartnerContextRef")
+            as_leva = p ~= nil and p:call("get_IsJacked") ~= true
+            if p and (not as_leva or p:call("get_IsKidnapped") == true) then as_corpo = p:call("get_BodyGameObject"):get_address() end
+        end)
+    end
+    if not as_corpo or as_leva and tipo_de(s, c) ~= "Ch1b5z1Context" then return false end -- levada no ombro: so o Mendez (os outros, o coop_ashley.lua ja cuida)
+    local ok, v = pcall(function() local g = c:call("get_GrappleTarget"); return g ~= nil and g:get_address() == as_corpo end)
+    return ok and v
+end
 local function em_cima(c)
     if matador then
         local ha = os.clock() - matador_em
@@ -1296,7 +1395,7 @@ local function em_cima(c)
     if not preso or not eu_pos then return false end
     local p = ler_pos(c)
     local d = p and longe2(p, eu_pos[1], eu_pos[2], eu_pos[3]) or 1e9
-    return d < 4.84, d
+    return d < 4.84 or grande_me_tem(c), d
 end
 junta.em_cima = em_cima
 junta.camada, junta.morrendo, junta.golpear, junta.trocar = camada, morrendo, golpear, trocar -- v117: para o coop_corpo.lua
@@ -1312,7 +1411,7 @@ local function quadro()
     if not lista then vivos_agora = {}; pcall(conferir_area, nil); return end
     local agora = os.clock()
     if coop_novos then coop_novos(seq_processado, function(k, r, J) processar_remoto(k, r, J.chegou) end) end
-    local ctxp = cm:call("getPlayerContextRef")
+    local ctxp = jogador_eu()
     pcall(conferir_area, ctxp)
     coop_modo_chefe_dele = false
     for k = 1, 4 do local R = rede[k]; if k ~= eu_n() and R.mc and agora - (R.chegou or -100) < 10 then coop_modo_chefe_dele = k end end
@@ -1434,8 +1533,9 @@ local function quadro()
             and ler_go(c) and not corpo_espera(s, c, agora) and not s.desl_em then
             local ok, r = pcall(coop_vigia_morto, id, s, c, hp, v, agora, junta)
             if not ok then coop_inimigos_erro = tostring(r)
-            elseif r == "sumir" then s.resolvido, s.vg_ok = true, true; pcall(function() c:call("eliminate") end); sumiram = sumiram + 1 end
+            elseif r == "sumir" then s.vg_ok, s.apagar = true, true end
         end
+        if s.apagar and v <= 0 and not minha_cena and not minha_pausa then junta.apagar(id, s, c) end
         if v <= 0 and s.trocando then
             if not s.dono then s.dono, s.dono_t = "eu", agora end
         elseif v <= 0 then
@@ -1452,8 +1552,13 @@ local function quadro()
             if s.morto_remoto and not s.resolvido and not s.chefe and not minha_cena and agora - s.morto_remoto > 1.5 then
                 if not s.proc and not morte_processada(c) then
                     if cfg.sumir and em_cima(c) then -- v115: agarrado em voce: espera soltar
-                    elseif cfg.sumir then pcall(function() c:call("eliminate") end); sumiram = sumiram + 1; s.resolvido = true end
+                    elseif cfg.sumir then junta.apagar(id, s, c) end
                 else caidos = caidos + 1; s.resolvido = true end
+            end
+            if CONSERTOS.vazio and com_fases and coop_morto_olhar and not s.chefe and (s.mx or 0) < GRANDE and not minha_cena and not minha_pausa then
+                local tr = corpo_tr(c)
+                local okm, em = pcall(coop_morto_olhar, id, s, c, v, agora, tr and tr_pos(tr))
+                if not okm then coop_inimigos_erro = tostring(em) end
             end
         else
             vivos = vivos + 1
@@ -1564,12 +1669,18 @@ local function soltar_corpo(s, c, agora)
     if not x then return end
     local velho = frame - (s.w_q or -100) > 3
     s.wx, s.wy, s.wz, s.w_q = nil, nil, nil, nil
-    if s.chefe or pendurado(s, c, agora) then return end
+    if s.chefe or pendurado(s, c, agora) or com_a_ashley(s, c) then return end
     local tr = corpo_tr(c)
     local p = tr and tr_pos(tr)
     if not p then return end
     local longe = longe2(p, x, y, z) > 0.25
     if longe and (velho or s.preso or em_cima(c)) then return end -- no agarrao quem poe ele no lugar e o jogo
+    if CONSERTOS.vazio and coop_morto_lugar and (ler_vida(c:call("get_HitPoint")) or 1) <= 0 then -- v121: morreu: so vai para onde ha chao
+        if not longe then x, y, z = p.x, p.y, p.z end
+        x, y, z = coop_morto_lugar(c, x, y, z)
+        if x then levar_corpo(s, c, x, y, z, agora, true) end
+        return
+    end
     if longe then levar_corpo(s, c, x, y, z, agora, true) else levar_corpo(s, c, p.x, p.y, p.z, agora, true) end
 end
 
@@ -1577,7 +1688,7 @@ end
 local function pode_seguir(id, s, agora, c)
     return s.dono ~= "eu" and s.b and s.b_em and rede[s.b_de].off and agora - s.b_em < silencio(s) and not s.morto_em and not s.preso and not s.chefe
         and not repetidos[id] and not s.trocando and not (s.trocou_em and agora - s.trocou_em < 0.5) -- v6: trocando de fase, quem anima e o jogo daqui
-        and not em_cima(c) and not s.b_pend and not pendurado(s, c, agora) and not corpo_espera(s, c, agora) and not s.desl_em
+        and not em_cima(c) and not s.b_pend and not pendurado(s, c, agora) and not corpo_espera(s, c, agora) and not s.desl_em and not com_a_ashley(s, c)
 end
 
 -- a amostra do quadro: calculada uma vez e usada na animacao e no lugar
@@ -1694,10 +1805,12 @@ re.on_pre_application_entry("LateUpdateBehavior", function()
     local dt = ultimo_t and (agora - ultimo_t) or 0.016
     ultimo_t = agora
     if dt <= 0 or dt > 0.1 then dt = 0.016 end
-    local some, gira, sobe = math.exp(-dt / 0.12), 1 - math.exp(-dt * 22), 1 - math.exp(-dt * 14)
+    local some, gira, sobe = math.exp(-dt / 0.12), 1 - math.exp(-dt * (CONSERTOS.giro and 45 or 22)), 1 - math.exp(-dt * 14)
     for _, x in ipairs(vivos_agora) do
         local s = x.s
-        if s and pode_seguir(x.id, s, agora, x.c) then
+        -- v121: morreu neste mesmo quadro: o lugar do dono nao entra mais por cima (o corpo e solto no proximo, com chao conferido)
+        if s and CONSERTOS.vazio and not s.morto_em and x.hp and (ler_vida(x.hp) or 1) <= 0 then s.segue = false
+        elseif s and pode_seguir(x.id, s, agora, x.c) then
             local ok, e = pcall(seguir_lugar, x, s, agora, dt, some, gira, sobe)
             if not ok then coop_inimigos_erro = tostring(e) end
         elseif s then
@@ -1803,6 +1916,7 @@ local function fica_no_chao(s, c, agora)
     if s.cq_chao and de_novo and fim > 4 and f < fim * 0.6 then
         lay:call("set_Frame", fim - 2)
         f = fim - 2
+        s.mexido = true -- v121: o item dele e conferido depois
     end
     if agora - ini > 1.0 and (fim <= 4 or f >= fim * 0.6) then s.cq_chao = true end
     s.cq_k, s.cq_f = k, f

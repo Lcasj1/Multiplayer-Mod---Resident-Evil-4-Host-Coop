@@ -86,7 +86,7 @@ end
 function coop_itens_gastar(id, historia)
     if not ligado or da_historia(id) and not historia then return end -- dos da lista, quem faz a conta e o coop_historia.lua (gastar duas vezes tirava uma chave a mais)
     if historia then for _, f in ipairs(fila_lugar) do if f.gastar == id then return end end end
-    fila_lugar[#fila_lugar + 1] = { gastar = id, em = os.clock(), prox = 0 }
+    fila_lugar[#fila_lugar + 1] = { gastar = id, historia = historia, em = os.clock(), prox = 0 }
 end
 function coop_itens_lugar(cod, v) coop_evento_ao.ck(cod, v) end
 function coop_itens_pedir(v, nome, k)
@@ -155,6 +155,7 @@ local function dar_item(v, nome)
     if da_historia(v) then
         local m = controles()["chave"]
         tem = m and (m:call("getItemCountSum(chainsaw.ItemID)", v) or 0) > 0
+        if not tem and coop_historia_quer and not coop_historia_quer(v) then return "ja tinha: nao precisa mais" end -- v119: ja usei ou vendi a minha enquanto esta esperava
     end
     if tem then
         local t = limpar_mapa(v, nome)
@@ -204,6 +205,7 @@ local function atender_lugar()
         if agora >= f.prox then
             if f.gastar then
                 table.remove(fila_lugar, i)
+                if f.historia and coop_historia_gasta and not coop_historia_gasta(f.gastar) then return end -- v119: ja saiu, ou voltou a servir
                 local c = controles()["chave"]
                 local n = c and c:call("getItemCountSum(chainsaw.ItemID)", f.gastar) or 0
                 if n > 0 then c:call("reduceItem(chainsaw.ItemID, System.Int32)", f.gastar, 1) end
@@ -294,6 +296,7 @@ coop_itens_ultimo = nil
 -- v115: com o jogo sem pausa, a maleta, o mapa ou uma cena podem estar abertos com o mundo andando: nada entra nem sai da mochila agora
 local function mochila_ocupada()
     if coop_menu_do_jogo_aberto and coop_menu_do_jogo_aberto() then return true end
+    if coop_partilha_menu_aberto and coop_partilha_menu_aberto() then return true end -- v119: a loja tambem (a pessoa pode estar vendendo a chave)
     local ok, v = pcall(function() return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true end)
     return ok and v
 end

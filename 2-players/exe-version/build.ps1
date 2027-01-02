@@ -1,10 +1,10 @@
-# Builds RE4Coop-v118.exe (Multiplayer Mod - Resident Evil 4, 2 players) from this folder.
+# Builds RE4Coop-v121.exe (Multiplayer Mod - Resident Evil 4, 2 players) from this folder.
 # Needs only Windows with .NET Framework 4.x (csc.exe ships with Windows) and REFramework's dinput8.dll
 # in third_party\REFramework\ at the root of the repository (see the main README.md).
 #
 # Usage (PowerShell, in this folder):
 #   powershell -ExecutionPolicy Bypass -File .\build.ps1
-param([string]$Out = "dist\RE4Coop-v118.exe")
+param([string]$Out = "dist\RE4Coop-v121.exe")
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -19,12 +19,12 @@ if (-not (Test-Path $dll)) { throw "Missing $dll. Download REFramework for RE4 a
 
 # Lua scripts embedded in the exe. The exe writes them to <game>\reframework\autorun when it starts.
 $scripts = @(
-  'coop_0_medidor.lua', 'coop_0_semente.lua', 'coop_0_pecas.lua', 'coop_mundo.lua', 'coop_verdugo.lua', 'posicao.lua', 'coop_clone3.lua', 'coop_corpo.lua', 'coop_inimigos.lua', 'coop_fases.lua', 'coop_spawns.lua', 'coop_flags.lua',
+  'coop_0_medidor.lua', 'coop_0_semente.lua', 'coop_0_pecas.lua', 'coop_mundo.lua', 'coop_verdugo.lua', 'posicao.lua', 'coop_clone3.lua', 'coop_corpo.lua', 'coop_inimigos.lua', 'coop_gore.lua', 'coop_fases.lua', 'coop_spawns.lua', 'coop_flags.lua',
   'coop_menu.lua', 'coop_itens.lua', 'coop_portas.lua', 'coop_som.lua', 'coop_granadas.lua',
   'coop_placa.lua', 'coop_puxar.lua', 'coop_armadilhas.lua', 'coop_animais.lua', 'coop_troca.lua',
-  'coop_voo.lua', 'coop_limbo.lua', 'coop_cutscene.lua', 'coop_idiomas.lua',
-  'coop_aleatorio.lua', 'coop_armas.lua', 'coop_itens_aleatorios.lua', 'coop_partilha.lua', 'coop_fogo_amigo.lua', 'coop_dellago.lua', 'coop_lutas.lua', 'coop_dificuldade.lua', 'coop_reviver.lua',
-  'coop_mundo2.lua', 'coop_online.lua', 'coop_movimentos.lua', 'coop_pescoco.lua', 'coop_largar.lua', 'coop_mala.lua', 'coop_mapa_dados.lua', 'coop_mapa.lua', 'coop_parte_ashley.lua', 'coop_ashley.lua', 'coop_missoes.lua', 'coop_historia.lua', 'coop_saida.lua'
+  'coop_voo.lua', 'coop_limbo.lua', 'coop_cutscene.lua', 'coop_idiomas.lua', 'coop_idiomas_zh.lua', 'coop_chat.lua',
+  'coop_aleatorio.lua', 'coop_armas.lua', 'coop_itens_aleatorios.lua', 'coop_partilha.lua', 'coop_fogo_amigo.lua', 'coop_dellago.lua', 'coop_lutas.lua', 'coop_juntos.lua', 'coop_dificuldade.lua', 'coop_reviver.lua',
+  'coop_mundo2.lua', 'coop_online.lua', 'coop_movimentos.lua', 'coop_pescoco.lua', 'coop_largar.lua', 'coop_mala.lua', 'coop_mapa_dados.lua', 'coop_mapa.lua', 'coop_parte_ashley.lua', 'coop_lanterna.lua', 'coop_ashley.lua', 'coop_missoes.lua', 'coop_historia.lua', 'coop_saida.lua'
 )
 
 $outPath = Join-Path $root $Out

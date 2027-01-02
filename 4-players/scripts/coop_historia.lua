@@ -59,184 +59,184 @@ local MARCAS = {
 }
 -- codigo, classe, o que fazer aqui, { item = pode usar de novo }, marcas, quem depende dele, extra
 local LISTA = {
-  { 0x2002C588, "GmBrokenGate", "CHAMA", nil, { 131 }, { 0x2002CE26 }, { met = "executeBreak" } },
-  { 0x2002C598, "GmHoldHandle", "MANIVELA", nil, nil, { 0x2002C5BB } },
-  { 0x2002C599, "GmHoldHandle", "MANIVELA", nil, { 112, 122 }, { 0x2002C5BB, 0x2002CFD9, 0x2002CFDA } },
-  { 0x2002C59A, "GmHoldHandle", "MANIVELA", nil, { 71, 136 }, { 0x2002C5BB, 0x2002CFD9, 0x2002CFDA } },
-  { 0x2002C5A7, "GmBigDoorLock", "FSM", nil, { 121 }, { 0x20104055 } },
-  { 0x2002C601, "GmHoldHandle", "MANIVELA", { [504] = false }, { 35, 53 }, { 0x2002C600 }, { poe = true } },
-  { 0x2002C627, "GmCrestPuzzleDoor", "CHAMA", nil, { 48 }, nil, { met = "forceOpened" } },
-  { 0x2002C628, "GmCrestPuzzleDoor", "CHAMA", nil, { 48 }, nil, { met = "forceOpened" } },
-  { 0x2002C6A1, "GmLever", "USA", nil, nil, { 0x2002CB79 } },
-  { 0x2002C6A3, "GmDoorLock", "FSM", nil, nil, { 0x2002C544 } },
-  { 0x2002C743, "GmMultiModify", "VARIOS", { [514] = false, [515] = false, [516] = false }, { 4, 36, 43, 54, 69, 93 }, { 0x2002C742 }, { n = 3 } },
-  { 0x2002C77C, "GmDoorLock", "FSM", nil, nil, { 0x2002C779 } },
-  { 0x2002C78F, "GmDoubleInteract", "ROTINA", nil, { 52 }, { 0x2002C75E }, { rot = 2 } },
-  { 0x2002C799, "GmDoorLock", "FSM", nil, nil, { 0x2002CFBA } },
-  { 0x2002C936, "GmHoldHandle", "MANIVELA", { [504] = false }, { 42 }, { 0x2002C943 }, { poe = true } },
-  { 0x2002C946, "GmDoorLock", "FSM", nil, nil, { 0x2002C945 } },
-  { 0x2002C9F9, "GmHoldHandle", "MANIVELA", nil, nil, { 0x2002CDD3 } },
-  { 0x2002CA6D, "GmChimeraHeadCase", "ROTINA", nil, { 113 }, nil, { rot = 1 } },
-  { 0x2002CA6E, "GmPuzzleBooks", "ROTINA", { [541] = false, [542] = false, [543] = false, [544] = false }, { 44, 89, 132 }, nil, { rot = 4 } },
-  { 0x2002CA87, "GmWeighingWeight", "ROTINA", nil, { 128 }, { 0x2002CAFD }, { rot = 1 } },
-  { 0x2002CA88, "GmWeighingWeight", "ROTINA", nil, { 13 }, { 0x2002CA93 }, { rot = 1 } },
-  { 0x2002CA89, "GmWeighingWeight", "ROTINA", nil, { 46 }, { 0x2002CA94 }, { rot = 1 } },
-  { 0x2002CA8A, "GmWeighingWeight", "ROTINA", nil, nil, { 0x2002CB49 }, { rot = 1 } },
-  { 0x2002CA8B, "GmWeighingWeight", "ROTINA", nil, nil, { 0x2002CB49 }, { rot = 1 } },
-  { 0x2002CA8C, "GmWeighingWeight", "ROTINA", nil, { 100 }, { 0x2002CA91 }, { rot = 1 } },
-  { 0x2002CA96, "GmWeighingWeight", "ROTINA", nil, nil, { 0x2002CA92 }, { rot = 1 } },
-  { 0x2002CA97, "GmDoorLock", "FSM", nil, nil, { 0x2002C929 } },
-  { 0x2002CAAE, "GmHoldHandle", "MANIVELA", nil, { 66 }, { 0x2002CAAF } },
-  { 0x2002CABC, "GmHoldHandle", "MANIVELA", nil, { 75 }, { 0x2002CAD7 } },
-  { 0x2002CAE8, "GmDoorLock", "FSM", nil, nil, { 0x2002CAE7 } },
-  { 0x2002CB14, "GmPuzzleLantern2", "LIGA", nil, { 133 }, nil, { port = { "Correct" } } },
-  { 0x2002CB18, "GmBreakMove", "LIGA", nil, { 26 } },
-  { 0x2002CB29, "GmWeighingWeight", "ROTINA", nil, { 90 }, nil, { rot = 1 } },
-  { 0x2002CB3B, "GmDoorLock", "FSM", nil, nil, { 0x2002CA6C } },
-  { 0x2002CB4E, "GmFlagLever", "USA", nil, { 28 }, { 0x2002C88C } },
-  { 0x2002CB4F, "GmFlagLever", "USA", nil, { 70 }, { 0x2002C88C } },
-  { 0x2002CB50, "GmFlagLever", "USA", nil, { 86 }, { 0x2002C88C } },
-  { 0x2002CB54, "GmBrokenGate", "CHAMA", nil, { 97 }, { 0x2002CE27 }, { met = "executeBreak" } },
-  { 0x2002CB55, "GmUseItem", "LIGA", { [513] = false }, { 5, 78 } },
-  { 0x2002CB7E, "GmWeighingWeight", "ROTINA", nil, nil, { 0x2002CD80 }, { rot = 1 } },
-  { 0x2002CB96, "GmCrestPuzzleDoor", "CHAMA", nil, { 88 }, nil, { met = "forceOpened" } },
-  { 0x2002CBB6, "GmKeyBundleAttachment", "LIGA", { [547] = true }, { 102 } },
-  { 0x2002CBC0, "GmDoorLock", "FSM", nil, { 6 } },
-  { 0x2002CBEB, "GmLever", "USA", nil, { 49 }, { 0x2002CBED, 0x2013404E, 0x20134074 } },
-  { 0x2002CC15, "GmDoorLock", "FSM", nil, nil, { 0x2002CC13 } },
-  { 0x2002CC27, "GmBigDoorLock", "FSM", nil, { 63 }, { 0x2002CC26, 0x2002CE14 } },
-  { 0x2002CC37, "GmSwordWall", "ESPADA", { [538] = false, [539] = false, [549] = false, [550] = false }, nil, { 0x2002C9FA } },
-  { 0x2002CC38, "GmSwordWall", "ESPADA", { [538] = false, [539] = false, [549] = false, [550] = false }, nil, { 0x2002C9FA } },
-  { 0x2002CC39, "GmSwordWall", "ESPADA", { [538] = false, [539] = false, [549] = false, [550] = false }, nil, { 0x2002C9FA } },
-  { 0x2002CC3A, "GmSwordWall", "ESPADA", { [538] = false, [539] = false, [549] = false, [550] = false }, nil, { 0x2002C9FA } },
-  { 0x2002CC42, "GmCubeCase", "LIGA", nil, { 65 }, nil, { port = { "Unlock" } } },
-  { 0x2002CC43, "GmCubeCaseAttachment", "CUBO", { [548] = true } },
-  { 0x2002CC47, "GmCubeCase", "LIGA", nil, { 20 }, nil, { port = { "Unlock" } } },
-  { 0x2002CC48, "GmCubeCaseAttachment", "CUBO", { [548] = true } },
-  { 0x2002CC55, "GmKeyBundleAttachment", "LIGA", { [547] = true } },
-  { 0x2002CC58, "GmCubeCase", "LIGA", nil, { 104 }, nil, { port = { "Unlock" } } },
-  { 0x2002CC59, "GmCubeCaseAttachment", "CUBO", { [548] = true } },
-  { 0x2002CC9C, "GmHeadStatue", "LIGA", { [552] = false }, { 19 }, { 0x2002C7CA } },
-  { 0x2002CC9D, "GmHeadStatue", "LIGA", { [552] = false }, { 45 }, { 0x2002C7CA } },
-  { 0x2002CC9F, "GmWeighingWeight", "ROTINA", nil, nil, { 0x2002CC9E }, { rot = 1 } },
-  { 0x2002CCD3, "GmWeighingWeight", "ROTINA", nil, { 109 }, nil, { rot = 1 } },
-  { 0x2002CD44, "GmCubeCase", "LIGA", nil, { 68 }, nil, { port = { "Unlock" } } },
-  { 0x2002CD45, "GmCubeCaseAttachment", "CUBO", { [548] = true } },
-  { 0x2002CD58, "GmKeyBundleAttachment", "LIGA", { [547] = true } },
-  { 0x2002CD87, "GmPuzzleChair2Control", "ROTINA", nil, { 116 }, { 0x2002CA6D }, { rot = 5, port = { "EndCorrect" } } },
-  { 0x2002CDA9, "GmCubeCase", "LIGA", nil, { 134 }, nil, { port = { "Unlock" } } },
-  { 0x2002CDAA, "GmCubeCaseAttachment", "CUBO", { [548] = true } },
-  { 0x2002CDB1, "GmDoorLock", "FSM" },
-  { 0x2002CDC0, "GmCrestPuzzleDoor", "CHAMA", nil, { 91 }, nil, { met = "forceOpened" } },
-  { 0x2002CDD2, "GmLever", "USA", nil, { 31 } },
-  { 0x2002CE20, "GmBigDoorLock", "FSM", nil, nil, { 0x2002CE1F } },
-  { 0x2002CE23, "GmUseItem", "LIGA", { [506] = false }, { 12 } },
-  { 0x2002CE32, "GmKeyBundleAttachment", "LIGA", { [547] = true } },
-  { 0x2002CE51, "GmSwitchRiseLever", "SUBE", nil, { 61, 119 }, { 0x2002C7D2, 0x2002CE70 } },
-  { 0x2002CE52, "GmLever", "USA", nil, { 96 }, { 0x2002C7C5 } },
-  { 0x2002CE53, "GmLever", "USA", nil, { 9 }, { 0x2002C7C4 } },
-  { 0x2002CE57, "GmKeyHole", "LIGA", { [534] = true }, nil, { 0x2002CE56 } },
-  { 0x2002CEAA, "GmWallClock", "ROTINA", nil, { 2, 34, 51, 76 }, { 0x2002CEAE }, { rot = 2 } },
-  { 0x2002CEAC, "GmWallClock", "ROTINA", nil, { 1, 40, 76, 80, 110, 123, 126 }, { 0x2002CEAF }, { rot = 2 } },
-  { 0x2002CF02, "GmKeyHole", "LIGA", { [528] = false } },
-  { 0x2002CF03, "GmKeyHole", "LIGA", { [528] = false } },
-  { 0x2002CF1F, "GmDoorLock", "FSM", nil, nil, { 0x2002CD36 } },
-  { 0x2002CF7D, "GmKeyHole", "LIGA", { [528] = false } },
-  { 0x2002CF8D, "GmDoorLock", "FSM", nil, { 27 }, { 0x2002CBD3 } },
-  { 0x200302F6, "GmPadlock", "CHAMA", nil, nil, { 0x200302F5 }, { met = "requestBreak" } },
-  { 0x200303AE, "GmDoorBar", "ROTINA", nil, nil, { 0x200303B0 }, { rot = 1 } },
-  { 0x20030418, "GmDoorLock", "FSM" },
-  { 0x20030456, "GmPushMove", "EMPURRA" },
-  { 0x20030471, "GmPuzzleCrystalBall", "LIGA", { [511] = false }, nil, { 0x20030470 }, { port = { "Correct" } } },
-  { 0x200304A1, "GmFloorBoard", "FSM", nil, { 55 }, { 0x200304C8 } },
-  { 0x200304B7, "GmKeyHole", "LIGA", { [503] = true }, nil, { 0x200304B6 } },
-  { 0x200304C9, "GmThumbTurn", "FSM", nil, nil, { 0x20030413, 0x20030414 } },
-  { 0x200304D0, "GmBigDoorLock", "FSM", nil, nil, { 0x200303DA } },
-  { 0x200304D1, "GmFloorBoard", "FSM", nil, { 87 }, { 0x200304D2 } },
-  { 0x200304D9, "GmPowerUnitLever", "USA", nil, { 117 }, { 0x200304D8 } },
-  { 0x200304DA, "GmMultiModify", "VARIOS", { [522] = false }, nil, nil, { n = 1 } },
-  { 0x200304FF, "GmDoorLock", "FSM", nil, nil, { 0x200304FE } },
-  { 0x2003054C, "GmHeadStatue", "LIGA", { [519] = false, [520] = false }, { 111 }, { 0x2003054B, 0x2003066F } },
-  { 0x2003054D, "GmHeadStatue", "LIGA", { [519] = false, [520] = false }, { 118 }, { 0x2003054B, 0x2003066F } },
-  { 0x2003054E, "GmHeadStatue", "LIGA", { [519] = false, [520] = false } },
-  { 0x2003059B, "GmStonePiecePuzzle", "ROTINA", { [530] = false, [531] = false, [532] = false }, nil, nil, { rot = 1 } },
-  { 0x200305DB, "GmKeyHole", "LIGA", { [528] = false } },
-  { 0x200305FB, "GmMultiModify", "VARIOS", { [535] = true }, { 3 }, nil, { n = 1 } },
-  { 0x200305FE, "GmBigDoorSeptum", "LIGA", { [536] = false }, nil, { 0x200305F7 } },
-  { 0x20030605, "GmMultiModify", "VARIOS", { [535] = true }, nil, nil, { n = 1 } },
-  { 0x20030606, "GmMultiModify", "VARIOS", { [535] = true }, nil, nil, { n = 1 } },
-  { 0x2003060C, "GmKeyHole", "LIGA", { [528] = false } },
-  { 0x2003060E, "GmKeyHole", "LIGA", { [528] = false } },
-  { 0x20030610, "GmKeyHole", "LIGA", { [528] = false } },
-  { 0x20030615, "GmPadlock", "CHAMA", nil, nil, { 0x2003049F }, { met = "requestBreak" } },
-  { 0x2003061B, "GmMultiModify", "VARIOS", { [535] = true }, nil, nil, { n = 1 } },
-  { 0x20030625, "GmKeyHole", "LIGA", { [528] = false } },
-  { 0x20030628, "GmBigDoorLock", "FSM", nil, nil, { 0x20030307 } },
-  { 0x20030638, "GmPuzzleStainedGlass", "ROTINA", { [553] = false }, nil, { 0x2003068B }, { rot = 2 } },
-  { 0x2003066F, "GmChurchEmblemHolder", "ALTAR", nil, { 101 } },
-  { 0x20030670, "GmHeptaPuzzle", "ROTINA", nil, { 73 }, { 0x20030671 }, { rot = 1 } },
-  { 0x200306C3, "GmHoldHandle", "MANIVELA", { [502] = true }, nil, { 0x20030602, 0x20030856 }, { poe = true } },
-  { 0x200306D9, "GmFatBreak", "ROTINA", nil, nil, nil, { rot = 2 } },
-  { 0x20030783, "GmPadlock", "CHAMA", nil, nil, { 0x200306C7 }, { met = "requestBreak" } },
-  { 0x2003078D, "GmMotionDoor", "FSM" },
-  { 0x200307A5, "GmHeptaPuzzle", "ROTINA", nil, { 62 }, { 0x200307A4 }, { rot = 1 } },
-  { 0x200307D1, "GmKeyHole", "LIGA", { [551] = true }, { 57 }, { 0x200307D0 } },
-  { 0x20030815, "GmKeyHole", "LIGA", { [503] = true }, nil, { 0x20030450 } },
-  { 0x20030869, "GmLever", "USA", nil, { 47 }, { 0x20030887 } },
-  { 0x2003086A, "GmFallPicture", "LIGA", nil, nil, { 0x20030869 }, { port = { "Fall" } } },
-  { 0x2003086B, "GmDoorLock", "FSM" },
-  { 0x2003086C, "GmDoorLock", "FSM", nil, nil, { 0x20030417 } },
-  { 0x20030884, "GmPadlock", "CHAMA", nil, nil, { 0x20030873 }, { met = "requestBreak" } },
-  { 0x200308B4, "GmHoldHandle", "MANIVELA", nil, { 14 }, { 0x200305C7 } },
-  { 0x200308DF, "GmLever", "USA", nil, { 7 } },
-  { 0x200308E2, "GmPadlock", "CHAMA", nil, nil, { 0x200308E1 }, { met = "requestBreak" } },
-  { 0x20030900, "GmKeyHole", "LIGA", { [503] = true }, { 124 }, { 0x200308FF } },
-  { 0x20030924, "GmPadlock", "CHAMA", nil, nil, nil, { met = "requestBreak" } },
-  { 0x20030927, "GmPadlock", "CHAMA", nil, nil, { 0x200303CB }, { met = "requestBreak" } },
-  { 0x20030928, "GmPadlock", "CHAMA", nil, nil, { 0x200303C8 }, { met = "requestBreak" } },
-  { 0x2003093C, "GmPushMove", "EMPURRA" },
-  { 0x20030A00, "GmDoorLock", "FSM", nil, nil, { 0x20030673 } },
-  { 0x200442D0, "GmPadlock", "CHAMA", nil, nil, { 0x200442CF }, { met = "requestBreak" } },
-  { 0x2007C178, "GmTimingShutterGauge", "PORTAO" },
-  { 0x2007C1D7, "GmTimingShutterGauge", "PORTAO" },
-  { 0x200800D8, "GmLever", "USA", nil, { 56, 74 }, { 0x2008C2B1 } },
-  { 0x200800D9, "GmLever", "USA", nil, { 24, 79 }, { 0x2008C2B1 } },
-  { 0x20084065, "GmGrateBox", "LIGA" },
-  { 0x20084066, "GmGrateBox", "LIGA" },
-  { 0x200840A4, "GmFreezerAuthenticationDevice", "CARTAO", { [507] = true, [508] = true }, nil, { 0x200840A5, 0x200840A6 } },
-  { 0x200840AA, "GmFreezerAuthenticationDevice", "CARTAO", { [507] = true, [508] = true, [509] = true }, { 30, 67 } },
-  { 0x200840B0, "GmCardKeyRewriteDevice", "GRAVA", { [508] = false, [512] = true }, { 10, 16, 99 }, { 0x2008414C } },
-  { 0x200840BB, "GmCardKeyRewriteDevice", "GRAVA", { [507] = false }, { 17, 106, 135 } },
-  { 0x200840BE, "GmUnlockPuzzle", "LIGA", nil, { 29 }, { 0x20088047 } },
-  { 0x200840BF, "GmUnlockPuzzle", "LIGA", nil, { 127 }, { 0x200DC018, 0x200DC041, 0x200DC044, 0x200DC045, 0x200DC046 } },
-  { 0x200840F6, "GmMonitorRoomControlDevice", "LIGA", nil, { 32 }, { 0x200840F5, 0x20084147 }, { port = { "Open" } } },
-  { 0x20084111, "GmBlastWall", "PAREDE", { [523] = false }, { 98, 114 }, { 0x2008414D } },
-  { 0x2008411E, "GmFreezerAuthenticationDevice", "CARTAO", { [507] = true, [508] = true }, { 39, 64 }, { 0x20084120, 0x20084121 } },
-  { 0x20084132, "GmLever", "USA", nil, nil, { 0x20084135 } },
-  { 0x200881B4, "GmPadlock", "CHAMA", nil, { 95 }, { 0x200881B3 }, { met = "requestBreak" } },
-  { 0x20088250, "GmPadlock", "CHAMA", nil, nil, { 0x2008824F }, { met = "requestBreak" } },
-  { 0x20088272, "GmBigDoorLock", "FSM", nil, nil, { 0x20088271 } },
-  { 0x2008827B, "GmDoorLock", "FSM", nil, nil, { 0x20044332 } },
-  { 0x200882A6, "GmHoldHandle", "MANIVELA", { [529] = false }, { 37, 81 }, { 0x200882A5, 0x200882D0 }, { poe = true } },
-  { 0x200882C5, "GmClosingBoardLock", "CHAMA", nil, { 115 }, { 0x200882C4 }, { met = "requestBreak" } },
-  { 0x20088373, "GmMultiModify", "VARIOS", { [535] = true }, { 85 }, nil, { n = 1 } },
-  { 0x2008C063, "GmPowerSupplyLever", "LIGA", nil, { 72 }, { 0x2008C17F } },
-  { 0x2008C12C, "GmDoorLock", "FSM", nil, nil, { 0x20094047 } },
-  { 0x2008C131, "GmGrateBox", "LIGA" },
-  { 0x2008C178, "GmFreezerAuthenticationDevice", "CARTAO", { [507] = true, [508] = true, [509] = true }, { 103 }, { 0x2008C176, 0x2008C177 } },
-  { 0x2008C24C, "GmDoorLock", "FSM", nil, { 83 }, { 0x2008C2B0, 0x20094039 } },
-  { 0x2008C2A2, "GmBigDoorLock", "FSM", nil, nil, { 0x2008C0BA } },
-  { 0x2008C2DE, "GmUnlockPuzzle", "LIGA", nil, { 41 }, { 0x2008804A } },
-  { 0x2011001A, "GmHoldHandle", "MANIVELA", nil, { 38 }, { 0x2011001E, 0x201102E1 } },
-  { 0x2012C01D, "GmBigDoorLock", "FSM", nil, nil, { 0x2008C197 } },
-  { 0x2013404C, "GmLever", "USA", nil, { 58 }, { 0x2013404B } },
-  { 0x20134052, "GmHoldHandle", "MANIVELA", nil, nil, { 0x20134051 } },
-  { 0x2015C001, "GmIronPipeLockDoor", "LIGA", nil, { 8 } },
-  { 0x200306FD, "GmDoor", "PORTA", { [551] = false } },
-  { 0x2007C0B2, "GmBoat", "BARCO", { [546] = false }, { 130 } },
+  { 0x200B0588, "GmBrokenGate", "CHAMA", nil, { 131 }, { 0x200B0E26 }, { met = "executeBreak" } },
+  { 0x200B0598, "GmHoldHandle", "MANIVELA", nil, nil, { 0x200B05BB } },
+  { 0x200B0599, "GmHoldHandle", "MANIVELA", nil, { 112, 122 }, { 0x200B05BB, 0x200B0FD9, 0x200B0FDA } },
+  { 0x200B059A, "GmHoldHandle", "MANIVELA", nil, { 71, 136 }, { 0x200B05BB, 0x200B0FD9, 0x200B0FDA } },
+  { 0x200B05A7, "GmBigDoorLock", "FSM", nil, { 121 }, { 0x20410055 } },
+  { 0x200B0601, "GmHoldHandle", "MANIVELA", { [504] = false }, { 35, 53 }, { 0x200B0600 }, { poe = true } },
+  { 0x200B0627, "GmCrestPuzzleDoor", "CHAMA", nil, { 48 }, nil, { met = "forceOpened" } },
+  { 0x200B0628, "GmCrestPuzzleDoor", "CHAMA", nil, { 48 }, nil, { met = "forceOpened" } },
+  { 0x200B06A1, "GmLever", "USA", nil, nil, { 0x200B0B79 } },
+  { 0x200B06A3, "GmDoorLock", "FSM", nil, nil, { 0x200B0544 } },
+  { 0x200B0743, "GmMultiModify", "VARIOS", { [514] = false, [515] = false, [516] = false }, { 4, 36, 43, 54, 69, 93 }, { 0x200B0742 }, { n = 3 } },
+  { 0x200B077C, "GmDoorLock", "FSM", nil, nil, { 0x200B0779 } },
+  { 0x200B078F, "GmDoubleInteract", "ROTINA", nil, { 52 }, { 0x200B075E }, { rot = 2 } },
+  { 0x200B0799, "GmDoorLock", "FSM", nil, nil, { 0x200B0FBA } },
+  { 0x200B0936, "GmHoldHandle", "MANIVELA", { [504] = false }, { 42 }, { 0x200B0943 }, { poe = true } },
+  { 0x200B0946, "GmDoorLock", "FSM", nil, nil, { 0x200B0945 } },
+  { 0x200B09F9, "GmHoldHandle", "MANIVELA", nil, nil, { 0x200B0DD3 } },
+  { 0x200B0A6D, "GmChimeraHeadCase", "ROTINA", nil, { 113 }, nil, { rot = 1 } },
+  { 0x200B0A6E, "GmPuzzleBooks", "ROTINA", { [541] = false, [542] = false, [543] = false, [544] = false }, { 44, 89, 132 }, nil, { rot = 4 } },
+  { 0x200B0A87, "GmWeighingWeight", "ROTINA", nil, { 128 }, { 0x200B0AFD }, { rot = 1 } },
+  { 0x200B0A88, "GmWeighingWeight", "ROTINA", nil, { 13 }, { 0x200B0A93 }, { rot = 1 } },
+  { 0x200B0A89, "GmWeighingWeight", "ROTINA", nil, { 46 }, { 0x200B0A94 }, { rot = 1 } },
+  { 0x200B0A8A, "GmWeighingWeight", "ROTINA", nil, nil, { 0x200B0B49 }, { rot = 1 } },
+  { 0x200B0A8B, "GmWeighingWeight", "ROTINA", nil, nil, { 0x200B0B49 }, { rot = 1 } },
+  { 0x200B0A8C, "GmWeighingWeight", "ROTINA", nil, { 100 }, { 0x200B0A91 }, { rot = 1 } },
+  { 0x200B0A96, "GmWeighingWeight", "ROTINA", nil, nil, { 0x200B0A92 }, { rot = 1 } },
+  { 0x200B0A97, "GmDoorLock", "FSM", nil, nil, { 0x200B0929 } },
+  { 0x200B0AAE, "GmHoldHandle", "MANIVELA", nil, { 66 }, { 0x200B0AAF } },
+  { 0x200B0ABC, "GmHoldHandle", "MANIVELA", nil, { 75 }, { 0x200B0AD7 } },
+  { 0x200B0AE8, "GmDoorLock", "FSM", nil, nil, { 0x200B0AE7 } },
+  { 0x200B0B14, "GmPuzzleLantern2", "LIGA", nil, { 133 }, nil, { port = { "Correct" } } },
+  { 0x200B0B18, "GmBreakMove", "LIGA", nil, { 26 } },
+  { 0x200B0B29, "GmWeighingWeight", "ROTINA", nil, { 90 }, nil, { rot = 1 } },
+  { 0x200B0B3B, "GmDoorLock", "FSM", nil, nil, { 0x200B0A6C } },
+  { 0x200B0B4E, "GmFlagLever", "USA", nil, { 28 }, { 0x200B088C } },
+  { 0x200B0B4F, "GmFlagLever", "USA", nil, { 70 }, { 0x200B088C } },
+  { 0x200B0B50, "GmFlagLever", "USA", nil, { 86 }, { 0x200B088C } },
+  { 0x200B0B54, "GmBrokenGate", "CHAMA", nil, { 97 }, { 0x200B0E27 }, { met = "executeBreak" } },
+  { 0x200B0B55, "GmUseItem", "LIGA", { [513] = false }, { 5, 78 } },
+  { 0x200B0B7E, "GmWeighingWeight", "ROTINA", nil, nil, { 0x200B0D80 }, { rot = 1 } },
+  { 0x200B0B96, "GmCrestPuzzleDoor", "CHAMA", nil, { 88 }, nil, { met = "forceOpened" } },
+  { 0x200B0BB6, "GmKeyBundleAttachment", "LIGA", { [547] = true }, { 102 } },
+  { 0x200B0BC0, "GmDoorLock", "FSM", nil, { 6 } },
+  { 0x200B0BEB, "GmLever", "USA", nil, { 49 }, { 0x200B0BED, 0x204D004E, 0x204D0074 } },
+  { 0x200B0C15, "GmDoorLock", "FSM", nil, nil, { 0x200B0C13 } },
+  { 0x200B0C27, "GmBigDoorLock", "FSM", nil, { 63 }, { 0x200B0C26, 0x200B0E14 } },
+  { 0x200B0C37, "GmSwordWall", "ESPADA", { [538] = false, [539] = false, [549] = false, [550] = false }, nil, { 0x200B09FA } },
+  { 0x200B0C38, "GmSwordWall", "ESPADA", { [538] = false, [539] = false, [549] = false, [550] = false }, nil, { 0x200B09FA } },
+  { 0x200B0C39, "GmSwordWall", "ESPADA", { [538] = false, [539] = false, [549] = false, [550] = false }, nil, { 0x200B09FA } },
+  { 0x200B0C3A, "GmSwordWall", "ESPADA", { [538] = false, [539] = false, [549] = false, [550] = false }, nil, { 0x200B09FA } },
+  { 0x200B0C42, "GmCubeCase", "LIGA", nil, { 65 }, nil, { port = { "Unlock" } } },
+  { 0x200B0C43, "GmCubeCaseAttachment", "CUBO", { [548] = true } },
+  { 0x200B0C47, "GmCubeCase", "LIGA", nil, { 20 }, nil, { port = { "Unlock" } } },
+  { 0x200B0C48, "GmCubeCaseAttachment", "CUBO", { [548] = true } },
+  { 0x200B0C55, "GmKeyBundleAttachment", "LIGA", { [547] = true } },
+  { 0x200B0C58, "GmCubeCase", "LIGA", nil, { 104 }, nil, { port = { "Unlock" } } },
+  { 0x200B0C59, "GmCubeCaseAttachment", "CUBO", { [548] = true } },
+  { 0x200B0C9C, "GmHeadStatue", "LIGA", { [552] = false }, { 19 }, { 0x200B07CA } },
+  { 0x200B0C9D, "GmHeadStatue", "LIGA", { [552] = false }, { 45 }, { 0x200B07CA } },
+  { 0x200B0C9F, "GmWeighingWeight", "ROTINA", nil, nil, { 0x200B0C9E }, { rot = 1 } },
+  { 0x200B0CD3, "GmWeighingWeight", "ROTINA", nil, { 109 }, nil, { rot = 1 } },
+  { 0x200B0D44, "GmCubeCase", "LIGA", nil, { 68 }, nil, { port = { "Unlock" } } },
+  { 0x200B0D45, "GmCubeCaseAttachment", "CUBO", { [548] = true } },
+  { 0x200B0D58, "GmKeyBundleAttachment", "LIGA", { [547] = true } },
+  { 0x200B0D87, "GmPuzzleChair2Control", "ROTINA", nil, { 116 }, { 0x200B0A6D }, { rot = 5, port = { "EndCorrect" } } },
+  { 0x200B0DA9, "GmCubeCase", "LIGA", nil, { 134 }, nil, { port = { "Unlock" } } },
+  { 0x200B0DAA, "GmCubeCaseAttachment", "CUBO", { [548] = true } },
+  { 0x200B0DB1, "GmDoorLock", "FSM" },
+  { 0x200B0DC0, "GmCrestPuzzleDoor", "CHAMA", nil, { 91 }, nil, { met = "forceOpened" } },
+  { 0x200B0DD2, "GmLever", "USA", nil, { 31 } },
+  { 0x200B0E20, "GmBigDoorLock", "FSM", nil, nil, { 0x200B0E1F } },
+  { 0x200B0E23, "GmUseItem", "LIGA", { [506] = false }, { 12 } },
+  { 0x200B0E32, "GmKeyBundleAttachment", "LIGA", { [547] = true } },
+  { 0x200B0E51, "GmSwitchRiseLever", "SUBE", nil, { 61, 119 }, { 0x200B07D2, 0x200B0E70 } },
+  { 0x200B0E52, "GmLever", "USA", nil, { 96 }, { 0x200B07C5 } },
+  { 0x200B0E53, "GmLever", "USA", nil, { 9 }, { 0x200B07C4 } },
+  { 0x200B0E57, "GmKeyHole", "LIGA", { [534] = true }, nil, { 0x200B0E56 } },
+  { 0x200B0EAA, "GmWallClock", "ROTINA", nil, { 2, 34, 51, 76 }, { 0x200B0EAE }, { rot = 2 } },
+  { 0x200B0EAC, "GmWallClock", "ROTINA", nil, { 1, 40, 76, 80, 110, 123, 126 }, { 0x200B0EAF }, { rot = 2 } },
+  { 0x200B0F02, "GmKeyHole", "LIGA", { [528] = false } },
+  { 0x200B0F03, "GmKeyHole", "LIGA", { [528] = false } },
+  { 0x200B0F1F, "GmDoorLock", "FSM", nil, nil, { 0x200B0D36 } },
+  { 0x200B0F7D, "GmKeyHole", "LIGA", { [528] = false } },
+  { 0x200B0F8D, "GmDoorLock", "FSM", nil, { 27 }, { 0x200B0BD3 } },
+  { 0x200C02F6, "GmPadlock", "CHAMA", nil, nil, { 0x200C02F5 }, { met = "requestBreak" } },
+  { 0x200C03AE, "GmDoorBar", "ROTINA", nil, nil, { 0x200C03B0 }, { rot = 1 } },
+  { 0x200C0418, "GmDoorLock", "FSM" },
+  { 0x200C0456, "GmPushMove", "EMPURRA" },
+  { 0x200C0471, "GmPuzzleCrystalBall", "LIGA", { [511] = false }, nil, { 0x200C0470 }, { port = { "Correct" } } },
+  { 0x200C04A1, "GmFloorBoard", "TABUAS", nil, { 55 }, { 0x200C04C8 } },
+  { 0x200C04B7, "GmKeyHole", "LIGA", { [503] = true }, nil, { 0x200C04B6 } },
+  { 0x200C04C9, "GmThumbTurn", "FSM", nil, nil, { 0x200C0413, 0x200C0414 } },
+  { 0x200C04D0, "GmBigDoorLock", "FSM", nil, nil, { 0x200C03DA } },
+  { 0x200C04D1, "GmFloorBoard", "TABUAS", nil, { 87 }, { 0x200C04D2 } },
+  { 0x200C04D9, "GmPowerUnitLever", "USA", nil, { 117 }, { 0x200C04D8 } },
+  { 0x200C04DA, "GmMultiModify", "VARIOS", { [522] = false }, nil, nil, { n = 1 } },
+  { 0x200C04FF, "GmDoorLock", "FSM", nil, nil, { 0x200C04FE } },
+  { 0x200C054C, "GmHeadStatue", "LIGA", { [519] = false, [520] = false }, { 111 }, { 0x200C054B, 0x200C066F } },
+  { 0x200C054D, "GmHeadStatue", "LIGA", { [519] = false, [520] = false }, { 118 }, { 0x200C054B, 0x200C066F } },
+  { 0x200C054E, "GmHeadStatue", "LIGA", { [519] = false, [520] = false } },
+  { 0x200C059B, "GmStonePiecePuzzle", "ROTINA", { [530] = false, [531] = false, [532] = false }, nil, nil, { rot = 1 } },
+  { 0x200C05DB, "GmKeyHole", "LIGA", { [528] = false } },
+  { 0x200C05FB, "GmMultiModify", "VARIOS", { [535] = true }, { 3 }, nil, { n = 1 } },
+  { 0x200C05FE, "GmBigDoorSeptum", "LIGA", { [536] = false }, nil, { 0x200C05F7 } },
+  { 0x200C0605, "GmMultiModify", "VARIOS", { [535] = true }, nil, nil, { n = 1 } },
+  { 0x200C0606, "GmMultiModify", "VARIOS", { [535] = true }, nil, nil, { n = 1 } },
+  { 0x200C060C, "GmKeyHole", "LIGA", { [528] = false } },
+  { 0x200C060E, "GmKeyHole", "LIGA", { [528] = false } },
+  { 0x200C0610, "GmKeyHole", "LIGA", { [528] = false } },
+  { 0x200C0615, "GmPadlock", "CHAMA", nil, nil, { 0x200C049F }, { met = "requestBreak" } },
+  { 0x200C061B, "GmMultiModify", "VARIOS", { [535] = true }, nil, nil, { n = 1 } },
+  { 0x200C0625, "GmKeyHole", "LIGA", { [528] = false } },
+  { 0x200C0628, "GmBigDoorLock", "FSM", nil, nil, { 0x200C0307 } },
+  { 0x200C0638, "GmPuzzleStainedGlass", "ROTINA", { [553] = false }, nil, { 0x200C068B }, { rot = 2 } },
+  { 0x200C066F, "GmChurchEmblemHolder", "ALTAR", nil, { 101 } },
+  { 0x200C0670, "GmHeptaPuzzle", "ROTINA", nil, { 73 }, { 0x200C0671 }, { rot = 1 } },
+  { 0x200C06C3, "GmHoldHandle", "MANIVELA", { [502] = true }, nil, { 0x200C0602, 0x200C0856 }, { poe = true } },
+  { 0x200C06D9, "GmFatBreak", "ROTINA", nil, nil, nil, { rot = 2 } },
+  { 0x200C0783, "GmPadlock", "CHAMA", nil, nil, { 0x200C06C7 }, { met = "requestBreak" } },
+  { 0x200C078D, "GmMotionDoor", "FSM" },
+  { 0x200C07A5, "GmHeptaPuzzle", "ROTINA", nil, { 62 }, { 0x200C07A4 }, { rot = 1 } },
+  { 0x200C07D1, "GmKeyHole", "LIGA", { [551] = true }, { 57 }, { 0x200C07D0 } },
+  { 0x200C0815, "GmKeyHole", "LIGA", { [503] = true }, nil, { 0x200C0450 } },
+  { 0x200C0869, "GmLever", "USA", nil, { 47 }, { 0x200C0887 } },
+  { 0x200C086A, "GmFallPicture", "LIGA", nil, nil, { 0x200C0869 }, { port = { "Fall" } } },
+  { 0x200C086B, "GmDoorLock", "FSM" },
+  { 0x200C086C, "GmDoorLock", "FSM", nil, nil, { 0x200C0417 } },
+  { 0x200C0884, "GmPadlock", "CHAMA", nil, nil, { 0x200C0873 }, { met = "requestBreak" } },
+  { 0x200C08B4, "GmHoldHandle", "MANIVELA", nil, { 14 }, { 0x200C05C7 } },
+  { 0x200C08DF, "GmLever", "USA", nil, { 7 } },
+  { 0x200C08E2, "GmPadlock", "CHAMA", nil, nil, { 0x200C08E1 }, { met = "requestBreak" } },
+  { 0x200C0900, "GmKeyHole", "LIGA", { [503] = true }, { 124 }, { 0x200C08FF } },
+  { 0x200C0924, "GmPadlock", "CHAMA", nil, nil, nil, { met = "requestBreak" } },
+  { 0x200C0927, "GmPadlock", "CHAMA", nil, nil, { 0x200C03CB }, { met = "requestBreak" } },
+  { 0x200C0928, "GmPadlock", "CHAMA", nil, nil, { 0x200C03C8 }, { met = "requestBreak" } },
+  { 0x200C093C, "GmPushMove", "EMPURRA" },
+  { 0x200C0A00, "GmDoorLock", "FSM", nil, nil, { 0x200C0673 } },
+  { 0x201102D0, "GmPadlock", "CHAMA", nil, nil, { 0x201102CF }, { met = "requestBreak" } },
+  { 0x201F0178, "GmTimingShutterGauge", "PORTAO" },
+  { 0x201F01D7, "GmTimingShutterGauge", "PORTAO" },
+  { 0x202000D8, "GmLever", "USA", nil, { 56, 74 }, { 0x202302B1 } },
+  { 0x202000D9, "GmLever", "USA", nil, { 24, 79 }, { 0x202302B1 } },
+  { 0x20210065, "GmGrateBox", "LIGA" },
+  { 0x20210066, "GmGrateBox", "LIGA" },
+  { 0x202100A4, "GmFreezerAuthenticationDevice", "CARTAO", { [507] = true, [508] = true }, nil, { 0x202100A5, 0x202100A6 } },
+  { 0x202100AA, "GmFreezerAuthenticationDevice", "CARTAO", { [507] = true, [508] = true, [509] = true }, { 30, 67 } },
+  { 0x202100B0, "GmCardKeyRewriteDevice", "GRAVA", { [508] = false, [512] = true }, { 10, 16, 99 }, { 0x2021014C } },
+  { 0x202100BB, "GmCardKeyRewriteDevice", "GRAVA", { [507] = false }, { 17, 106, 135 } },
+  { 0x202100BE, "GmUnlockPuzzle", "LIGA", nil, { 29 }, { 0x20220047 } },
+  { 0x202100BF, "GmUnlockPuzzle", "LIGA", nil, { 127 }, { 0x20370018, 0x20370041, 0x20370044, 0x20370045, 0x20370046 } },
+  { 0x202100F6, "GmMonitorRoomControlDevice", "LIGA", nil, { 32 }, { 0x202100F5, 0x20210147 }, { port = { "Open" } } },
+  { 0x20210111, "GmBlastWall", "PAREDE", { [523] = false }, { 98, 114 }, { 0x2021014D } },
+  { 0x2021011E, "GmFreezerAuthenticationDevice", "CARTAO", { [507] = true, [508] = true }, { 39, 64 }, { 0x20210120, 0x20210121 } },
+  { 0x20210132, "GmLever", "USA", nil, nil, { 0x20210135 } },
+  { 0x202201B4, "GmPadlock", "CHAMA", nil, { 95 }, { 0x202201B3 }, { met = "requestBreak" } },
+  { 0x20220250, "GmPadlock", "CHAMA", nil, nil, { 0x2022024F }, { met = "requestBreak" } },
+  { 0x20220272, "GmBigDoorLock", "FSM", nil, nil, { 0x20220271 } },
+  { 0x2022027B, "GmDoorLock", "FSM", nil, nil, { 0x20110332 } },
+  { 0x202202A6, "GmHoldHandle", "MANIVELA", { [529] = false }, { 37, 81 }, { 0x202202A5, 0x202202D0 }, { poe = true } },
+  { 0x202202C5, "GmClosingBoardLock", "CHAMA", nil, { 115 }, { 0x202202C4 }, { met = "requestBreak" } },
+  { 0x20220373, "GmMultiModify", "VARIOS", { [535] = true }, { 85 }, nil, { n = 1 } },
+  { 0x20230063, "GmPowerSupplyLever", "LIGA", nil, { 72 }, { 0x2023017F } },
+  { 0x2023012C, "GmDoorLock", "FSM", nil, nil, { 0x20250047 } },
+  { 0x20230131, "GmGrateBox", "LIGA" },
+  { 0x20230178, "GmFreezerAuthenticationDevice", "CARTAO", { [507] = true, [508] = true, [509] = true }, { 103 }, { 0x20230176, 0x20230177 } },
+  { 0x2023024C, "GmDoorLock", "FSM", nil, { 83 }, { 0x202302B0, 0x20250039 } },
+  { 0x202302A2, "GmBigDoorLock", "FSM", nil, nil, { 0x202300BA } },
+  { 0x202302DE, "GmUnlockPuzzle", "LIGA", nil, { 41 }, { 0x2022004A } },
+  { 0x2044001A, "GmHoldHandle", "MANIVELA", nil, { 38 }, { 0x2044001E, 0x204402E1 } },
+  { 0x204B001D, "GmBigDoorLock", "FSM", nil, nil, { 0x20230197 } },
+  { 0x204D004C, "GmLever", "USA", nil, { 58 }, { 0x204D004B } },
+  { 0x204D0052, "GmHoldHandle", "MANIVELA", nil, nil, { 0x204D0051 } },
+  { 0x20570001, "GmIronPipeLockDoor", "PROPRIA", nil, { 8 } },
+  { 0x200C06FD, "GmDoor", "PORTA", { [551] = false } },
+  { 0x201F00B2, "GmBoat", "BARCO", { [546] = false }, { 130 } },
 }
 -- alavancas que vao e voltam: vale a ultima mexida
-local TROCAS = { { 0x2002C8A4, "GmLeverKeep" }, { 0x2002CAD8, "GmSwitchLever" }, { 0x2002CAD9, "GmSwitchLever" }, { 0x2002CADA, "GmSwitchLever" }, { 0x2002CADB, "GmSwitchLever" }, { 0x2002CADC, "GmSwitchLever" }, { 0x2002CB39, "GmSwitchLever" }, { 0x2002CB53, "GmSwitchLever" }, { 0x2006003E, "GmLeverKeep" }, { 0x200840F1, "GmPowerSwitchingLever" }, { 0x200840F2, "GmPowerSwitchingLever" }, { 0x2008C2B0, "GmLeverKeep" } }
+local TROCAS = { { 0x200B08A4, "GmLeverKeep" }, { 0x200B0AD8, "GmSwitchLever" }, { 0x200B0AD9, "GmSwitchLever" }, { 0x200B0ADA, "GmSwitchLever" }, { 0x200B0ADB, "GmSwitchLever" }, { 0x200B0ADC, "GmSwitchLever" }, { 0x200B0B39, "GmSwitchLever" }, { 0x200B0B53, "GmSwitchLever" }, { 0x2018003E, "GmLeverKeep" }, { 0x202100F1, "GmPowerSwitchingLever" }, { 0x202100F2, "GmPowerSwitchingLever" }, { 0x202302B0, "GmLeverKeep" } }
 local ITENS = {
   { 502, "Emblema Hexagonal", "Hexagonal Emblem", nil, { 94 } },
   { 503, "Chave com Insígnia", "Insignia Key", nil, { 60 } },
@@ -327,9 +327,23 @@ for i, x in ipairs(ITENS) do
     IT[i], POR_N[t.n] = t, t
 end
 POR_N[504].volta = true -- a roda pode ser tirada da primeira escada e levada para a outra
+-- v119: chaves que o jogo deixa vender quando terminam (lista do proprio jogo). Estas ninguem tira da mochila: a pessoa vende a dela
+for _, n in ipairs({ 503, 509, 512, 534, 535, 547, 548, 551 }) do POR_N[n].vende = true end
+-- v119: so servem numa regiao, e da regiao seguinte nao se volta (2 = vila, 3 = castelo). Sobrou na mochila depois dela: nao serve mais
+for _, n in ipairs({ 502, 511, 519, 520, 522, 529, 536, 546, 553 }) do POR_N[n].ate = 23000 end
+for _, n in ipairs({ 504, 506, 513, 514, 515, 516, 541, 542, 543, 544, 549, 552 }) do POR_N[n].ate = 25000 end
 for _, p in ipairs(P) do
     for n, volta in pairs(p.itens or {}) do if POR_N[n] then table.insert(POR_N[n].usos, { p = p, volta = volta }) end end
 end
+-- v121: a parte em que se joga com a Ashley (castelo, biblioteca e mausoleu): cada um resolve os puzzles dele, no tempo dele. O que o amigo
+-- resolve la nao mexe em nada aqui, mesmo com a opcao ligada, e a insignia e o molho de chaves sao de cada um. Antes, a insignia que um pegava
+-- ligava a marca do "caminho de volta" no jogo do outro, e com ela o jogo desliga o elevador da biblioteca: quem estava atras nao passava mais.
+-- Inimigos nao entram aqui: continuam os mesmos para todos
+local MINHA = {}
+for _, cod in ipairs({ 0x200B0AAE, 0x200B0ABC, 0x200B0B14, 0x200B0B18, 0x200B0B55, 0x200B0B96, 0x200B0BB6, 0x200B0C55, 0x200B0D58, 0x200B0E32, 0x200B0EAA, 0x200B0EAC,
+    0x200B0C54, 0x200B0D57, 0x200B0E31 }) do MINHA[cod] = true end -- os tres ultimos: baus que abrem com o molho de chaves
+for _, n in ipairs({ 513, 547 }) do POR_N[n].forma = "ashley" end
+function coop_historia_propria(cod) return MINHA[cod] == true end
 -- qual bit do altar de varios encaixes e de qual item: a ordem e a do proprio objeto (lida dele); sem ele carregado, qualquer item conta o altar inteiro
 local LUG = {}
 for i, c in ipairs(LUGARES) do LUG[i] = { cod = c, vazio = false } end
@@ -355,13 +369,18 @@ end
 -- ===== o jogo daqui =====
 local aplicando = false
 function coop_historia_aplicando() return aplicando end
+local gm_vez, fm_vez = nil, nil -- v120: dentro da volta do quadro, o gerente e a lista sao os mesmos para as 8 pecas (e as 4 marcas)
 local function contexto(cod)
-    local gm = gerente("GimmickManager")
-    local col = gm and gm:get_field("_Context")
+    local gm = gm_vez and gm_vez[1] or gerente("GimmickManager")
+    local col = gm_vez and gm_vez[2] or gm and gm:get_field("_Context")
     if not col or col:call("ContainsKey", cod) ~= true then return nil, gm end
     return col:call("get_Item", cod), gm
 end
-local function atributo(c, i) return math.floor(tonumber(c:call("getAttr(System.Int32)", i)) or 0) & 0xFF end
+local function atributo(c, i)
+    local v = tonumber(c:call("getAttr(System.Int32)", i))
+    if not v and i == 0 then return c:call("getGmFlag") == true and 1 or 0 end
+    return math.floor(v or 0) & 0xFF
+end
 local tipos = {}
 local function objeto(gm, c, classe) -- o objeto carregado, ja pronto, ou nil
     local nucleo = gm:call("findGimmick(chainsaw.ContextID)", c:call("get_ID"))
@@ -379,7 +398,7 @@ local function guid(i)
     GUIDS[i] = g
     return g
 end
-local function ver_marca(i) return gerente("ScenarioFlagManager"):call("checkFlag(System.Guid)", guid(i)) == true end
+local function ver_marca(i) return (fm_vez or gerente("ScenarioFlagManager")):call("checkFlag(System.Guid)", guid(i)) == true end
 local function por_marca(i) gerente("ScenarioFlagManager"):call("requestSetFlag(System.Guid, System.Boolean)", guid(i), true) end
 local marca_aqui, vez_marca = {}, 0
 
@@ -451,7 +470,7 @@ local function recolher()
     end
     for _, p in ipairs(P) do
         local q, de = 0, nil
-        for _, V in ipairs(visoes) do
+        for _, V in ipairs(MINHA[p.cod] and {} or visoes) do
             for b = 0, p.n - 1 do if bit(V.v.feito, p.pos + b) and q & (1 << b) == 0 then q = q | (1 << b); de = de or V.k end end
         end
         p.quer, p.de = q, de
@@ -472,7 +491,7 @@ local function num_de(x) -- numero de item lido de uma lista do jogo
     end
 end
 local function ligar(g) if g:call("getGmFlag") ~= true then g:call(LIGAR, true, nil, nil) end end
-local ALTAR_DE = { [0x2003054C] = 0x2003066F, [0x2003054D] = 0x2003066F }
+local ALTAR_DE = { [0x200C054C] = 0x200C066F, [0x200C054D] = 0x200C066F }
 -- o altar da igreja conta as estatuas prontas e toca a cena com a camera dele. Aqui a pessoa pode estar longe ou lutando: digo ao altar
 -- que essa parte ja passou. Com as duas prontas ele mesmo solta a insignia, sem prender a camera
 local function avisar_altar(p)
@@ -483,6 +502,8 @@ local function avisar_altar(p)
     for i = 1, n do a:call("pushAttr(System.Int32, System.Byte)", i, 1) end
 end
 local FAZER = {}
+-- v120: PROPRIA = cada um faz a sua (uma porta por onde se passa correndo e que trava atras: abre sozinha quando a pessoa chega, e marcada
+-- como feita de longe ela nao abria mais para quem ainda nao tinha passado). A dos outros vai no pacote, mas aqui nao mexe em nada
 function FAZER.LIGA(g, p, c)
     if p.classe == "chainsaw.GmHeadStatue" then -- qual cabeca aparece no pescoco
         for i = 1, 3 do
@@ -493,12 +514,32 @@ function FAZER.LIGA(g, p, c)
             if foi and not (t.posta and t.posta ~= p.cod) then t.posta = p.cod; pcall(tocar, g, "Item" .. i); break end
         end
         avisar_altar(p)
-    elseif p.classe == "chainsaw.GmPuzzleCrystalBall" then c:call("pushAttr(System.Int32, System.Byte)", 1, 1)
-    elseif p.classe == "chainsaw.GmIronPipeLockDoor" then g:call("setAttrAny1", true) end
+    elseif p.classe == "chainsaw.GmPuzzleCrystalBall" then c:call("pushAttr(System.Int32, System.Byte)", 1, 1) end
     ligar(g)
     for _, k in ipairs(p.port or {}) do pcall(tocar, g, k) end
 end
 function FAZER.FSM(g) g:call("executeFSMAction", 10); g:call("executeFSMAction", 0) end -- 10 = a peca se mexe, 0 = fica feito (o que a animacao de quem abre chama)
+-- v120: alcapao (cabana do Luis e sotao do celeiro). No jogo sao DUAS etapas: arrancar as tabuas (animacao "Use", registro 1) e levantar a
+-- tampa (animacao "Open"; no fim dela, "Opened", o jogo tira o bloqueio do buraco). O 10 sozinho faz so a etapa que falta: sem as tabuas
+-- arrancadas aqui, ele tirava as tabuas e o 0 ja marcava como aberto. A tampa ficava no lugar, e marcada como aberta ninguem abria de novo.
+function FAZER.TABUAS(g, p, c)
+    if atributo(c, 1) == 0 then g:call("executeFSMAction", 10); g:call("executeFSMAction", 1) end
+    g:call("executeFSMAction", 10); g:call("executeFSMAction", 2); g:call("executeFSMAction", 0)
+    p.conferir, p.conferi = os.clock() + 6, 0
+end
+-- v120: depois das animacoes, deixa as duas no fim, como o proprio jogo faz ao carregar um save com o alcapao aberto. Se uma delas parou no
+-- meio (a pessoa se afastou, uma cena comecou), a tampa nao fica fechada
+local function conferir(p, agora)
+    if agora < p.conferir then return end
+    p.conferir = nil
+    local c, gm = contexto(p.cod)
+    local g = c and atributo(c, 0) ~= 0 and objeto(gm, c, p.classe)
+    local s = g and g:get_field("_Port")
+    if not s then return end -- descarregou: ao carregar de novo o jogo ja monta aberto
+    if s:call("hasPlaying") == true and p.conferi < 5 then p.conferi, p.conferir = p.conferi + 1, agora + 2; return end
+    s:call("makeFinish", "Use"); s:call("makeFinish", "Open")
+    L(string.format("%s %X: conferido, aberto", p.classe:sub(10), p.cod))
+end
 function FAZER.SUBE(g) g:call("executeFSMAction", 10); g:call("executeFSMAction", 1) end
 function FAZER.USA(g) g:call("setUsed") end
 function FAZER.MANIVELA(g, p, c)
@@ -558,6 +599,40 @@ local function estado(p, c)
     return a ~= 0 and 1 or 0
 end
 local function rotulo(p) return p.classe:sub(10) .. string.format(" %X", p.cod) end
+-- v121: estou usando este objeto agora? O jogo prende a pessoa no puzzle e o puzzle nela, e so solta quando ela sai ou resolve. Marcado como
+-- pronto pelo mod com alguem dentro (o das luzes da igreja), o puzzle parava de ler os botoes e a pessoa ficava presa ali para sempre
+local function numero(id) return math.floor(tonumber(id:call("get_Code")) or -1) & 0xFFFFFFFF end
+local function preso_a(c, cod)
+    local o = c:call("get_OccupiedInfo")
+    if not o or (tonumber(o:call("get_LockBit")) or 0) == 0 then return false end
+    for i = 0, 3 do if math.floor(tonumber(o:call("getUser", i)) or 0) & 0xFFFFFFFF == cod then return true end end
+    return false
+end
+local function ocupo(c)
+    local ok, v = pcall(function()
+        local eu = jogador()
+        return eu ~= nil and (preso_a(c, numero(eu:call("get_ID"))) or preso_a(eu, numero(c:call("get_ID"))))
+    end)
+    return ok and v == true
+end
+function coop_historia_ocupo(cod) -- para o coop_partilha.lua
+    local ok, v = pcall(function() local c = contexto(cod); return c ~= nil and ocupo(c) end)
+    return ok and v == true
+end
+-- rede de seguranca: se mesmo assim o mod terminou o puzzle no instante em que eu entrava, solta do jeito do jogo (os dois lados)
+local PUZZLE = {}
+for _, n in ipairs({ "GmPuzzleStainedGlass", "GmPuzzleCrystalBall", "GmPuzzleBooks", "GmPuzzleChair2Control", "GmStonePiecePuzzle", "GmHeptaPuzzle", "GmUnlockPuzzle" }) do PUZZLE["chainsaw." .. n] = true end
+local function soltar(p, agora)
+    local c = contexto(p.cod)
+    if not c or atributo(c, 0) == 0 or not ocupo(c) then p.preso = nil; return end
+    p.preso = p.preso or agora
+    if agora - p.preso < 6 then return end
+    p.preso = nil
+    local om, eu, ele = gerente("OccupiedMediator"), jogador():call("get_ID"), c:call("get_ID")
+    om:call("requestUnlock(chainsaw.ContextID, chainsaw.ContextID)", eu, ele)
+    om:call("requestUnlock(chainsaw.ContextID, chainsaw.ContextID)", ele, eu)
+    L(rotulo(p) .. ": ja estava pronto e eu continuava preso nele: soltei")
+end
 -- os pedacos de itens usados nesta peca que ja nao fazem falta, e o aviso do que ainda serve
 local terminou -- mais abaixo
 local function fazer(p)
@@ -565,7 +640,7 @@ local function fazer(p)
     if not c then return end
     p.tem = estado(p, c)
     local falta = p.quer & ~p.tem
-    if falta == 0 or p.modo == "BARCO" then return end
+    if falta == 0 or p.modo == "BARCO" or p.modo == "PROPRIA" then return end
     local agora = os.clock()
     if agora < (p.prox or 0) then return end
     p.prox = agora + 3
@@ -576,6 +651,12 @@ local function fazer(p)
         for _, d in ipairs(p.dep or {}) do if carregado(d) then precisa = true; break end end
         if not precisa then return end
     end
+    if g and ocupo(c) then -- v121: estou nele agora. Espero eu sair (ou resolver o meu)
+        p.prox = agora + 0.5
+        if not p.espero then p.espero = true; L(rotulo(p) .. ": o P" .. tostring(p.de) .. " ja fez, mas eu estou usando: espero eu sair") end
+        return
+    end
+    p.espero = nil
     p.vezes = (p.vezes or 0) + 1
     if p.vezes > 6 then p.prox = agora + 60 end
     aplicando = true
@@ -730,6 +811,22 @@ local function texto_uso(t) -- a situacao do item em palavras: para o F10 e para
     return string.format(TR("usado %d de %d", "used %d of %d"), f, n), false
 end
 local function nome_item(t) return TR(t.pt, t.en) end
+-- v119: este item ja nao faz falta AQUI? So olho o que esta no save (pecas feitas, capitulo, o que o jogo deixa vender): assim vale tambem
+-- depois de carregar um save, voltar ou entrar depois. So conta como vendido o que eu ja tive nesta campanha
+local function vendavel(t)
+    if not t.vende then return false end
+    local ok, v = pcall(function() return gerente("ItemManager"):call("isSellable(chainsaw.ItemID)", t.id) == true end)
+    return ok and v
+end
+local function sem_uso(t)
+    if t.ate and cap >= t.ate then return true end
+    if feito_em["v" .. t.n] and vendavel(t) then return true end
+    local f, n = contar_usos(t)
+    if n == 0 then return false end
+    if t.n == 519 or t.n == 520 then return POR_COD[0x200C066F].tem ~= 0 end -- as cabecas da igreja: o altar ja abriu
+    if t.n == 552 then return f > 0 end
+    return f >= n
+end
 local desde_item = {}
 -- ja obtido NESTA campanha. A marca "ja pego" do jogo nao serve: num jogo novo+ ela continua ligada para as chaves da campanha anterior.
 -- Vale: esta na mochila, ja foi usado numa peca, a marca da historia que liga ao pegar, ou o lugar dele no chao ja vazio
@@ -762,6 +859,12 @@ local function itens(agora)
         t.obt = t.pego
         for _, u in ipairs(t.usos) do if u.p.modo ~= "PORTA" and usado_em(u, t) then t.obt = true end end -- ja usado aqui (por mim ou pelo mod)
         anotar_cap("i" .. t.n, t.obt)
+        if t.vende then -- v119: saiu da mochila e o jogo deixava vender: foi vendida, ou ja nao serve
+            if t.tem > 0 then t.tinha = true
+            elseif t.tinha then t.tinha = nil; if vendavel(t) then anotar_cap("v" .. t.n, true) end end
+        end
+        t.fora = sem_uso(t)
+        t.pedir, t.gasta = false, false
     end
     if not coop_itens_ligado or coop_itens_ligado() ~= true or not op.ligado then return end
     for _, t in ipairs(IT) do
@@ -781,7 +884,7 @@ local function itens(agora)
             gastar = t.tem > math.max(0, g - f)
         else
             local f, n, falta, gasto, gasta_tudo = contar_usos(t)
-            if not t.pego and not t.forma then -- o outro ainda tem, ou ja usou a dele e falta um lugar que ninguem fez
+            if not t.pego and not t.forma and not t.fora then -- o outro ainda tem, ou ja usou a dele e falta um lugar que ninguem fez
                 for _, V in ipairs(visoes) do
                     if bit(V.v.tem, t.i - 1) or bit(V.v.obt, t.i - 1) and (falta or n == 0) and not UM_LUGAR[t.n] then pedir = true; t.de = V.k end
                 end
@@ -790,9 +893,14 @@ local function itens(agora)
                 gastar = gasta_tudo
                 -- usado numa das pecas, e quem usou ja nao tem: a minha copia tambem foi usada (o que ainda pode ser usado de novo volta para os dois)
                 for _, V in ipairs(visoes) do if not t.forma and bit(V.v.obt, t.i - 1) and not bit(V.v.tem, t.i - 1) then gastar = true end end
+                if vendavel(t) then gastar = false end -- v119: esta se vende
+            elseif t.tem > 0 and not t.vende and not t.forma and n > 0 and f >= n then -- v119: tudo feito aqui, e o jogo ja tirou a de alguem
+                for _, V in ipairs(visoes) do if bit(V.v.obt, t.i - 1) and not bit(V.v.tem, t.i - 1) then gastar = true end end
             end
+            if t.tem > 0 and t.ate and cap >= t.ate then gastar = true end -- v119: ficou presa de uma regiao que ja passou
         end
         -- so depois de 2,5 s seguidos: no instante em que alguem usa, o item sai da mochila um pouco antes de a peca ficar pronta
+        t.pedir, t.gasta = pedir, gastar -- v119: coop_itens.lua confere de novo na hora de por ou tirar
         local ch = pedir and "p" or gastar and "g" or nil
         local d = desde_item[t.n]
         if not ch then desde_item[t.n] = nil
@@ -823,10 +931,15 @@ end
 -- As pecas e os itens ligam as marcas deles sozinhos. Falta quando a peca foi marcada so no registro, e no item que chegou pela mochila
 -- (no jogo a marca liga ao pegar do chao; sem ela, a campanha de quem recebeu parava). So liga a marca que o outro ja tem ligada.
 local function marcas(agora)
-    for _ = 1, 4 do
-        vez_marca = vez_marca % #MARCAS + 1
-        marca_aqui[vez_marca] = ver_marca(vez_marca)
-    end
+    fm_vez = gerente("ScenarioFlagManager")
+    local ok, e = pcall(function()
+        for _ = 1, 4 do
+            vez_marca = vez_marca % #MARCAS + 1
+            marca_aqui[vez_marca] = ver_marca(vez_marca)
+        end
+    end)
+    fm_vez = nil
+    if not ok then error(e, 0) end
 end
 local pedidas = {}
 local function completar(lista, pronto, x, agora, nome)
@@ -879,12 +992,13 @@ coop_extras.ho = function() return not pausado and op.ligado and meu and atras o
 
 -- ===== o quadro a quadro =====
 local em_jogo_desde, vez, volta_cheia, quadro = nil, 0, false, 0
+local contei_pecas = nil
 local function em_cena()
     local ok, v = pcall(function() return gerente("GuiManager"):call("get_IsPlayingEvent") == true end)
     return ok and v
 end
 local function ocupado(ctx) -- no meio de uma animacao (abrindo uma porta, usando um item): nada muda em volta agora
-    local ok, v = pcall(function() return ctx:call("get_IsEventLocked") == true or ctx:call("get_IsJacked") == true end)
+    local ok, v = pcall(function() return ((not coop_ctx_inteiro or coop_ctx_inteiro(ctx)) and ctx:call("get_IsEventLocked") == true) or ctx:call("get_IsJacked") == true end)
     return ok and v
 end
 local function parar() em_jogo_desde, meu, atras, volta_cheia, vez = nil, nil, nil, false, 0 end
@@ -904,6 +1018,12 @@ local function passo()
     if not cap then return end
     tentar("marcas", marcas, agora)
     -- as pecas, um pouco por quadro: a volta inteira leva meio segundo
+    gm_vez = nil
+    pcall(function()
+        local gm = gerente("GimmickManager")
+        local col = gm and gm:get_field("_Context")
+        if col then gm_vez = { gm, col } end
+    end)
     for _ = 1, 8 do
         vez = vez + 1
         if vez > #P then vez = 1; volta_cheia = true end
@@ -911,11 +1031,22 @@ local function passo()
         tentar("ver " .. rotulo(p), function()
             local c = contexto(p.cod)
             p.tem = estado(p, c)
+            if volta_cheia and p.vi and p.tem & ~p.vi ~= 0 and not (p.fiz_em and agora - p.fiz_em < 30) then L(rotulo(p) .. ": feito por mim") end
+            p.vi = p.tem
             for b = 0, p.n - 1 do anotar_cap(string.format("%X.%d", p.cod, b), p.tem & (1 << b) ~= 0) end
         end)
         if p.tem & p.quer == p.quer then p.vezes = nil end
     end
+    gm_vez = nil
     if not volta_cheia then return end
+    if contei_pecas ~= partida then
+        contei_pecas = partida
+        tentar("contar pecas", function()
+            local achei, feitas = 0, 0
+            for _, p in ipairs(P) do if contexto(p.cod) then achei = achei + 1 end; if p.tem ~= 0 then feitas = feitas + 1 end end
+            L("capitulo " .. tostring(cap) .. ": " .. achei .. " de " .. #P .. " pecas achadas no jogo, " .. feitas .. " ja feitas")
+        end)
+    end
     local parte = quadro % 15
     if parte == 0 then tentar("recolher", recolher)
     elseif parte == 5 then
@@ -929,9 +1060,15 @@ local function passo()
     if parte % 3 == 1 then
         local a = nil
         for _, p in ipairs(P) do
-            if p.quer & ~p.tem ~= 0 and agora >= (p.prox or 0) and p.modo ~= "BARCO" and (not a or p.modo == "ALTAR") then a = p; if p.modo == "ALTAR" then break end end
+            if p.quer & ~p.tem ~= 0 and agora >= (p.prox or 0) and p.modo ~= "BARCO" and p.modo ~= "PROPRIA" and (not a or p.modo == "ALTAR") then a = p; if p.modo == "ALTAR" then break end end
         end
         if a then tentar("fazer", fazer, a) end
+    end
+    if parte == 14 then
+        for _, p in ipairs(P) do
+            if p.conferir then tentar("conferir " .. rotulo(p), conferir, p, agora) end
+            if p.fiz_em and agora - p.fiz_em < 60 and PUZZLE[p.classe] then tentar("soltar " .. rotulo(p), soltar, p, agora) end
+        end
     end
     if parte == 12 then
         for _, p in ipairs(P) do if p.modo ~= "BARCO" then tentar("completar", completar, p.marcas, p.quer ~= 0 and p.tem & p.quer == p.quer, p, agora, rotulo(p)) end end
@@ -941,16 +1078,21 @@ end
 re.on_pre_application_entry("UpdateBehavior", passo)
 
 -- um aviso antigo (evento) sobre uma peca desta lista: aqui quem manda e o estado
-function coop_historia_tem(cod) return op.ligado and not pausado and (POR_COD[cod] ~= nil or T_COD[cod] ~= nil) end
-function coop_historia_item(id) local t = POR_N[(id - ID0) // PASSO_ID]; return op.ligado and not pausado and t ~= nil and (id - ID0) % PASSO_ID == 0 end
+function coop_historia_tem(cod) return MINHA[cod] or op.ligado and not pausado and (POR_COD[cod] ~= nil or T_COD[cod] ~= nil) end
+function coop_historia_item(id) local t = POR_N[(id - ID0) // PASSO_ID]; return t ~= nil and (id - ID0) % PASSO_ID == 0 and (t.forma == "ashley" or op.ligado and not pausado) end
+-- v119: entre entrar na fila e chegar a vez, a pessoa pode ter pego, usado e vendido a dela
+function coop_historia_quer(id) local t = POR_N[(id - ID0) // PASSO_ID]; return t ~= nil and t.pedir == true end
+function coop_historia_tenho(n) return POR_N[n] ~= nil and POR_N[n].tem > 0 end -- v121: esta na minha mochila agora
+function coop_historia_gasta(id) local t = POR_N[(id - ID0) // PASSO_ID]; return t ~= nil and t.gasta == true end
 function coop_historia_recebido(id) local t = POR_N[(id - ID0) // PASSO_ID]; if t then avisar(TR("Recebido: ", "Received: ") .. nome_item(t)) end end
 
 coop_ao_carregar = coop_ao_carregar or {}
 coop_ao_carregar[#coop_ao_carregar + 1] = function()
     parar()
+    contei_pecas = nil
     lidos, visoes, marca_aqui, pedidas, desde_item, avisos, vez_marca = {}, {}, {}, {}, {}, {}, 0
-    for _, p in ipairs(P) do p.tem, p.quer, p.vezes, p.prox, p.pronto_em, p.ordem = 0, 0, nil, nil, nil, nil end
-    for _, t in ipairs(IT) do t.obt, t.pego, t.tem, t.f_antes, t.acabou, t.pronto_em, t.posta, t.visto = false, false, 0, nil, nil, nil, nil, nil end
+    for _, p in ipairs(P) do p.tem, p.quer, p.vezes, p.prox, p.pronto_em, p.ordem, p.conferir, p.vi, p.fiz_em, p.espero, p.preso = 0, 0, nil, nil, nil, nil, nil, nil, nil, nil, nil end
+    for _, t in ipairs(IT) do t.obt, t.pego, t.tem, t.f_antes, t.acabou, t.pronto_em, t.posta, t.visto, t.tinha, t.pedir, t.gasta, t.fora = false, false, 0, nil, nil, nil, nil, nil, nil, nil, nil, nil end
     for _, x in ipairs(LUG) do x.vazio, x.existe, x.prox = false, nil, nil end
     if not coop_reset_manual then for _, t in ipairs(T) do t.v, t.n, t.calma, t.prox = nil, 0, nil, nil end; partida = nil end
     if coop_reset_manual then erros, pausado = 0, false end

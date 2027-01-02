@@ -102,8 +102,9 @@ local D, S, ALFA = nil, 1, 1
 local function ret(x, y, w, h, c, r) if D then D:add_rect_filled({ x, y }, { x + w, y + h }, c, r or 0, 0) else draw.filled_rect(x, y, w, h, c) end end
 local function borda(x, y, w, h, c, r, e) if D then D:add_rect({ x, y }, { x + w, y + h }, c, r or 0, 0, e or 1) else draw.outline_rect(x, y, w, h, c) end end
 local function linha(x1, y1, x2, y2, c, e) if D then D:add_line({ x1, y1 }, { x2, y2 }, c, e or 1) else draw.line(x1, y1, x2, y2, c) end end
-local function fonte(tam, forte, f)
+local function fonte(tam, forte, f, s)
     local t = coop_fontes and coop_fontes[forte and 1 or 2]
+    if coop_fonte then t = coop_fonte(t, s) end -- v119: chines
     if t then imgui.push_font(t, tam) end
     local ok, a, b = pcall(f)
     if t then imgui.pop_font() end
@@ -115,7 +116,7 @@ local function medir(s, tam, forte)
     local v = medidas[k]
     if not v then
         if n_medidas > 400 then medidas, n_medidas = {}, 0 end
-        local w, h = fonte(tam, forte, function() local t = imgui.calc_text_size(s); return t.x, t.y end)
+        local w, h = fonte(tam, forte, function() local t = imgui.calc_text_size(s); return t.x, t.y end, s)
         v = { w or #s * tam * 0.5, h or tam }
         medidas[k] = v; n_medidas = n_medidas + 1
     end
@@ -129,7 +130,7 @@ local function texto(s, x, y, c, tam, larg, forte, lado)
     fonte(tam, forte, function()
         x, y = math.floor(x + 0.5), math.floor(y + 0.5)
         if D then D:add_text({ x, y }, c, s) else draw.text(s, x, y, c) end
-    end)
+    end, s)
     return w
 end
 local function dentro(px, py, x, y, w, h) return px and px >= x and py >= y and px < x + w and py < y + h end

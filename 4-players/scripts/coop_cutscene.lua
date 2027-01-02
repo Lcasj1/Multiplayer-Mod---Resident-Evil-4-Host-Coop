@@ -121,23 +121,23 @@ local function em_comum(a, b)
 end
 -- os outros jogadores com sinal nos ultimos 3 s: na versao de 4 vem do coop_outros; na de 2, do pacote do parceiro
 local GRUPO = (coop_max_jog or 2) > 2
-local function outros()
-    if coop_outros then return coop_outros(3) end
+local function outros(seg)
+    if coop_outros then return coop_outros(seg) end
     local r = coop_ler_remoto and coop_ler_remoto()
-    if r and (coop_remoto_seq or 0) >= 2 and coop_remoto_chegou and os.clock() - coop_remoto_chegou < 3 then return { { k = 2, r = r } } end
+    if r and (coop_remoto_seq or 0) >= 2 and coop_remoto_chegou and os.clock() - coop_remoto_chegou < seg then return { { k = 2, r = r } } end
     return {}
 end
 -- como esta cada um em relacao a minha cena
 local function grupo()
     local g = { n = 0, na_cena = 0, votos = 0, viram = 0, fora = 0, velhas = 0 }
-    for _, J in ipairs(outros()) do
+    for _, J in ipairs(outros(cena and cena.jt and cena.espera and 8 or 3)) do -- v119: carregando um save, o sinal pode parar uns segundos
         local d = J.r.cs
         if type(d) == "table" then
             g.n = g.n + 1
             if cena and em_comum(cena.ids, d.i) then
                 g.na_cena = g.na_cena + 1
                 if d.v == 1 then g.votos = g.votos + 1; g.quer = g.quer or J.k end
-            elseif cena and (em_comum(cena.ids, d.s) or cena.dl and coop_dellago_nao_vem(J, cena.ids)) then g.viram = g.viram + 1 -- v117: na luta do lago, quem nao vem nao conta
+            elseif cena and (em_comum(cena.ids, d.s) or cena.dl and (cena.jt and coop_juntos_nao_vem or coop_dellago_nao_vem)(J, cena.ids)) then g.viram = g.viram + 1 -- v117: na luta do lago, quem nao vem nao conta
             else
                 g.fora = g.fora + 1
                 if cena and em_comum(cena.ids, d.so) then g.velhas = g.velhas + 1 end
@@ -162,6 +162,11 @@ pcall(function()
     sdk.hook(t:get_method("exitEvent"), function(args)
         segurou = false
         pcall(function()
+            if cena and cena.espera and cena.dl and not passar then -- v119: esperando os outros, pular comecaria a luta sozinho; F6 e que vai sem esperar
+                segurou = true
+                sdk.to_managed_object(args[2]):call("set_CurrHoldRate", 0.0)
+                return
+            end
             if passar or not op.votar or not cena then return end
             local g = grupo()
             if g.na_cena == 0 then return end
@@ -203,6 +208,25 @@ local function continuar(motivo)
     if cena.pela_tela then pcall(function() gui:call("requestResume") end) end
 end
 
+-- v117: as cenas do Del Lago esperam sempre; v119: as das lutas finais tambem (coop_juntos.lua)
+local function nova_cena(ids, agora)
+    local dl = coop_dellago_espera and coop_dellago_espera(ids)
+    local jt = not dl and coop_juntos_espera and coop_juntos_espera(ids)
+    cena = { ids = ids, desde = agora, dl = dl or jt or nil, jt = jt and true or nil }
+    L("cena " .. table.concat(ids, ","))
+end
+local function acabou_cena()
+    for _, id in ipairs(cena.ids) do
+        for i = #vistas, 1, -1 do if vistas[i] == id then table.remove(vistas, i) end end
+        for i = #vistas_antes, 1, -1 do if vistas_antes[i] == id then table.remove(vistas_antes, i) end end
+        vistas[#vistas + 1] = id
+    end
+    while #vistas > 24 do table.remove(vistas, 1) end
+    guardar_vistas()
+    L("fim da cena " .. table.concat(cena.ids, ","))
+    cena = nil
+end
+
 local function passo()
     local agora = os.clock()
     if guardadas then
@@ -223,23 +247,17 @@ local function passo()
     if not numa_cutscene() then
         if cena and agora - (cena.vista_em or 0) > 0.7 then
             continuar("a cena saiu da tela") -- nunca deixa uma cena parada para tras
-            for _, id in ipairs(cena.ids) do
-                for i = #vistas, 1, -1 do if vistas[i] == id then table.remove(vistas, i) end end
-                for i = #vistas_antes, 1, -1 do if vistas_antes[i] == id then table.remove(vistas_antes, i) end end
-                vistas[#vistas + 1] = id
-            end
-            while #vistas > 24 do table.remove(vistas, 1) end
-            guardar_vistas()
-            L("fim da cena " .. table.concat(cena.ids, ","))
-            cena = nil
+            acabou_cena()
         end
         return
     end
     local ids = tocando()
     if not cena then
         if #ids == 0 then return end
-        cena = { ids = ids, desde = agora, dl = coop_dellago_espera and coop_dellago_espera(ids) or nil } -- v117: as cenas do Del Lago esperam sempre
-        L("cena " .. table.concat(ids, ","))
+        nova_cena(ids, agora)
+    elseif #ids > 0 and not cena.espera and not em_comum(cena.ids, ids) and coop_juntos_espera and coop_juntos_espera(ids) then
+        acabou_cena() -- v119: uma cena emendou na outra, e esta tambem espera todos
+        nova_cena(ids, agora)
     elseif #ids > 0 then cena.ids = ids end
     cena.vista_em = agora
     local g = grupo()
@@ -247,7 +265,8 @@ local function passo()
     -- esperar os outros no comeco da cena
     if not cena.liberada and not cena.espera and agora - cena.desde > 0.4 then
         cena.liberada = true
-        local porque = not (op.esperar or g.liga or cena.dl) and "ninguem ligou a espera" or g.n == 0 and "parceiro sem sinal"
+        -- v121: a cena em que o Mendez leva a Ashley termina em game over e toca so no jogo em que ele pegou ela: ninguem vem
+        local porque = em_comum(cena.ids, { 20104 }) and "cena de fim de jogo" or not (op.esperar or g.liga or cena.dl) and "ninguem ligou a espera" or g.n == 0 and "parceiro sem sinal"
             or g.fora == 0 and (g.viram > 0 and "ele ja viu esta cena" or "todos ja estao nela") or nil
         if porque then L("sem esperar: " .. porque)
         else
@@ -258,6 +277,7 @@ local function passo()
         end
     end
     if cena.espera then
+        if cena.jt then cena.dl = coop_juntos_espera(cena.ids, agora - cena.esperando_desde) or cena.dl end
         if g.fora == 0 then continuar(g.n == 0 and "parceiro sem sinal" or g.viram > 0 and "todos chegaram ou ja viram esta cena" or "todos chegaram")
         elseif agora - cena.esperando_desde > (cena.dl or cena.velha and ESPERA_VELHA or ESPERA_MAX) then continuar("passou do tempo de espera")
         elseif agora - (cena.confere or cena.esperando_desde) > 0.4 then
@@ -300,6 +320,16 @@ local ATORES = { [10009]="001800C1", [10010]="001800C1", [10026]="00A6011E 00A60
     [10032]="001602F0 001602F3 001602F5 001602F4 001602F6", [10082]="00440141 007A003C 007A003F", [10110]="00180291", [10111]="00180291",
     [10114]="001601F9", [10117]="004601E2 0044010F", [10120]="001603F7 00160395", [10125]="004401D8 004401D9" }
 local PRESA_MAX = 12 -- segundos presa, com a area pronta e o ator faltando, ate encerrar
+-- v121: o inimigo dela ja morreu no jogo dos outros (nao vai nascer) = 4 s; falta outro ator (o jogo ja carregou tudo e mesmo assim nao toca) = 20 s
+local PRESA_MORTO, PRESA_OUTRO = 4, 20
+-- onde o Leon fica quando a cena acaba (das fases do jogo). So para a cena encerrada sem tocar: quem chegou atrasado entra junto com os outros
+local LUGAR = { [10007]={9.17,0,-12.19}, [10011]={3.91,-0.1,-0.74}, [10026]={60.06,5.5,-157.97}, [10027]={83.49,9.5,-152.74},
+    [10028]={287.4,9.9,-218.9}, [10030]={277.87,9.89,-221.26}, [10034]={34.98,20.95,40.31}, [10041]={298.39,-38.41,54.17},
+    [10046]={140.5,-11.69,40}, [10048]={178.74,0.47,61.53}, [10051]={247.48,50.16,-110.96}, [10060]={39.25,12.13,-70.25},
+    [10066]={66.71,39.13,-269.49}, [10067]={-134.22,62.27,-161.74}, [10073]={-219,31.49,-169.03}, [10093]={180.44,28.49,-185.26},
+    [10125]={149.71,2.79,-214.77}, [10126]={217.25,3.69,-212.59}, [10127]={265.74,7.55,-253.26}, [10136]={174.24,25.53,-171.11},
+    [10138]={76,27,6.35}, [10142]={-117.64,61.51,-136.21}, [10153]={-180.99,10.03,83.32}, [10154]={-189,6.53,91.62},
+    [10155]={-177.31,9.71,59.97} }
 local vigia = { cenas = {}, dito = {} }
 local aviso_cena, aviso_ate = nil, 0
 local function LC(m) L(m); pcall(function() log.info("[coop_cutscene] " .. m) end) end
@@ -326,6 +356,24 @@ local function faltam(ev)
     end)
     if ok then for id in quais:gmatch("%x+") do if not tem[id] then l[#l + 1] = id end end end
     return l
+end
+-- v121: todos estes ja morreram aqui ou no jogo dos outros?
+local function ja_morreram(l)
+    local ok, v = pcall(function()
+        local m
+        if coop_inimigos_jogador then _, m = coop_inimigos_jogador(0) elseif coop_inimigos_parceiro then _, m = coop_inimigos_parceiro() end
+        for _, id in ipairs(l) do if not (m and m[id] and (m[id].g or 0) > 0) then return false end end
+        return #l > 0
+    end)
+    return ok and v
+end
+-- v121: o jogo ja carregou tudo da cena (arquivos, area, figurantes) e so falta alguem dela existir?
+local function carregou(ev)
+    local ok, v = pcall(function()
+        local w = servico("TimelineEventMediator"):call("getWork", ev)
+        return w ~= nil and math.floor(tonumber(w:get_field("_EventPhase")) or 0) == 4 and w:call("isEndLoadZone") == true and w:call("isLoadedPuppet") == true
+    end)
+    return ok and v
 end
 -- a mesma pergunta que o jogo faz antes de tocar: true = toca na hora, false = ia escurecer e esperar
 local function toca_ja(ev)
@@ -403,7 +451,83 @@ pcall(function()
     sdk.hook(t:get_method("onAcceptPlayTimeline"), largou("comecou"), function(r) return r end)
     sdk.hook(t:get_method("end"), largou("terminou"), function(r) return r end)
 end)
+-- ===== v121: ninguem fica sem controle depois de uma cena =====
+-- Ao pedir uma cena o jogo prende o jogador (andar, atirar, pegar itens, camera) e para de carregar areas novas. Quem solta e o fim
+-- completo dela (endClapperboard). O requestEnd sozinho, usado pelo resgate da v99, acendia a tela e NAO soltava: a pessoa via tudo e nao
+-- podia fazer nada ate carregar o save (cabana do Luis, 3 jogadores). Agora o resgate usa o fim completo, e esta rede
+-- confere TODA cena: acabou ha mais de 3 s, nenhuma outra tocando ou pedida, e o jogador continua preso por ela = solta.
+local trancas = {} -- cena pedida -> { w, ev, fim }
+local function presa_por(w) local ok, v = pcall(function() return w:get_field("UnlockParam") end); return ok and v ~= nil end
+local function ainda_toca(w) local ok, v = pcall(function() return w:get_field("_Work"):call("get_IsPlaying") end); return ok and v == true end
+local function capitulo() local ok, v = pcall(function() return math.floor(tonumber(servico("CampaignManager"):call("get_CurrentChapter")) or 0) end); return ok and v or 0 end
+pcall(function()
+    local t = sdk.find_type_definition("chainsaw.ClapperboardMediator.PlayWorkTimeline")
+    sdk.hook(t:get_method("onRequestedPlay"), function(args)
+        pcall(function() local w = sdk.to_managed_object(args[2]); trancas[w:get_address()] = { w = w, ev = w:call("get_CameraID"), em = os.clock() } end)
+    end, function(r) return r end)
+    sdk.hook(t:get_method("end"), function(args)
+        pcall(function()
+            local w = sdk.to_managed_object(args[2])
+            local a, causa = w:get_address(), nil
+            pcall(function() causa = math.floor(tonumber(sdk.to_managed_object(args[3]):get_field("Cause"))) end)
+            if causa == 9 then trancas[a] = nil; return end -- saiu da partida ou carregou um save: o jogo solta tudo sozinho
+            trancas[a] = trancas[a] or { w = w, ev = w:call("get_CameraID") }
+            trancas[a].fim = os.clock()
+        end)
+    end, function(r) return r end)
+end)
+local function soltar_jogador(x)
+    local ok, e = pcall(function() x.w:call("requestUnoccupySystem") end)
+    pcall(function() -- o aviso "tem cena, nao carregue areas" (bit 8)
+        local cm = servico("CampaignManager")
+        local v = math.floor(tonumber(cm:get_field("_EnvLoaderStopLayer")) or 0)
+        if v & 8 == 0 then return end
+        cm:set_field("_EnvLoaderStopLayer", v & ~8)
+        if math.floor(tonumber(cm:get_field("_EnvLoaderStopLayer")) or 0) & 8 ~= 0 then
+            cm:write_dword(cm:get_type_definition():get_field("_EnvLoaderStopLayer"):get_offset_from_base(), v & ~8)
+        end
+    end)
+    LC("cena " .. tostring(x.ev) .. " acabou e o jogador continuava preso: soltei" .. (ok and "" or " (erro: " .. tostring(e):sub(1, 120) .. ")"))
+end
+local function conferir_trancas()
+    local agora, viva = os.clock(), false
+    local ok, tocando = pcall(function() return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true end)
+    if ok and tocando or next(vigia.cenas) then viva = true end
+    local ok2, acabou = pcall(function() return sdk.get_managed_singleton("chainsaw.CharacterManager"):call("get_RequestedGameOver") == true end)
+    if ok2 and acabou then viva = true end -- v121: depois dela vem o game over: o jogador fica mesmo preso, quem solta e o jogo
+    for a, x in pairs(trancas) do
+        if x.fim then if not presa_por(x.w) then trancas[a] = nil elseif ainda_toca(x.w) then viva = true end
+        elseif presa_por(x.w) then viva = true
+        elseif agora - x.em > 30 then trancas[a] = nil end -- pedida e recusada
+    end
+    for a, x in pairs(trancas) do
+        if viva then if x.fim then x.fim = agora end
+        elseif x.fim and agora - x.fim > 3 then trancas[a] = nil; soltar_jogador(x) end
+    end
+end
+-- quem foi levado (F5, "Ir ate") para DENTRO da cabana do Luis sem ter visto a cena: la dentro nada acontece (os inimigos da luta so nascem
+-- depois dela). Vai para a frente da casa, onde a cena comeca; ela mesma leva para dentro. Devolve o lugar, ou nil
+function coop_cena_antes(x, y, z)
+    if not (x > 54 and x < 74 and z > -169 and z < -149.5 and y > 3.5 and y < 13) then return nil end
+    local ok, d = pcall(function()
+        if capitulo() ~= 22200 then return nil end
+        local sf = sdk.get_managed_singleton("chainsaw.ScenarioFlagManager")
+        local parse = sdk.find_type_definition("System.Guid"):get_method("Parse(System.String)")
+        for _, s in ipairs({ "c2aeb8e2-38cc-47c3-8bf0-e9dc1dfb9413", "16cad7eb-0b80-4182-8a31-906196e81198" }) do
+            if sf:call("checkFlag(System.Guid)", parse:call(nil, s)) == true then return nil end
+        end
+        return { x = 53 + x % 2, y = 5.15, z = -145 + z % 2 } -- cada um num ponto
+    end)
+    return ok and d or nil
+end
+
+local levar = nil -- { ev, em, cap }: cena encerrada sem tocar; se o jogo nao levou o Leon para o lugar dela, leva
 local function encerrar(c)
+    -- v121: o fim completo (chama o requestEnd, poe cada um no lugar, solta o jogador e volta a carregar as areas)
+    local ok, e = pcall(function() c.w:call("endClapperboard") end)
+    if LUGAR[c.ev] then levar = { ev = c.ev, em = os.clock(), cap = capitulo() } end
+    if ok then return end
+    LC("cena " .. tostring(c.ev) .. ": o fim completo falhou (" .. tostring(e):sub(1, 120) .. "), usando o simples")
     local m = nil
     for _, x in ipairs(sdk.find_type_definition("chainsaw.ClapperboardMediator"):get_methods()) do
         if x:get_name() == "requestEnd" then
@@ -421,23 +545,41 @@ local function vigiar()
             local ok, e = pcall(function()
                 local f = faltam(c.ev)
                 -- so conta com a area carregada: num carregamento de verdade o inimigo ainda pode nascer
-                if #f == 0 or c.w:call("isAllActiveStage") ~= true or toca_ja(c.ev) then c.presa = nil; return end
+                -- v121: sem inimigo faltando, so conta se o jogo ja carregou tudo (falta outro ator: antes a tela ficava preta para sempre)
+                if c.w:call("isAllActiveStage") ~= true or toca_ja(c.ev) or #f == 0 and not carregou(c.ev) then c.presa = nil; return end
                 c.presa = c.presa or agora
-                if agora - c.presa < PRESA_MAX then return end
+                local max = #f == 0 and PRESA_OUTRO or ja_morreram(f) and PRESA_MORTO or PRESA_MAX
+                if agora - c.presa < max then return end
                 vigia.cenas[a] = nil
-                LC(string.format("cena %s presa ha %d s, falta %s: encerrando", tostring(c.ev), PRESA_MAX, table.concat(f, " ")))
+                LC(string.format("cena %s presa ha %d s, falta %s: encerrando", tostring(c.ev), max, #f > 0 and table.concat(f, " ") or "alguem que nao e inimigo"))
                 encerrar(c)
-                aviso_cena, aviso_ate = TR("Esta cena foi pulada: falta um inimigo dela no seu jogo", "This scene was skipped: one of its enemies is missing in your game"), os.clock() + 7
+                aviso_cena, aviso_ate = #f > 0 and TR("Esta cena foi pulada: falta um inimigo dela no seu jogo", "This scene was skipped: one of its enemies is missing in your game")
+                    or TR("Esta cena foi pulada: falta alguém dela no seu jogo", "This scene was skipped: someone in it is missing in your game"), os.clock() + 7
             end)
             if not ok then vigia.cenas[a] = nil; LC("cena " .. tostring(c.ev) .. ": nao consegui vigiar: " .. tostring(e)) end
         end
     end
 end
 
+-- 1,5 s depois do resgate: longe do lugar da cena (o jogo nao levou)? leva. Na cabana do Luis a porta trancava com a pessoa do lado de fora
+local function conferir_lugar()
+    if os.clock() - levar.em < 1.5 then return end
+    local q, ev, cap = LUGAR[levar.ev], levar.ev, levar.cap
+    levar = nil
+    if capitulo() ~= cap or coop_teleportando and coop_teleportando() then return end -- a cena mudou de capitulo: o jogo ja poe cada um no lugar
+    local p = (coop_eu and coop_eu() or sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPlayerContextRef")):call("get_Position")
+    local d = math.sqrt((p.x - q[1]) ^ 2 + (p.y - q[2]) ^ 2 + (p.z - q[3]) ^ 2)
+    if d > 6 and coop_teleportar then
+        LC(string.format("cena %d: o jogo deixou voce a %.0f m do lugar dela, levando", ev, d))
+        coop_teleportar(q[1], q[2] + 0.05, q[3], "cena " .. ev .. " encerrada sem tocar")
+    end
+end
 re.on_frame(function()
     frame = frame + 1
     if frame % 3 == 0 then pcall(passo) end
     if next(vigia.cenas) then pcall(vigiar) end
+    if frame % 30 == 7 and next(trancas) then pcall(conferir_trancas) end
+    if levar then pcall(conferir_lugar) end
     local tecla = reframework:is_key_down(TECLA)
     if tecla and not tecla_antes and cena and cena.espera and not coop_menu_aberto then continuar("F6") end
     tecla_antes = tecla
@@ -484,6 +626,7 @@ end)
 coop_ao_carregar = coop_ao_carregar or {}
 coop_ao_carregar[#coop_ao_carregar + 1] = function()
     vigia.cenas, vigia.dito, so_dele = {}, {}, nil
+    if not coop_reset_manual then trancas, levar = {}, nil end
     if coop_reset_manual then return end -- v110: botao ou troca de personagem: a historia nao voltou, o que foi visto continua visto
     if cena and cena.espera then continuar("save carregado") end
     cena = nil

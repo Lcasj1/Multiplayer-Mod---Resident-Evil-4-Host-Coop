@@ -181,8 +181,6 @@ local function ler_amigos(quadro)
     for _, J in ipairs(outros()) do
         if J.r and J.r.x then por(J.k, nome_de(J), J.r.x, J.r.y, J.r.z, J.r.r, tonumber(J.r.mz)) end
     end
-    local t = coop_parceiro_teste -- o boneco do teste sozinho
-    if type(t) == "table" and t.x and #l == 0 then por(coop_slot_teste and coop_slot_teste() or 2, TR("Teste", "Test"), t.x, t.y, t.z, nil, mz) end
     for k in pairs(lisos) do if not vistos[k] then lisos[k], info[k] = nil, nil end end
     amigos = l
 end
@@ -265,6 +263,7 @@ local function bola(x, y, r, c) pa[1], pa[2] = x, y; D:add_circle_filled(pa, r, 
 local function tri(x1, y1, x2, y2, x3, y3, c) pa[1], pa[2], pb[1], pb[2], pc[1], pc[2] = x1, y1, x2, y2, x3, y3; D:add_triangle_filled(pa, pb, pc, c) end
 local medidas = {}
 local function texto(s, x, y, c, tam, meio, sombra)
+    local fonte = coop_fonte and coop_fonte(fonte, s) or fonte -- v119: chines
     if fonte then imgui.push_font(fonte, tam) end
     pcall(function()
         if meio then
@@ -383,6 +382,7 @@ local function desenhar_mini(W, H, dt)
     local mg = floor(30 * e)
     local X, Y = mg, H - mg - T
     if op.canto == "me" then Y = floor((H - T) / 2) elseif op.canto == "sd" then X, Y = W - mg - T, mg end
+    coop_mapa_caixa = { x = X, y = Y, t = T, em = os.clock() } -- v119: o chat nao fica por cima
     local f = alfa * op.forca / 100
     local r, k = op.alcance, T / (2 * op.alcance)
     local CX, CY = X + T / 2, Y + T / 2

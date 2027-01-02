@@ -43,6 +43,7 @@ constexpr int kInfoListen = 144, kInfoTheirPop = 168, kInfoRelayPop = 172, kInfo
     X(uint64_t, SteamAPI_ISteamMatchmaking_GetLobbyOwner, (void*, uint64_t)) \
     X(bool, SteamAPI_ISteamMatchmaking_SetLobbyData, (void*, uint64_t, const char*, const char*)) \
     X(const char*, SteamAPI_ISteamMatchmaking_GetLobbyData, (void*, uint64_t, const char*)) \
+    X(bool, SteamAPI_ISteamMatchmaking_RequestLobbyData, (void*, uint64_t)) \
     X(void, SteamAPI_ISteamMatchmaking_SetLobbyMemberData, (void*, uint64_t, const char*, const char*)) \
     X(const char*, SteamAPI_ISteamMatchmaking_GetLobbyMemberData, (void*, uint64_t, uint64_t, const char*)) \
     X(void, SteamAPI_ISteamNetworkingUtils_InitRelayNetworkAccess, (void*)) \
@@ -118,7 +119,10 @@ void on_game_frame() {
 constexpr uint64_t kGame = 2050650;
 constexpr int kChannel = 2740;                      // virtual port only of the mod
 const char* const kLobbyKey = "re4coop";
-const char* const kLobbyVersion = "2p118";          // only the same version gets in
+const char* const kLobbyVersion = "2p121";          // only the same version gets in
+// Anyone in the room can invite through Steam. Who arrives reads here who hosts, instead of trusting Steam's "owner": when the host leaves,
+// Steam hands the room to a guest, and the new one would keep calling someone who does not host. "0" = the host is gone
+const char* const kHostKey = "re4host";
 constexpr int kGuests = 1;
 constexpr int kSendNow = 1 | 4;                     // NoNagle, NoDelay: what cannot go now is dropped, the next packet is newer
 
@@ -142,7 +146,7 @@ struct Link {
     int state = 0, reason = 0, tries = 0; volatile LONG sent = 0; int got = 0;
     bool tried = false;                             // there was already some connection with this one
     bool relay = false;                             // true = only through Steam's servers, without trying the direct way
-    std::string told, step;
+    std::string told, step, name;
 };
 Mutex g_links_lock;                                 // held to change the list or a connection number, and while sending
 std::vector<Link*> g_links;
@@ -151,6 +155,7 @@ uint16_t g_next_number = 0;
 bool g_hosting = false, g_creating = false, g_no_network = false;
 uint64_t g_lobby = 0, g_owner = 0;                  // owner = who hosts, when I am the guest
 uint64_t g_entering = 0;
+uint64_t g_back_to = 0;                             // hosting: the room Steam took me out of. I go back to it, because the invites already sent are for it
 int64_t g_entering_at = 0, g_creating_at = -100000, g_searched_at = 0;
 std::vector<uint64_t> g_to_invite;
 uint32_t g_listen = 0;
@@ -174,7 +179,7 @@ std::string plain(const std::string& s) {
     }
     std::wstring o;
     for (wchar_t c : w) {
-        const bool ok = (c >= ' ' && c < 0x7f) || (c >= 0xa1 && c < 0x300 && c != 0xad) || (c >= 0x370 && c < 0x530) || (c >= 0x1e00 && c < 0x2000)
+        const bool ok = (c >= ' ' && c < 0x7f) || (c >= 0xa1 && c < 0x300 && c != 0xad) || (c >= 0x370 && c < 0x530) || (c >= 0x1e00 && c < 0x2000) || (c >= 0x3041 && c < 0x3100) || (c >= 0x4e00 && c < 0xa000) || (c >= 0xac00 && c < 0xd7a4)
             || (c >= 0x2013 && c < 0x2027) || c == 0x20ac || c == 0x2122;
         const bool space = c == ' ' || (!ok && (c == 0xa0 || c == 0x3000 || (c >= 0x2000 && c <= 0x200a)));
         if (space) { if (!o.empty() && o.back() != ' ') o += L' '; }
@@ -185,7 +190,7 @@ std::string plain(const std::string& s) {
 }
 std::string name_of(uint64_t id) {
     const std::string s = plain(text(api.SteamAPI_ISteamFriends_GetFriendPersonaName(g_friends, id)));
-    return s.empty() ? "#" + std::to_string(id % 10000) : s;
+    return s.empty() || s == "[unknown]" ? "#" + std::to_string(id % 10000) : s; // a friend of a friend: Steam sends the name a little later
 }
 
 // Photos: the game menu cannot open pictures, only draw rectangles. The Steam photo becomes a 32 x 32 grid inside a circle, joining
@@ -287,7 +292,8 @@ void add_link(uint64_t id) {
     if (++g_next_number == 0) g_next_number = 1;
     x->number = g_next_number;
     { Guard g(g_links_lock); g_links.push_back(x); }
-    say({ "parceiro", g_hosting ? "h" : "c", std::to_string(id), std::to_string(x->number), name_of(id) });
+    x->name = name_of(id);
+    say({ "parceiro", g_hosting ? "h" : "c", std::to_string(id), std::to_string(x->number), x->name });
 }
 // The standard ceiling (256 KB/s) is close to what a full scene uses; this only raises the ceiling, it does not send more.
 int options(ConfigValue* o, bool relay_only) {
@@ -366,7 +372,7 @@ void look_after_all(int64_t now) {
 std::string g_my_step, g_exe = "-"; int64_t g_step_at = -10000;
 void steps(int64_t now) {
     if (g_lobby == 0) { g_my_step.clear(); for (Link* y : g_links) y->step.clear(); return; }
-    std::string m = std::string("v118 ") + (g_hosting ? "h" : "c") + " dll:" + g_exe;
+    std::string m = std::string("v121 ") + (g_hosting ? "h" : "c") + " dll:" + g_exe;
     for (Link* y : g_links)
         m += " e" + std::to_string(y->state) + " m" + std::to_string(y->reason) + " n" + std::to_string(y->tries + 1) + (y->relay ? " servidor" : " direto")
             + " env" + (y->sent > 0 ? "1" : "0") + " rec" + (y->got > 0 && now - y->seen < 3000 ? "1" : "0");
@@ -382,7 +388,7 @@ void close_all() {
     g_waiting.clear();
     listen(false);
     if (g_lobby != 0) api.SteamAPI_ISteamMatchmaking_LeaveLobby(g_lobbies, g_lobby);
-    g_lobby = g_owner = g_entering = 0; g_hosting = g_creating = false; g_to_invite.clear();
+    g_lobby = g_owner = g_entering = g_back_to = 0; g_hosting = g_creating = false; g_to_invite.clear();
 }
 bool enter(uint64_t l) {
     if (l == 0 || l == g_lobby || l == g_entering) return false;
@@ -412,6 +418,26 @@ void obey(const Words& p) {
     else if (p[0] == "entrar") take(id);
     else if (p[0] == "fechar") close_all();
 }
+uint64_t host_of(uint64_t l) {
+    const std::string s = text(api.SteamAPI_ISteamMatchmaking_GetLobbyData(g_lobbies, l, kHostKey));
+    return s.empty() ? api.SteamAPI_ISteamMatchmaking_GetLobbyOwner(g_lobbies, l) : number(s);
+}
+uint64_t room_of(uint64_t id) {
+    GamePlayed j{};
+    return api.SteamAPI_ISteamFriends_GetFriendGamePlayed(g_friends, id, &j) && (j.game & 0xFFFFFF) == kGame ? j.lobby : 0;
+}
+// the room of the host I look for. Who was invited by another guest may not be the host's friend: finds the room through a friend who is in it
+uint64_t host_room() {
+    if (const uint64_t l = room_of(g_owner)) return l;
+    const int n = api.SteamAPI_ISteamFriends_GetFriendCount(g_friends, 4);
+    for (int i = 0; i < n; i++) {
+        const uint64_t l = room_of(api.SteamAPI_ISteamFriends_GetFriendByIndex(g_friends, i, 4));
+        if (l == 0) continue;
+        if (text(api.SteamAPI_ISteamMatchmaking_GetLobbyData(g_lobbies, l, kHostKey)) == std::to_string(g_owner)) return l;
+        api.SteamAPI_ISteamMatchmaking_RequestLobbyData(g_lobbies, l); // comes soon; used in the next search
+    }
+    return 0;
+}
 // some events come twice, so dealing with one again must change nothing
 void deal(const Event& e) {
     const Bytes& d = e.data;
@@ -423,6 +449,7 @@ void deal(const Event& e) {
         if (!g_hosting) { api.SteamAPI_ISteamMatchmaking_LeaveLobby(g_lobbies, l); return; }
         g_lobby = l;
         api.SteamAPI_ISteamMatchmaking_SetLobbyData(g_lobbies, l, kLobbyKey, kLobbyVersion);
+        api.SteamAPI_ISteamMatchmaking_SetLobbyData(g_lobbies, l, kHostKey, std::to_string(g_my_id).c_str());
         say({ "sala" });
         send_invites();
     } else if (e.what == kLobbyEnter) { // lobby, permissions (8), locked (12), answer (16)
@@ -434,12 +461,20 @@ void deal(const Event& e) {
         }
         if (l != g_entering) return;
         g_entering = 0;
+        if (g_hosting) { // going back to my own room
+            if (r != 1 || host_of(l) != g_my_id) { if (r == 1) api.SteamAPI_ISteamMatchmaking_LeaveLobby(g_lobbies, l); g_creating_at = -100000; return; } // no longer possible: opens another
+            g_lobby = l; log("voltei para a sala"); say({ "sala" });
+            const int n = api.SteamAPI_ISteamMatchmaking_GetNumLobbyMembers(g_lobbies, l); // who came in while I was out
+            for (int i = 0; i < n; i++) { const uint64_t m = api.SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex(g_lobbies, l, i); if (m != 0 && m != g_my_id) add_link(m); }
+            send_invites();
+            return;
+        }
         if (r != 1) { say({ "falhou", r == 4 ? "cheia" : r == 2 ? "sumiu" : "entrar" }); return; }
-        const uint64_t owner = api.SteamAPI_ISteamMatchmaking_GetLobbyOwner(g_lobbies, l);
+        const uint64_t owner = host_of(l);
         const std::string version = text(api.SteamAPI_ISteamMatchmaking_GetLobbyData(g_lobbies, l, kLobbyKey));
-        if (owner == g_my_id || version != kLobbyVersion) {
-            api.SteamAPI_ISteamMatchmaking_LeaveLobby(g_lobbies, l); g_owner = 0;
-            say({ "falhou", owner == g_my_id ? "sumiu" : version.compare(0, 2, "4p") == 0 ? "outra4p" : "outra" });
+        if (owner == g_my_id || owner == 0 || version != kLobbyVersion) {
+            api.SteamAPI_ISteamMatchmaking_LeaveLobby(g_lobbies, l); if (owner != 0) g_owner = 0; // the host has just left: keep looking for the new room
+            say({ "falhou", version == kLobbyVersion ? "sumiu" : version.compare(0, 2, "4p") == 0 ? "outra4p" : "outra" });
             return;
         }
         g_lobby = l; g_owner = owner;
@@ -467,27 +502,39 @@ void deal(const Event& e) {
 
 // what settles itself: a room that fell, a partner who left, the host's game opened again
 void check(int64_t now) {
-    if (g_lobby != 0 && api.SteamAPI_ISteamMatchmaking_GetNumLobbyMembers(g_lobbies, g_lobby) == 0) { g_lobby = 0; log("a sala caiu"); }
-    if (g_entering != 0 && now - g_entering_at > 20000) { g_entering = 0; say({ "falhou", "entrar" }); }
+    if (g_lobby != 0 && api.SteamAPI_ISteamMatchmaking_GetNumLobbyMembers(g_lobbies, g_lobby) == 0) { if (g_hosting) g_back_to = g_lobby; g_lobby = 0; log("a sala caiu"); }
+    if (g_entering != 0 && now - g_entering_at > 20000) { g_entering = 0; if (g_hosting) g_creating_at = -100000; else say({ "falhou", "entrar" }); }
     if (g_creating && now - g_creating_at > 20000) { g_creating = false; say({ "falhou", "criar" }); }
     const bool off = !api.SteamAPI_ISteamUser_BLoggedOn(g_user);
     if (off != g_no_network) { g_no_network = off; say({ "offline", off ? "1" : "0" }); }
-    if (g_hosting && g_lobby == 0 && !g_creating && now - g_creating_at > 5000 && api.SteamAPI_ISteamUser_BLoggedOn(g_user)) {
-        g_creating = true; g_creating_at = now;
+    if (g_hosting && g_lobby == 0 && g_entering == 0 && !g_creating && now - g_creating_at > 5000 && api.SteamAPI_ISteamUser_BLoggedOn(g_user)) {
+        g_creating_at = now;
+        if (g_back_to != 0) { g_entering = g_back_to; g_back_to = 0; g_entering_at = now; api.SteamAPI_ISteamMatchmaking_JoinLobby(g_lobbies, g_entering); return; }
+        g_creating = true;
         api.SteamAPI_ISteamMatchmaking_CreateLobby(g_lobbies, 1, kGuests + 1); // 1 = friends only
     }
     // out of the room but with data arriving, the game goes on (Steam maintenance drops the room, not the connection)
     for (int i = (int)g_links.size() - 1; i >= 0; i--) {
         Link* x = g_links[i];
+        const std::string name = name_of(x->id); if (name != x->name) { x->name = name; say({ "nome", std::to_string(x->id), name }); }
         if (now - std::max(x->seen, x->joined) <= 10000 || in_room(x->id)) continue;
         say({ "saiu", std::to_string(x->id), g_hosting && !x->tried && x->step.empty() ? "1" : "0" });
         drop(x);
-        if (!g_hosting && g_lobby != 0) { api.SteamAPI_ISteamMatchmaking_LeaveLobby(g_lobbies, g_lobby); g_lobby = 0; }
+        if (!g_hosting && g_lobby != 0) { api.SteamAPI_ISteamMatchmaking_SetLobbyData(g_lobbies, g_lobby, kHostKey, "0"); api.SteamAPI_ISteamMatchmaking_LeaveLobby(g_lobbies, g_lobby); g_lobby = 0; }
+    }
+    // the game goes on but the Steam room changed (maintenance): moves to the host's one without dropping the connection, so invites from here work again
+    if (g_owner != 0 && !g_hosting && !g_links.empty() && g_entering == 0 && now - g_searched_at > 3000 && (g_lobby == 0 || !in_room(g_owner))) {
+        g_searched_at = now;
+        const uint64_t l = host_room();
+        if (l != 0 && l != g_lobby) {
+            if (g_lobby != 0) api.SteamAPI_ISteamMatchmaking_LeaveLobby(g_lobbies, g_lobby);
+            g_lobby = 0; g_entering = l; g_entering_at = now; log("mudando de sala");
+            api.SteamAPI_ISteamMatchmaking_JoinLobby(g_lobbies, l);
+        }
     }
     if (g_owner != 0 && !g_hosting && g_lobby == 0 && g_entering == 0 && g_links.empty() && now - g_searched_at > 3000) {
         g_searched_at = now;
-        GamePlayed j{};
-        if (api.SteamAPI_ISteamFriends_GetFriendGamePlayed(g_friends, g_owner, &j) && (j.game & 0xFFFFFF) == kGame && j.lobby != 0) enter(j.lobby);
+        if (const uint64_t l = host_room()) enter(l);
     }
 }
 // friends online: 3 = with a room open in RE4, 2 = in RE4, 1 = online
@@ -647,7 +694,8 @@ std::string hear(const Words& w, int64_t now) {
     } else if (k == "falhou") {
         if (g_joining || g_role == "h") g_fail = w[1]; // the automatic return tries again without a warning
         g_joining = false; note("Steam: falhou " + w[1]);
-    } else if (k == "convite") { g_invite_room = w[1]; g_invite_from = w[2]; }
+    } else if (k == "nome") { if (p) p->name = w[2]; }
+    else if (k == "convite") { g_invite_room = w[1]; g_invite_from = w[2]; }
     else if (k == "enviado") { g_last = w[1] + ":ok"; note("Steam: convite enviado"); }
     else if (k == "naoenviado") { g_last = w[1] + ":nao"; note("Steam: convite nao saiu"); }
     else if (k == "amigos") g_friend_list = w[1];

@@ -151,18 +151,15 @@ function AC.arquivos(x) -- malha e material, sem o final
 end
 function AC.salvar() pcall(json.dump_file, "coop/troca.json", { id = escolhido, r = roupa, a = AC.qual }) end
 
+-- quem guarda e devolve os arquivos e o coop_0_pecas.lua; aqui fica so o que ja foi pedido (cache_res = {} pede tudo de novo)
+local renovada = {}
 local function recurso(caminho, tipo)
-    if cache_res[caminho] then return cache_res[caminho] end
-    local ok, h = pcall(function()
-        local r = sdk.create_resource(tipo, caminho)
-        if not r then return nil end
-        r = r:add_ref()
-        local hh = r:create_holder(tipo .. "Holder")
-        return hh and hh:add_ref()
-    end)
-    if ok and h then cache_res[caminho] = h; return h end
+    local h = coop_arquivo(caminho, tipo, not cache_res[caminho])
+    if h then cache_res[caminho] = true; return h end
     return nil
 end
+-- v119: o arquivo voltou para o jogo: a roupa que o usa e montada como da primeira vez quando for escolhida de novo
+coop_ao_soltar_arquivo[#coop_ao_soltar_arquivo + 1] = function(caminho) if cache_res[caminho] then cache_res[caminho] = nil; renovada = {} end end
 
 local mk_fld = sdk.find_type_definition("via.GameObject"):get_method("create(System.String, via.Folder)")
 
@@ -204,9 +201,11 @@ local function peca_nossa(go, p)
     if not p:find(PASTA_LEON, 1, true) or go:call("get_Name") ~= "body" then return false end
     return go:call("get_Transform"):call("get_SameJointsConstraint") == false
 end
+local ref_go = nil -- malha escondida do Leon, para medir a altura do quadril (calcular_escala)
 local function enderecos_criadas()
     local s = {}
     for _, c in ipairs(criadas) do s[c.end_go] = true end
+    if ref_go then s[ref_go:get_address()] = true end
     return s
 end
 -- v111: o que nao esta aqui some sozinho (coop_0_pecas.lua)
@@ -408,6 +407,7 @@ local function montar(pers, corpo, pasta)
                 m:call("setMesh", h)
                 local mt = recurso(base_mat .. ".mdf2", "via.render.MeshMaterialResource")
                 if mt then m:call("set_Material", mt) end
+                coop_peca_usa(go, base .. ".mesh"); coop_peca_usa(go, base_mat .. ".mdf2")
                 local t = go:call("get_Transform")
                 if nome == "body" then
                     -- corpo novo: filho do Leon, sem copiar o tamanho dos ossos dele (senao fica esticado)
@@ -449,6 +449,7 @@ local function montar(pers, corpo, pasta)
             m:call(".ctor()")
             m:call("setMesh", h)
             m:call("set_Material", mt)
+            coop_peca_usa(go, cm .. ".mesh"); coop_peca_usa(go, cmt .. ".mdf2")
             local t = go:call("get_Transform")
             t:call("set_Parent", tr_corpo_novo)
             t:call("set_SameJointsConstraint", true)
@@ -554,7 +555,6 @@ end
 
 -- escala do quadril: corpo novo / Leon (os dois na pose de fabrica)
 local escala = nil
-local ref_go = nil
 local function calcular_escala(pasta, tr_leon)
     if escala or not corpo_novo or not corpo_novo.pares then return end
     local hip_novo = nil
@@ -576,6 +576,7 @@ local function calcular_escala(pasta, tr_leon)
             local m = go:call("createComponent(System.Type)", sdk.typeof("via.render.Mesh")):add_ref()
             m:call(".ctor()")
             m:call("setMesh", recurso(leon_quadril_ref, "via.render.MeshResource"))
+            coop_peca_usa(go, leon_quadril_ref)
             ref_go = go
         end)
         return
@@ -735,6 +736,87 @@ local function cada_item(tr, fn)
         f = prox
     end
 end
+-- v121: o laser. Em quatro armas (SG-09 R, Punisher, Killer7 e Sentinel Nine) o comeco do laser nao fica preso na arma: em todo quadro o jogo
+-- o poe na MAO DO LEON (LaserSightController.updateLaser: junta R_Hand + 6 cm para cima e 7 para a frente). Com a Ashley, a Ada e a Hunnigan
+-- a arma desce ate a mao delas e o laser ficava no ar, la em cima. Aqui ele anda o mesmo que a arma andou e volta a apontar para o mesmo
+-- ponto. As outras armas tem o laser preso nelas: o comeco ja anda junto. O tiro nao muda.
+local LASER = { cfg = {}, sem = {}, erros = 0 }
+function LASER.config(c, nome) -- a tabela do jogo para esta arma: junta do Leon e distancia ate ela. false = o laser e preso na arma
+    local x = LASER.cfg[nome]
+    if x and (x.junta or frame - x.em < 300 and frame >= x.em) then return x.junta and x end
+    if LASER.campo == nil then
+        LASER.campo = false
+        for _, f in ipairs(sdk.find_type_definition("chainsaw.LaserSightController"):get_fields()) do
+            if not f:is_static() and f:get_type():get_full_name():find("PlayerLaserSightControllerUserData.WeaponSettings", 1, true) then LASER.campo = f end
+        end
+        if not LASER.campo then L("laser: a tabela das armas nao foi achada") end
+    end
+    x = { em = frame }; LASER.cfg[nome] = x
+    local s = LASER.campo and LASER.campo:get_data(c)
+    if not s then return false end
+    local o = s:call("get_OffsetFromPLRoot")
+    x.junta, x.x, x.y, x.z = s:call("get_FollowJoint"), o.x, o.y, o.z
+    return x.junta and x
+end
+-- a = endereco da arma; dx, dy, dz = quanto ela andou, no mundo
+function LASER.seguir(go, t, a, nome, dx, dy, dz)
+    if LASER.erros >= 3 then return end
+    local q = LASER.sem[a]
+    if q and frame - q < 60 and frame >= q then return end
+    local f, g = t:call("get_Child"), nil
+    while f do
+        g = f:call("get_GameObject")
+        if g and g:call("get_Name") == "LaserSight" then break end
+        f = f:call("get_Next")
+    end
+    LASER.tipo = LASER.tipo or sdk.typeof("chainsaw.LaserSightController")
+    local c = f and g:call("getComponent(System.Type)", LASER.tipo)
+    local x = c and LASER.config(c, nome)
+    if not c then
+        if q == nil then LASER.n = (LASER.n or 0) + 1; if LASER.n > 200 then LASER.sem, LASER.n = {}, 1 end end
+        LASER.sem[a] = frame
+        return
+    end
+    if not g:call("get_DrawSelf") then return end
+    local par = x and corpo_novo.por_nome[x.junta]
+    local arma = go:call("getComponent(System.Type)", sdk.typeof("chainsaw.Gun"))
+    if x and not par or not arma then return end
+    local era, fim = f:call("get_Position"), arma:call("get_LaserSightTipPosition")
+    local linha, luz = c:call("get_Line"), c:call("get_Light")
+    local tl = linha and linha:call("get_Transform")
+    local r, px, py, pz
+    if x then
+        local p = par[1]:call("get_Position")
+        r = par[1]:call("get_Rotation")
+        local ox, oy, oz = girar_inverso({ x = -r.x, y = -r.y, z = -r.z, w = r.w }, x.x, x.y, x.z)
+        px, py, pz = p.x + ox + dx, p.y + oy + dy, p.z + oz + dz
+    else -- laser preso na arma: o comeco ja esta certo. So se a linha andou junto com a arma e saiu do ponto mirado, aponta de novo
+        local e = tl and tl:call("get_Position")
+        if not e or math.abs(e.x - fim.x) + math.abs(e.y - fim.y) + math.abs(e.z - fim.z) < 0.005 then return end
+        r, px, py, pz = f:call("get_Rotation"), era.x, era.y, era.z
+    end
+    local vx, vy, vz = fim.x - px, fim.y - py, fim.z - pz
+    local d = math.sqrt(vx * vx + vy * vy + vz * vz)
+    if not (d > 0.05 and d < 1000) then return end
+    local d0 = math.sqrt((fim.x - era.x) ^ 2 + (fim.y - era.y) ^ 2 + (fim.z - era.z) ^ 2)
+    f:call("set_Position", Vector3f.new(px, py, pz))
+    -- o giro, pela mesma conta do jogo: para os lados e depois para cima
+    local giro, cima = math.atan(vx, vz) / 2, -math.asin(math.max(-1, math.min(1, vy / d))) / 2
+    local sg, cg, sc, cc = math.sin(giro), math.cos(giro), math.sin(cima), math.cos(cima)
+    r.x, r.y, r.z, r.w = cg * sc, sg * cc, -sg * sc, cg * cc
+    f:call("set_Rotation", r)
+    -- a linha e o ponto ficam onde o laser bate; a linha vem de la ate a arma
+    if tl then
+        tl:call("set_Position", Vector3f.new(fim.x, fim.y, fim.z))
+        if d0 > 0.05 then
+            local s = tl:call("get_LocalScale")
+            s.z = s.z * d / d0
+            tl:call("set_LocalScale", s)
+        end
+    end
+    local tp = luz and luz:call("get_Transform")
+    if tp then tp:call("set_Position", Vector3f.new(fim.x, fim.y, fim.z)) end
+end
 local function ajustar_itens(tr_leon, na_luneta)
     local agora = { 0, 0, 0 }
     local minhas = enderecos_criadas()
@@ -806,6 +888,11 @@ local function ajustar_itens(tr_leon, na_luneta)
         if pj == "R_Wep" then agora = { lp.x - b.x, lp.y - b.y, lp.z - b.z } end
         lr.x, lr.y, lr.z, lr.w = b.r[1], b.r[2], b.r[3], b.r[4]
         t:call("set_LocalRotation", lr)
+        if ref ~= par and b.nome and b.nome:find("^wp") then -- v121: a arma esta na mao
+            local mx, my, mz = girar_inverso({ x = -lw.x, y = -lw.y, z = -lw.z, w = lw.w }, lp.x - b.x, lp.y - b.y, lp.z - b.z)
+            local ok, e = pcall(LASER.seguir, go, t, a, b.nome, mx, my, mz)
+            if not ok then LASER.erros = LASER.erros + 1; L("laser: " .. tostring(e)) end
+        end
         b.px, b.py, b.pz = lp.x, lp.y, lp.z
         if MAO_DO_ENCAIXE[pj] then -- os ultimos 3000 quadros
             b.postos = b.postos or {}
@@ -851,34 +938,7 @@ end
 local Q_ID = { 0, 0, 0, 1 }
 -- v112: quanto do movimento de agora foi feito para o proprio personagem (coop_movimentos): esse vai direto, sem conversao de esqueleto
 local nativo = 0
-local rot_base -- a rotacao da junta sem a pose do pescoco
 local function rot_novo(p, q)
-    local x, y, z, w = rot_base(p, q)
-    local s = coop_pescoco -- v117: { w = peso, r = { junta -> giro } } enquanto o HUNK quebra um pescoco (coop_pescoco.lua)
-    local r = s and montado_para == "hunk" and s.r[p[6]]
-    if not r then return x, y, z, w end
-    local a, b = 1 - s.w, s.w
-    if x * r[1] + y * r[2] + z * r[3] + w * r[4] < 0 then b = -b end
-    x, y, z, w = x * a + r[1] * b, y * a + r[2] * b, z * a + r[3] * b, w * a + r[4] * b
-    local t = math.sqrt(x * x + y * y + z * z + w * w)
-    if t < 1e-6 then return r[1], r[2], r[3], r[4] end
-    return x / t, y / t, z / t, w / t
-end
-local function lugar_quadril(par, x, y, z) -- o quadril vai para perto do inimigo, so na aparencia
-    local s = coop_pescoco
-    if not s or montado_para ~= "hunk" then return x, y, z end
-    local pai = par[2]:call("get_Parent")
-    local q = (pai or corpo_novo.tr):call("get_Rotation")
-    local ox, oz, oy = s.dx, s.dz, 0
-    if q then -- do mundo para o lado do pai do quadril
-        local ax, ay, az = -q.x, -q.y, -q.z
-        local tx, ty, tz = 2 * (ay * oz), 2 * (az * ox - ax * oz), 2 * (-ay * ox)
-        ox, oy, oz = ox + q.w * tx + ay * tz - az * ty, q.w * ty + az * tx - ax * tz, oz + q.w * tz + ax * ty - ay * tx
-    end
-    local b = s.w
-    return x + (s.hip[1] + ox - x) * b, y + (s.hip[2] + oy - y) * b, z + (s.hip[3] + oz - z) * b
-end
-rot_base = function(p, q)
     local o, op = p[7], p[8]
     if not o or nativo >= 1 then return q.x, q.y, q.z, q.w end
     if troca_op.braco_leon then
@@ -1235,7 +1295,6 @@ local function girar_juntas(pares, k, rapido)
             local v = p[1]:call("get_LocalPosition")
             p.hx, p.hy, p.hz = v.x, v.y, v.z
             v.x, v.y, v.z = v.x * k, v.y * k, v.z * k
-            if coop_pescoco then v.x, v.y, v.z = lugar_quadril(p, v.x, v.y, v.z) end
             p[2]:call("set_LocalPosition", v)
         end
     end
@@ -1307,7 +1366,7 @@ local function copiar_pose(com_itens)
             if pn["L_UpperArm"] then pn["L_UpperArm"][11] = nil end
         end
         local okm, em = true, nil
-        if coop_pescoco and montado_para == "hunk" and coop_pescoco.w > 0.3 then limpar_apoio() -- as maos estao na cabeca do inimigo
+        if coop_pescoco and montado_para == "hunk" and coop_pescoco.w > 0.3 then limpar_apoio() -- as maos estao no inimigo (coop_pescoco.lua)
         else okm, em = pcall(maos_na_arma, abriu, corpo) end
         if not okm then
             limpar_apoio()
@@ -1321,6 +1380,9 @@ re.on_pre_application_entry("LateUpdateBehavior", function() copiar_pose(false) 
 re.on_pre_application_entry("PrepareRendering", function() copiar_pose(true) end)
 
 -- para o parceiro: troca as posicoes das juntas do pacote pelas do corpo novo (mesma ordem das juntas do Leon)
+-- v121: menos o encaixe da arma (R_Wep e L_Wep). O da Ashley, da Ada e da Hunnigan fica 8,5 cm fora do lugar do do Leon (o dos homens e igual),
+-- e a arma que vai no pacote tem o lugar dela em relacao ao encaixe do LEON: no boneco ela aparecia 8,5 cm fora da mao. Vai o dele, tambem com o
+-- movimento que o jogo der a ele. Na sua tela ja era assim (MAO_DO_ENCAIXE: a arma segue a mao).
 local function r3(v) return math.floor(v * 1000 + 0.5) / 1000 end
 local function jp_novo()
     local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
@@ -1332,7 +1394,8 @@ local function jp_novo()
         for i = 1, #lidas // 3 do
             local par, b = corpo_novo and corpo_novo.por_indice and corpo_novo.por_indice[i], i * 3 - 3
             local x, y, z = lidas[b + 1], lidas[b + 2], lidas[b + 3]
-            if par and not par[3] then x, y, z = par[4][1], par[4][2], par[4][3] elseif par then x, y, z = lugar_quadril(par, x * k, y * k, z * k) end
+            if par and MAO_DO_ENCAIXE[par[6]] then -- v121: fica o do Leon
+            elseif par and not par[3] then x, y, z = par[4][1], par[4][2], par[4][3] elseif par then x, y, z = x * k, y * k, z * k end
             jp[b + 1], jp[b + 2], jp[b + 3] = r3(x), r3(y), r3(z)
         end
         return jp
@@ -1340,12 +1403,12 @@ local function jp_novo()
     for i, j in ipairs(tr:call("get_Joints"):get_elements()) do
         local par = corpo_novo and corpo_novo.por_indice and corpo_novo.por_indice[i]
         local x, y, z
-        if par and not par[3] then
+        if par and not par[3] and not MAO_DO_ENCAIXE[par[6]] then
             x, y, z = par[4][1], par[4][2], par[4][3]
         else
             local v = j:call("get_LocalPosition")
             x, y, z = v.x, v.y, v.z
-            if par then x, y, z = lugar_quadril(par, x * k, y * k, z * k) end
+            if par and par[3] then x, y, z = x * k, y * k, z * k end
         end
         jp[#jp + 1] = r3(x); jp[#jp + 1] = r3(y); jp[#jp + 1] = r3(z)
     end
@@ -1394,7 +1457,13 @@ meu_pv = function(tr)
         for _, b in pairs(itens_base) do if b.nome and b.visto then base_por_nome[b.nome] = b end end
         for _, p in ipairs(l) do
             local b = not p.pai and not p.s and base_por_nome[p.n]
-            if b and p.lp then p.lp = { b.x, b.y, b.z } end
+            if b and p.lp then
+                p.lp = { b.x, b.y, b.z }
+                if MAO_DO_ENCAIXE[b.pj] then -- v121: o ajuste fino X/Y/Z do F10 vale no boneco tambem (a mao de apoio ja ia com ele)
+                    local ax, ay, az = ajuste_de(montado_para)
+                    p.lp[1], p.lp[2], p.lp[3] = b.x + ax, b.y + ay, b.z + az
+                end
+            end
         end
         for _, c in ipairs(criadas) do
             if c.n ~= "body" then
@@ -1535,7 +1604,7 @@ end
 -- 17:09:29 marrom, Reset scripts 17:09:49, certa). Agora o mod faz isso sozinho: monta de novo 2, 6 e 15 s depois de o personagem
 -- aparecer, com os arquivos pedidos outra vez, como no Reset scripts. Cada vez custa uns 3 ms e nada pisca.
 -- v114: uma vez so, 4 s depois (a segunda so quando o disco demorou a ler). Roupa que ja foi renovada nesta sessao nao precisa outra vez.
-local RENOVAR, renovada = { 4, 15 }, {}
+local RENOVAR = { 4, 15 }
 function AC.chave() local x = AC.atual(); return chave_escolha() .. (x and "/" .. x.id or "") end
 local function apareceu()
     if not todas_prontas() then return false end
@@ -1729,14 +1798,22 @@ function coop_troca_atual() return nome_pessoa() end
 local pc_dele = nil
 -- o parceiro recebe o nome do personagem para a placa
 coop_extras = coop_extras or {}
+-- v121: jogando com outro personagem do proprio jogo: quem e, pela malha do corpo
+AC.DO_JOGO = { cha0 = "Leon", cha1 = "Ashley", cha2 = "Ada", cha3 = "Luis", cha6 = "Wesker", cha8 = "Ada", chb7 = "Krauser", chi1 = "Luis", chi2 = "Krauser", chi3 = "HUNK", chi5 = "Wesker", chj0 = "Wesker" }
+function AC.do_jogo()
+    for _, p in ipairs(coop_meu_visual or {}) do if p.n == "body" then return AC.DO_JOGO[p.m:match("/(ch%w%d)%d+_%d%d[%w_]*%.mesh$") or ""] or "Leon" end end
+    return "Leon"
+end
 coop_extras.pc = function()
     if not jogador_leon and jogador_nome then return jogador_nome end -- v72: na parte da Ashley a placa diz Ashley
+    if not jogador_leon then return AC.do_jogo() end -- v121: dizia Leon em cima da Ada do proprio jogo
     return nome_pessoa()
 end
 -- v114: trocando de personagem ou de roupa agora (o novo ainda nao esta inteiro na tela)
 coop_extras.tm = function()
     if not jogador_leon then return nil end
-    if troca_do_zero or troca_v.refazer and not falhou[chave_escolha()] then return 1 end
+    -- v121: de volta ao Leon do jogo nao ha o que montar: o aviso ficava ligado para sempre, e o amigo via o personagem de antes parado por 4 s
+    if troca_do_zero or troca_v.refazer and not sem_troca() and not falhou[chave_escolha()] then return 1 end
     if montado_para and not (troca_v.ok and corpo_novo and corpo_novo.pares and escala) then return 1 end
 end
 coop_extras.pci = function() if jogador_leon and POR_ID[escolhido].roupas then return chave_escolha() end end -- v111: qual roupa, quando ha mais de uma

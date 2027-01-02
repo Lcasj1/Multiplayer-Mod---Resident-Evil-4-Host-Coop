@@ -24,7 +24,6 @@ pcall(function()
     if type(c.nome) == "string" then nome_manual = c.nome end
     if type(c.apelidos) == "table" then for n, v in pairs(c.apelidos) do if type(n) == "string" and type(v) == "string" then coop_apelidos[n] = v end end end
     if c.colisao ~= nil then coop_colisao = c.colisao end
-    if c.depurar ~= nil then coop_depurar = c.depurar end -- v56: textos de teste
     if c.roupa_minha2 ~= nil then coop_roupa_minha = c.roupa_minha2 end -- v57: chave nova, o padrao mudou
     coop_idioma = (COOP_IDIOMA_VALE and COOP_IDIOMA_VALE[c.idioma]) and c.idioma or ((c.idioma == "en") and "en" or "pt")
     if c.previsao ~= nil then coop_previsao = c.previsao end -- v74: prever o movimento dos outros
@@ -46,7 +45,7 @@ pcall(function()
 end)
 if coop_idioma == nil then coop_idioma = "en" end
 coop_colisao = coop_colisao or false
-coop_depurar = coop_depurar or false; coop_hud_limpo = not coop_depurar
+coop_hud_limpo = true -- v121: o botao "Mostrar textos de teste" saiu; os registros em arquivo continuam
 if coop_roupa_minha == nil then coop_roupa_minha = false end
 
 -- corta em n letras sem partir um acento no meio (cada letra acentuada ocupa 2 bytes)
@@ -85,7 +84,7 @@ aplicar_nome()
 
 local function salvar_menu()
     pcall(json.dump_file, "coop/menu.json", { ip = ip_digitado, nome = nome_manual, apelidos = next(coop_apelidos) and coop_apelidos or nil,
-        colisao = coop_colisao, depurar = coop_depurar, roupa_minha2 = coop_roupa_minha, idioma = coop_idioma, previsao = coop_previsao,
+        colisao = coop_colisao, roupa_minha2 = coop_roupa_minha, idioma = coop_idioma, previsao = coop_previsao,
         ultimo_ip = op.ultimo_ip, nome_steam = op.steam, menu_cor = op.cor, menu_tam = op.tam, menu_opac = op.opac, menu_mouse = op.mouse,
         hud_linha = coop_hud_linha, sons_parceiro = coop_sons_parceiro, placa = coop_placa_op })
 end
@@ -128,8 +127,9 @@ local function linha(x1, y1, x2, y2, cor, esp) if D then D:add_line({ x1, y1 }, 
 local function tri(x1, y1, x2, y2, x3, y3, cor) if D then D:add_triangle_filled({ x1, y1 }, { x2, y2 }, { x3, y3 }, cor) else draw.filled_quad(x1, y1, x2, y2, x3, y3, x3, y3, cor) end end
 
 -- texto: forte (negrito) ou medio, no tamanho pedido (ja com a escala do menu)
-local function com_fonte(forte, tam, fn)
+local function com_fonte(forte, tam, fn, s)
     local f = forte and F_FORTE or F_MEDIA
+    if coop_fonte then f = coop_fonte(f, s) end -- v119: chines
     if f then imgui.push_font(f, tam) end
     local ok, a, b = pcall(fn)
     if f then imgui.pop_font() end
@@ -140,7 +140,7 @@ local function medir(s, tam, forte)
     local k = (forte and "f" or "m") .. math.floor(tam * 10) .. s
     local v = medidas[k]
     if not v then
-        local w, h = com_fonte(forte, tam, function() local t = imgui.calc_text_size(s); return t.x, t.y end)
+        local w, h = com_fonte(forte, tam, function() local t = imgui.calc_text_size(s); return t.x, t.y end, s)
         v = { w or #s * tam * 0.5, h or tam }
         medidas[k] = v
     end
@@ -150,7 +150,7 @@ local function escrever(s, x, y, cor, tam, forte)
     com_fonte(forte, tam, function()
         x, y = math.floor(x + 0.5), math.floor(y + 0.5)
         if D then D:add_text({ x, y }, cor, s) else draw.text(s, x, y, cor) end
-    end)
+    end, s)
 end
 -- escreve encolhendo o texto se ele nao couber na largura (idiomas com palavras mais longas)
 local function caber(s, x, y, cor, tam, larg, forte)
@@ -166,6 +166,10 @@ local quebras = {}
 local function quebrar(s, larg, tam, forte)
     local k = math.floor(larg) .. "|" .. math.floor(tam * 10) .. "|" .. s
     if quebras[k] then return quebras[k] end
+    if coop_quebrar and coop_tem_cjk(s) then -- v119: chines nao tem espacos
+        quebras[k] = coop_quebrar(s, larg, function(t) return (medir(t, tam, forte)) end)
+        return quebras[k]
+    end
     local l, atual = {}, ""
     for p in s:gmatch("%S+") do
         local t = atual == "" and p or (atual .. " " .. p)
@@ -224,7 +228,7 @@ local function ler_mouse(LW, LH)
 end
 
 -- comandos do jogo parados com o menu aberto (e ate soltar o botao depois de fechar, para o clique no X nao atirar)
-local function bloqueando() return aberto or os.clock() < soltar_ate end
+local function bloqueando() return aberto or os.clock() < soltar_ate or os.clock() < (coop_chat_ate or 0) end -- v119: o chat tambem
 pcall(function()
     local t = sdk.find_type_definition("share.hid.KeyAssign")
     for _, m in ipairs(t:get_methods()) do
@@ -561,6 +565,12 @@ end
 
 -- sala cheia, versoes diferentes, ou o jogo aberto ainda com os scripts de outra versao
 local function aviso_versao()
+    if coop_refw_velho then
+        cartao("refw_velho", TR("REFramework antigo", "Old REFramework"), function()
+            info(TR("O REFramework deste PC é antigo e pode fechar o jogo. Use o que vem com o mod.", "The REFramework on this PC is old and can close the game. Use the one that comes with the mod."), AMARELO)
+            info(tostring(coop_refw_txt))
+        end)
+    end
     local minha = coop_versao
     if exe_aberto() and tonumber(st.versao) and minha and tonumber(st.versao) ~= minha then
         cartao("ver_exe", TR("Reabra o jogo", "Restart the game"), function()
@@ -773,6 +783,10 @@ local function cartao_steam()
                 info(TR("Conectado pela Steam com ", "Connected through Steam with ") .. a.n .. ".", VERDE)
                 if a.rota == "direta" then info(TR("Caminho: direto entre os dois PCs.", "Route: direct between the two PCs."))
                 elseif a.rota and a.rota ~= "" then info(TR("Caminho: servidor da Steam em ", "Route: Steam server in ") .. a.rota .. ".") end
+                if n_ligados() < 4 then -- v120: quem entrou tambem convida, pela propria Steam
+                    info(TR("Para chamar um amigo para esta mesma sala: abra a lista de amigos da Steam, clique com o botão direito nele e convide para o jogo.",
+                        "To bring a friend into this same room: open the Steam friends list, right-click your friend and invite them to the game."))
+                end
             else
                 if not a and sv.pq == "saiu" then
                     info(TR("Quem hospedava saiu da sala ou fechou o jogo.", "The host left the room or closed the game."), AMARELO)
@@ -964,6 +978,7 @@ local function aba_parceiro()
     end
     if n == 0 then cartao("par_nada", TR("Jogadores", "Players"), function() info(TR("Ninguém na fase com você agora.", "Nobody is in the level with you right now.")) end) end
     if coop_largar_menu then coop_largar_menu(U) end -- v115
+    if coop_chat_menu then coop_chat_menu(U) end -- v119
     cartao("par_placa", TR("Nome em cima da cabeça", "Name above their head"), function()
         local o = coop_placa_op
         local m, v = chave("pl1", TR("Mostrar o nome", "Show the name"), nil, o.mostrar); if m then o.mostrar = v; salvar_menu() end
@@ -1101,6 +1116,9 @@ local function aba_tela()
         for i, x in ipairs(COOP_IDIOMAS or { { "pt", "Português" }, { "en", "English" } }) do l[i] = { x[1], x[2], x[1] == coop_idioma and "marcado" or nil } end
         local c = botoes(l, 4, 32)
         if c and c ~= coop_idioma then coop_idioma = c; medidas, quebras = {}, {}; salvar_menu() end
+        if coop_idioma == "zh" and coop_tem_chines and not coop_tem_chines() then -- v119: REFramework de antes de marco de 2025
+            info("This REFramework is too old to show Chinese letters. Update REFramework.", AMARELO)
+        end
     end)
     if coop_mapa_menu then coop_mapa_menu(U) end -- v115: mapa e minimapa (coop_mapa.lua)
     cartao("tel_hud", TR("Na tela do jogo", "On the game screen"), function()
@@ -1108,8 +1126,6 @@ local function aba_tela()
         if m then coop_hud_linha = v; salvar_menu() end
         m, v = chave("vidap", TR("Vida dos amigos", "Friends' health"), TR("Linha de batimento embaixo do nome e no painel da maleta.", "A heartbeat line under their name and in the case panel."), coop_placa_op.vida ~= false)
         if m then coop_placa_op.vida = v; salvar_menu() end
-        m, v = chave("depurar", TR("Mostrar textos de teste", "Show debug text"), TR("Só para achar erros.", "Only for finding bugs."), coop_depurar == true)
-        if m then coop_depurar = v; coop_hud_limpo = not v; salvar_menu() end
     end)
 end
 
@@ -1133,15 +1149,18 @@ local function aba_ajuda()
         })
     end)
     cartao("aj2", TR("Teclas", "Keys"), function()
+        local ch = coop_chat_tecla and coop_chat_tecla() -- v119
         for _, k in ipairs({
             { "F10", TR("Abre e fecha este menu", "Opens and closes this menu") },
             { "F5", TR("Puxa todos para perto de você", "Pulls everyone next to you") },
             { "F6", TR("Na cutscene: começar sem esperar os outros", "In a cutscene: start without waiting for the others") },
             { "F3", TR("Voo para sair do limbo (só quem hospeda)", "Fly mode to leave the void (host only)") },
+            ch and { ch, TR("Abre o chat de texto", "Opens the text chat") } or nil, -- por ultimo: sem o chat, a lista acaba antes
         }) do
             local tw, th = medir(k[1], 14 * S, true)
+            if tw > 40 * S then tw = 40 * S end
             ret(L.x, L.y, 44 * S, 24 * S, rgba(255, 255, 255, 0.09), 6 * S)
-            escrever(k[1], L.x + (44 * S - tw) / 2, L.y + (24 * S - th) / 2, BRANCO, 14 * S, true)
+            caber(k[1], L.x + (44 * S - tw) / 2, L.y + (24 * S - th) / 2, BRANCO, 14 * S, 40 * S, true)
             escrever(k[2], L.x + 58 * S, L.y + 3 * S, TEXTO, 15 * S)
             L.y = L.y + 32 * S
         end
@@ -1366,7 +1385,7 @@ re.on_frame(function()
     ler_mouse(tela.x, tela.y)
     ler_teclado()
     local esc = reframework:is_key_down(0x1B)
-    if esc and not esc_antes and t - entrada > 0.2 then if foco then foco = nil elseif pop then pop = nil else aberto = false end end
+    if esc and not esc_antes and t - entrada > 0.2 and not (coop_chat_capturando and coop_chat_capturando()) then if foco then foco = nil elseif pop then pop = nil else aberto = false end end
     esc_antes = esc
     local ok, e = pcall(janela, tela.x, tela.y)
     if not ok then pcall(function() log.info("[coop_menu] erro: " .. tostring(e)) end) end

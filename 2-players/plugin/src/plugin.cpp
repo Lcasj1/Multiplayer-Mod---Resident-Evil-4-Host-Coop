@@ -10,6 +10,9 @@
 #include "status.h"
 #include "steam.h"
 #include <mmsystem.h>
+#include <dxgi1_4.h>
+#include <psapi.h>
+#include <cstdio>
 
 namespace {
 HMODULE g_self;
@@ -83,6 +86,48 @@ bool letter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
 bool address(char c) { return (c >= '0' && c <= '9') || c == '.'; }
 
 bool g_other_was_here = false;
+// v121: one line per minute in memoria_log.txt, as the program does: the game's memory, Windows' memory and the video memory in use and allowed.
+// Read only, on a thread of its own with the lowest priority.
+void memory_log() {
+    IDXGIAdapter3* card = nullptr;
+    if (HMODULE dxgi = LoadLibraryExW(L"dxgi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) {
+        using Create = HRESULT(WINAPI*)(REFIID, void**);
+        const Create create = reinterpret_cast<Create>(reinterpret_cast<void*>(GetProcAddress(dxgi, "CreateDXGIFactory1")));
+        IDXGIFactory1* factory = nullptr;
+        if (create && SUCCEEDED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) {
+            IDXGIAdapter1* a = nullptr; uint64_t most = 0;
+            for (UINT i = 0; factory->EnumAdapters1(i, &a) == S_OK; i++) { // the card with the most memory of its own
+                DXGI_ADAPTER_DESC1 d{}; IDXGIAdapter3* a3 = nullptr;
+                if (SUCCEEDED(a->GetDesc1(&d)) && d.DedicatedVideoMemory > most && SUCCEEDED(a->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&a3)))) {
+                    if (card) card->Release();
+                    card = a3; most = d.DedicatedVideoMemory;
+                }
+                a->Release();
+            }
+            factory->Release();
+        }
+    }
+    const std::wstring file = data_file("memoria_log.txt");
+    for (;;) {
+        Sleep(60000);
+        PROCESS_MEMORY_COUNTERS_EX p{}; p.cb = sizeof(p); MEMORYSTATUSEX m{}; m.dwLength = sizeof(m);
+        if (!K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&p), sizeof(p)) || !GlobalMemoryStatusEx(&m) || !m.ullTotalPageFile) continue;
+        SYSTEMTIME t; GetLocalTime(&t);
+        const double total = m.ullTotalPageFile / 1e9, used = total - m.ullAvailPageFile / 1e9;
+        char line[256]; int n = snprintf(line, 160, "%02d/%02d %02d:%02d jogo %.2f GB | Windows %.1f de %.1f GB (%.0f%%) | RAM %lu%%",
+            t.wDay, t.wMonth, t.wHour, t.wMinute, p.PrivateUsage / 1e9, used, total, 100 * used / total, m.dwMemoryLoad);
+        DXGI_QUERY_VIDEO_MEMORY_INFO v{};
+        if (card && SUCCEEDED(card->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &v)) && v.CurrentUsage)
+            n += snprintf(line + n, 60, " | video %.2f de %.2f GB", v.CurrentUsage / 1e9, v.Budget / 1e9);
+        n += snprintf(line + n, 4, "\r\n");
+        int64_t when = 0, size = 0;
+        if (file_info(file, &when, &size) && size > 200000) DeleteFileW(file.c_str());
+        const HANDLE h = CreateFileW(file.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        DWORD done = 0; WriteFile(h, line, (DWORD)n, &done, nullptr); CloseHandle(h);
+    }
+}
+
 void bridge() {
     if (g_other_was_here) { Sleep(5000); bring_partner_back(); }
     // The RE4Coop program does this same job. If its window is open, it stays in charge and this waits.
@@ -207,6 +252,7 @@ extern "C" __declspec(dllexport) bool reframework_plugin_initialize(const REFram
         }
     steam::start(p);
     start_thread(bridge, THREAD_PRIORITY_ABOVE_NORMAL);
+    start_thread(memory_log, THREAD_PRIORITY_LOWEST);
     return true;
 }
 BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {

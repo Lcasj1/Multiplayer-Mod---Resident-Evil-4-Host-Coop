@@ -58,7 +58,7 @@ local function medir(fonte, txt)
     local chave = (fonte == fonte_nome and "n" or "p") .. esc .. "|" .. txt
     local m = medidas[chave]
     if m then return m[1], m[2] end
-    imgui.push_font(fonte, (TAM[fonte] or 20) * esc)
+    imgui.push_font(coop_fonte and coop_fonte(fonte, txt) or fonte, (TAM[fonte] or 20) * esc) -- v119: nome em chines
     local ok, t = pcall(imgui.calc_text_size, txt)
     imgui.pop_font()
     if ok and t then medidas[chave] = { t.x, t.y }; return t.x, t.y end
@@ -66,7 +66,7 @@ local function medir(fonte, txt)
 end
 
 local function escrever(fonte, txt, x, y, a, r, g, b)
-    imgui.push_font(fonte, (TAM[fonte] or 20) * esc)
+    imgui.push_font(coop_fonte and coop_fonte(fonte, txt) or fonte, (TAM[fonte] or 20) * esc)
     pcall(function()
         draw.text(txt, x + 1, y + 2, cor(a * 0.55, 0, 0, 0)) -- sombra macia
         draw.text(txt, x + 1, y + 1, cor(a * 0.8, 0, 0, 0))  -- sombra
@@ -96,7 +96,6 @@ function coop_vida_minha()
 end
 -- % e se esta caido; nil = ainda nao sei (sem pacote ha 3 s, ou versao sem o campo)
 local function vida_de(k)
-    if coop_parceiro_teste and (not coop_slot_teste or coop_slot_teste() == k) then local m = coop_vida_minha(); if m then return m[1], m[2] == 1 end return nil end
     local r
     if coop_jogador then local J = coop_jogador(k); r = J and J.r and os.clock() - (J.chegou or -10) < 3 and J.r or nil
     else r = coop_ler_remoto and coop_ler_remoto(); if r and coop_remoto_chegou and os.clock() - coop_remoto_chegou >= 3 then r = nil end end

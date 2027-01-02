@@ -72,7 +72,7 @@ local function tentar(faltando)
     for _, ctl in ipairs(comps and comps:get_elements() or {}) do
         local alvos = ctl:call("get_SpawnTargets")
         for _, p in ipairs(alvos and alvos:get_elements() or {}) do
-            local s = id_do_param(p)
+            local s = p and p:read_qword(0x10) ~= 0 and id_do_param(p) -- v119: ponto de nascer que a area ja descarregou: pula
             if s and faltando[s] and (faltando[s] ~= "cedo" or area_pronta(p)) then
                 -- pede so uma vez cada inimigo (pedir de novo com ele carregando deixava ele preso)
                 local ja = false

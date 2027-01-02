@@ -204,7 +204,7 @@ end
 -- nada some do chao com uma janela do jogo aberta (pode ser justamente a de pegar este item) nem no meio de uma cena
 local function posso_tirar()
     if not tela_fechada() or coop_partilha_menu_aberto and coop_partilha_menu_aberto() then return false end
-    local ok, v = pcall(function() local c = jogador(); return c:call("get_IsEventLocked") ~= true and c:call("get_IsJacked") ~= true and c:call("get_IsBoxBreak") ~= true end)
+    local ok, v = pcall(function() local c = jogador(); return not ((not coop_ctx_inteiro or coop_ctx_inteiro(c)) and c:call("get_IsEventLocked") == true) and c:call("get_IsJacked") ~= true and c:call("get_IsBoxBreak") ~= true end)
     return ok and v
 end
 local function dever(id, q)

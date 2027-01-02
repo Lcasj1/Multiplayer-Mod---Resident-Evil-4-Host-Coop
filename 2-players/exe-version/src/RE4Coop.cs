@@ -13,14 +13,14 @@ using System.Collections.Generic;
 [assembly: AssemblyProduct("RE4 Coop (Multiplayer Mod - Resident Evil 4)")]
 [assembly: AssemblyCompany("Kovacs")]
 [assembly: AssemblyCopyright("Mod by Kovacs. Includes REFramework by praydog (MIT License).")]
-[assembly: AssemblyVersion("118.0.0.0")]
-[assembly: AssemblyFileVersion("118.0.0.0")]
-[assembly: AssemblyInformationalVersion("v118")]
+[assembly: AssemblyVersion("121.0.0.0")]
+[assembly: AssemblyFileVersion("121.0.0.0")]
+[assembly: AssemblyInformationalVersion("v121")]
 
 class RE4Coop
 {
     const int Porta = 27400;
-    const int Versao = 118; // a mesma do coop_versao no posicao.lua
+    const int Versao = 121; // a mesma do coop_versao no posicao.lua
     // v74: relogio do Windows em 1 ms (sem isso o Sleep do laco dormia ~15 ms e o pacote saia ate 15 ms atrasado)
     [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
     // Clicar dentro da janela preta (selecao rapida do Windows) parava o Console.WriteLine e, com ele, a conexao inteira.

@@ -109,6 +109,7 @@ local function canal_passo()
     if agora - (canal.escrevi or -10) >= 0.1 then canal_cabeca() end
 end
 local function canal_quadro()
+    canal.passou = os.clock()
     local ok, e = pcall(canal_passo)
     if not ok then canal_soltar(e) end
 end
@@ -189,6 +190,25 @@ coop_remoto, coop_remoto_seq = nil, 0
 local remoto_lido_em, remoto_t = nil, nil
 local parceiro_vivo, andou_em = false, nil
 local so_t = nil
+-- v120: queda curta da conexao. Um aviso que vale uma vez so (armadilha que fechou, bicho que morreu) ia por 2 s: numa queda maior do que
+-- isso ele se perdia, e aquilo ficava diferente nos dois jogos para sempre. coop_repetir(t): o aviso da hora t ainda precisa ir? Sao os 2 s
+-- de sempre e, se alguem estava fora do ar nessa hora, tambem ate 2,5 s depois de ele voltar (espera no maximo 10 min)
+local contato = {} -- jogador -> { em = ultimo pacote, sumiu = o ultimo antes da queda, voltou = quando voltou }
+local function ouvi(k)
+    local agora, c = os.clock(), contato[k]
+    if not c then contato[k] = { em = agora }; return end
+    if agora - c.em > 0.7 then c.sumiu, c.voltou = c.em, agora end
+    c.em = agora
+end
+function coop_repetir(t)
+    local agora = os.clock()
+    if agora - t < 2 then return true end
+    for _, c in pairs(contato) do
+        if agora - c.em > 0.7 then if t > c.em - 1 and agora - c.em < 600 then return true end
+        elseif c.sumiu and agora - c.voltou < 2.5 and t > c.sumiu - 1 then return true end
+    end
+    return false
+end
 local function conferir_pacote(r)
     local agora = os.clock()
     if parceiro_vivo and agora - coop_remoto_chegou > 10 then parceiro_vivo, andou_em, coop_remoto = false, nil, nil end
@@ -196,6 +216,7 @@ local function conferir_pacote(r)
     -- v111: recado da tela inicial (so a seed combinada): nao conta como parceiro. O primeiro pode ser o que ficou no arquivo
     if r.so == 1 then
         if so_t and r.t ~= so_t and coop_semente_recebi then pcall(coop_semente_recebi, r.sp) end
+        if so_t and r.t ~= so_t and coop_chat_so then coop_chat_so(2, r) end -- v119
         so_t = r.t
         return
     end
@@ -203,6 +224,7 @@ local function conferir_pacote(r)
     if remoto_t and r.t < remoto_t and remoto_t - r.t < 3 then return end
     local primeiro = remoto_t == nil -- o que ja estava no arquivo quando o script abriu
     remoto_t = r.t
+    if not primeiro then ouvi(1) end
     if not parceiro_vivo then
         if andou_em and agora - andou_em < 2 then parceiro_vivo = true
         else if not primeiro then andou_em = agora end; return end
@@ -279,7 +301,7 @@ end)
 -- valendo (inimigos morriam sozinhos no jogo do parceiro). A campanha nova tem outro CampaignUniqueGuid.
 local campanha_vista = nil
 -- v92: numero da versao no pacote (campo vm), para avisar quando os dois jogadores estao em versoes diferentes
-coop_versao = 118
+coop_versao = 121
 coop_versao_dele = nil     -- numero da versao do parceiro; 0 = v91 ou mais antiga (nao manda); nil = sem parceiro
 local versao_desde, versao_avisada, versao_aviso_ate = nil, false, 0
 coop_extras = coop_extras or {}
@@ -309,7 +331,7 @@ function coop_leon_pronto(ctx)
         local go = ctx:call("get_BodyGameObject")
         return ctx:get_address(), go and go:get_address() or nil
     end)
-    if not ok or not b then pronto_desde = nil; return false end
+    if not ok or not b or coop_ctx_inteiro and not coop_ctx_inteiro(ctx) then pronto_desde = nil; return false end -- v120: ou ja sendo desmontado
     if c ~= pronto_ctx or b ~= pronto_corpo or not pronto_desde then pronto_ctx, pronto_corpo, pronto_desde = c, b, os.clock() end
     return os.clock() - pronto_desde >= 1.0
 end
@@ -476,16 +498,26 @@ local function ler_peca(f, go, nome, pai)
         lp = { lp.x, lp.y, lp.z }, lr = { lr.x, lr.y, lr.z, lr.w },
     }
 end
+-- v121: peca pendurada num objeto sem malha (o feixe do laser fica dentro de "LaserSight", que o jogo move e gira em todo quadro). O boneco nao
+-- tem esse objeto: o feixe ia com o lugar dele la dentro (zero) e saia do cabo da arma, para onde o cano aponta. Vai o lugar em relacao a arma.
+local function em_relacao(p, f, arma)
+    local ap, ar, cp, cr = arma:call("get_Position"), arma:call("get_Rotation"), f:call("get_Position"), f:call("get_Rotation")
+    local inv = { -ar.x, -ar.y, -ar.z, ar.w }
+    local x, y, z = gira(inv, cp.x - ap.x, cp.y - ap.y, cp.z - ap.z)
+    local q = qmul(inv, { cr.x, cr.y, cr.z, cr.w })
+    p.lp, p.lr, p.pj, p.s = { r4(x), r4(y), r4(z) }, { r4(q[1]), r4(q[2]), r4(q[3]), r4(q[4]) }, "", false
+end
 -- v57: pecas penduradas dentro da arma (ex.: mira laser), ate 2 niveis
-local function filhos_arma(tr, pai, lista, nivel)
+local function filhos_arma(tr, pai, lista, nivel, arma, solta) -- arma = a peca com malha mais perto, para cima; solta = ha um objeto sem malha no meio
     local f = tr:call("get_Child")
     while f do
         local go = f:call("get_GameObject")
         if go and go:call("get_DrawSelf") then
             local nome = pai .. "/" .. (go:call("get_Name") or "")
             local p = ler_peca(f, go, nome, pai)
+            if p and solta then pcall(em_relacao, p, f, arma) end
             if p then lista[#lista + 1] = p end
-            if nivel < 2 then filhos_arma(f, p and nome or pai, lista, nivel + 1) end
+            if nivel < 2 then filhos_arma(f, p and nome or pai, lista, nivel + 1, p and f or arma or tr, not p) end
         end
         f = f:call("get_Next")
     end
@@ -512,6 +544,22 @@ local function cabelo_dos_outros(lista)
     return lista
 end
 coop_cabelo_dos_outros = cabelo_dos_outros -- para teste
+-- v121: o personagem do proprio jogo (a Ada, o Wesker, o Krauser... do Mercenarios e do Separate Ways, ou com um mod que joga com eles na
+-- campanha) tem as mesmas pecas, mas com outros nomes: "cha200_00" no lugar de "body", "cha200_20" no lugar de "hair". O boneco nao achava o
+-- corpo e era montado em cima da primeira peca, o cabelo: ficava de bracos abertos, com a cabeca e a arma no chao. Aqui as pecas saem com os
+-- nomes de sempre. Lista que ja tem "body" (o Leon, a Ashley e a troca do F10) nao muda em nada.
+local function nomes_do_corpo(lista)
+    local corpo = nil
+    for _, p in ipairs(lista) do
+        if p.n == "body" then return end
+        if not corpo and p.s and p.m:find("/ch%w+_00[%w_]*%.mesh$") then corpo = p end
+    end
+    if not corpo then return end
+    for _, p in ipairs(lista) do
+        local nn = p.s and p.m:match("/ch%w+_(%d)%d[%w_]*%.mesh$")
+        if p == corpo then p.n = "body" elseif nn then p.n = nn == "0" and "jacket" or nn == "1" and "head" or nn == "2" and "hair" or nn == "3" and "hair2" or p.n end
+    end
+end
 function pecas_visiveis(tr)
     chamadas_visual = chamadas_visual + 1
     local lista = {}
@@ -529,6 +577,7 @@ function pecas_visiveis(tr)
         f = f:call("get_Next")
     end
     pcall(cabelo_dos_outros, lista)
+    pcall(nomes_do_corpo, lista)
     return lista
 end
 
@@ -546,6 +595,7 @@ end
 -- ordem muda e a pose saia torta. O pacote leva uma chave das juntas (jk) e, enquanto as chaves dos dois sao diferentes, os
 -- nomes delas (jn) uma vez por segundo; quem recebe casa pelo nome.
 local jk_corpo, jk_n, meu_jk, meus_nomes = nil, 0, nil, nil
+local jn_ate, jk_deles = 0, nil -- v121: ate qual pacote os nomes vao em todos; as chaves dos outros na ultima vez
 local function chave_juntas(corpo, elems)
     local a = corpo:get_address()
     if a == jk_corpo and #elems == jk_n then return meu_jk end
@@ -556,6 +606,7 @@ local function chave_juntas(corpo, elems)
         for c = 1, #nome do h = (h * 33 + nome:byte(c)) % 4294967296 end
         h = (h * 33 + 124) % 4294967296
     end
+    jn_ate = n_pacote + 6 -- v121: corpo novo: os nomes das juntas vao ja, em 6 pacotes seguidos (um so podia se perder: 1 s de bracos abertos)
     jk_corpo, jk_n, meus_nomes = a, #elems, table.concat(nomes, "|")
     meu_jk = string.format("%d:%08X", #elems, h)
     coop_meu_jk = meu_jk
@@ -615,21 +666,23 @@ local function linha_da_seed()
 end
 re.on_frame(function()
     frame = frame + 1
-    canal_quadro()
+    local ok_eu, eu_agora = pcall(coop_eu or function() local cm = sdk.get_managed_singleton("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") end)
+    if not ok_eu then eu_agora = nil end
+    pcall(coop_eu_fim) -- v120: este e o ultimo script do quadro: a leitura guardada do jogador acaba aqui
+    -- v120: o canal ja e lido mais abaixo em todo quadro, junto com os pacotes; aqui so se ficou sem leitura (erro, jogo muito lento)
+    if os.clock() - (canal.passou or -1) > 0.05 then canal_quadro() end
     pcall(sinal_de_vida)
     pcall(gravar_registros)
     if frame % 30 == 0 then conferir_campanha_nova() end
     local ok, err = pcall(function()
-        local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
-        if not cm then status = "CharacterManager nao encontrado"; return end
-        local ctx = tentar(cm, "getPlayerContextRef")
+        local ctx = eu_agora
         local pos = ctx and tentar(ctx, "get_Position")
         if not pos then
             status = "jogador nao carregado"; leon_voltou_em = nil
             ler_arquivo_remoto()
             if os.clock() - so_em >= 0.5 and coop_extras.sp then -- v111: na tela inicial vai so a seed combinada para o proximo jogo novo
                 so_em = os.clock()
-                canal_pacote({ t = os.clock(), so = 1, vm = coop_versao, sp = coop_extras.sp() })
+                canal_pacote({ t = os.clock(), so = 1, vm = coop_versao, sp = coop_extras.sp(), ct = coop_chat_pacote and coop_chat_pacote(true), nm = coop_meu_nome }) -- v119: o chat tambem vale na tela inicial e carregando
             end
             return
         end
@@ -669,7 +722,8 @@ re.on_frame(function()
                     if okk and jk then
                         pacote.jk = jk
                         local dele = coop_remoto and coop_remoto.jk
-                        if dele and dele ~= jk and n_pacote % 30 == 1 then pacote.jn = meus_nomes end
+                        if dele ~= jk_deles then jk_deles, jn_ate = dele, math.max(jn_ate, n_pacote + 6) end -- v121: ele entrou agora ou trocou de corpo
+                        if dele and dele ~= jk and (n_pacote % 30 == 1 or n_pacote <= jn_ate) then pacote.jn = meus_nomes end
                     end
                 end
                 -- pecas visiveis (roupa, cabelo, cabeca, arma na mao), recalculadas a cada 5 pacotes
@@ -702,9 +756,6 @@ re.on_frame(function()
             if r and type(r.nm) == "string" and #r.nm > 0 then nome_parceiro = string.upper(coop_cortar and coop_cortar(r.nm, 16) or r.nm:sub(1, 16)) end
         end
 
-        if coop_parceiro_teste then
-            alvo, visto_em = coop_parceiro_teste, os.clock()
-        end
         if alvo then
             -- suavizacao: anda 20% do caminho ate o alvo a cada quadro
             if not suave then suave = { x = alvo.x, y = alvo.y, z = alvo.z } end
@@ -757,6 +808,12 @@ re.on_frame(function()
     if os.clock() < versao_aviso_ate and coop_versao_dele and coop_versao_dele ~= coop_versao then
         draw.text(TR("Vocês estão em versões diferentes do mod. Os dois precisam da mesma. Veja F10.", "You two have different versions of the mod. Both need the same one. See F10."), 20, 478, 0xFF66CCEE)
     end
+    if coop_refw_velho then -- v121: 15 s, so na primeira vez que entra na partida; depois so no F10
+        coop_refw_ate = coop_refw_ate or coop_eu() and os.clock() + 15
+        if coop_refw_ate and os.clock() < coop_refw_ate then
+            draw.text(TR("O REFramework deste PC é antigo e pode fechar o jogo. Use o que vem com o mod.", "The REFramework on this PC is old and can close the game. Use the one that comes with the mod."), 20, 500, 0xFF66CCEE)
+        end
+    end
     if os.clock() < aviso_reset_ate then
         draw.text(aviso_manual == "troca" and TR("Personagem trocado: co-op reiniciado", "Character changed: co-op restarted")
             or aviso_manual and TR("Co-op reiniciado", "Co-op restarted") or TR("Save carregado: co-op reiniciado", "Save loaded: co-op state reset"), 20, 60, 0xC0FFB060)
@@ -778,3 +835,4 @@ end)
 
 -- v108: com o medidor ligado, ele para de contar aqui (o que abre depois e de outros mods)
 if coop_medidor_fim then coop_medidor_fim() end
+if coop_conta_fim then coop_conta_fim() end

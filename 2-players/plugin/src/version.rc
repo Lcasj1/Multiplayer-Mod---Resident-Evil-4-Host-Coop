@@ -1,7 +1,7 @@
 #include <windows.h>
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 1,18,1,0
-PRODUCTVERSION 1,18,1,0
+FILEVERSION 1,21,1,0
+PRODUCTVERSION 1,21,1,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS_NT_WINDOWS32
@@ -13,12 +13,12 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Kovacs"
       VALUE "FileDescription", "RE4 Coop: network plugin for REFramework (Resident Evil 4 co-op mod, 2 players)"
-      VALUE "FileVersion", "1.18.1.0"
+      VALUE "FileVersion", "1.21.1.0"
       VALUE "InternalName", "re4_coop_2p"
       VALUE "LegalCopyright", "Mod by Kovacs"
       VALUE "OriginalFilename", "re4_coop_2p.dll"
       VALUE "ProductName", "RE4 Coop (Multiplayer Mod - Resident Evil 4)"
-      VALUE "ProductVersion", "v118 (dll)"
+      VALUE "ProductVersion", "v121 (dll)"
     END
   END
   BLOCK "VarFileInfo"

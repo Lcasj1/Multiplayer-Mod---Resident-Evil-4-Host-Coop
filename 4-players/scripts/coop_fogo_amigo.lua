@@ -8,6 +8,7 @@
 -- mais nada. No ponto do acerto sai o sangue que o proprio jogo usa no Leon, o boneco da um tranco e aparece um X na mira.
 -- Quem levou ve o mesmo sangue no proprio Leon e geme (o gemido vai para o parceiro com os outros sons).
 -- Granadas ficam como sempre foram: o jogo do parceiro ja joga uma granada de verdade no mesmo lugar, e ela ja machuca.
+local jogador_eu = coop_eu or function() local cm = sdk.get_managed_singleton("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") or nil end -- v120: coop_0_pecas.lua
 local ARQ = "coop/fogo_amigo.json"
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
 local cfg = { ligado = false, forca = 2 }
@@ -46,8 +47,7 @@ end
 
 local function cena() return sdk.call_native_func(sdk.get_native_singleton("via.SceneManager"), sdk.find_type_definition("via.SceneManager"), "get_CurrentScene()") end
 local function contexto()
-    local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
-    return cm and cm:call("getPlayerContextRef")
+    return jogador_eu()
 end
 local function meu_corpo() local c = contexto(); return c and c:call("get_BodyGameObject") end
 

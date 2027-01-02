@@ -5,10 +5,10 @@ There is no program to run. Players extract a zip into the game folder, open the
 
 Author: Kovacs. Each version is in its own folder:
 
-- [`2-players`](2-players): the version for 2 players (v118), as a REFramework plugin (`re4_coop_2p.dll`), and the source of the program
-  that did the same job before (`RE4Coop-v118.exe`).
-- [`4-players`](4-players): the version for up to 4 players (4P v15), as a REFramework plugin (`re4_coop_4p.dll`), and as a program
-  (`RE4Coop-4P-v15.exe`).
+- [`2-players`](2-players): the version for 2 players (v121), as a REFramework plugin (`re4_coop_2p.dll`), and the source of the program
+  that did the same job before (`RE4Coop-v121.exe`).
+- [`4-players`](4-players): the version for up to 4 players (4P v18), as a REFramework plugin (`re4_coop_4p.dll`), and as a program
+  (`RE4Coop-4P-v18.exe`).
 - [`uninstaller`](uninstaller): `RE4Coop-Uninstall.exe`, which removes the program versions of the mod from the PC.
 
 The 2-player and the 4-player versions do not connect to each other. Older source, such as v107, is in the history of this repository.
@@ -16,6 +16,38 @@ The 2-player and the 4-player versions do not connect to each other. Older sourc
 ## Changes
 
 These are the changes of the 2-player version. Those of the 4-player version are in [its README](4-players/README.md#changes).
+
+- v121
+  - Gore looks the same for both: heads, arms, legs, blood and wounds.
+  - Ashley's section (Chapter 9): each player solves their own puzzles and uses their own elevators and keys; enemies stay the same for
+    both. A player who is behind no longer gets stuck at the library elevator.
+  - Fixed getting stuck in the church light puzzle when your partner finished it first. Same for other puzzles, cranks and levers.
+  - Arriving late to a cutscene no longer leaves you unable to move or locked outside, and wave fights also start for who is a bit behind.
+  - Enemies: dead ones no longer fall out of the map with their item; Mendez, El Gigante and Salazar are no longer moved by another
+    player's game while they grab someone; protection against crashes in the Mendez chase and the boss fights.
+  - Characters: the laser follows the gun with Ashley, Ada and Hunnigan; your partner's weapon sits correctly in the hand; Ada, Wesker, Krauser
+    and HUNK no longer show up headless and in a T-pose; switching back to Leon no longer leaves the previous character frozen.
+  - Fewer small stutters. Works with older REFramework builds and warns who has one; the one included in the zip is recommended.
+  - Removed the "Show debug text" option from F10 > Display.
+
+- v120
+  - If your partner uses a face or outfit mod you don't have, the game no longer rebuilds that part over and over: you see the normal look.
+  - Less repeated work per frame, for the host and for the guest.
+  - The trapdoors in Luis's cabin and in the barn attic open for both, and the pipe-locked door on the island opens for each player.
+  - Fixed: HUNK getting stuck in the neck break when an enemy grabs him, and enemies standing up and falling again after it; the
+    flashlight staying in the hand after a dark area; bear traps, laser bombs and dead animals being different for who dropped and came
+    back; joining the wrong player when the host briefly left the Steam room.
+
+- v119
+  - Text chat: Y to write, Enter to send. The key can be changed or turned off in F10 > Partner.
+  - Simplified Chinese in the F10 menu.
+  - Wesker rushes the enemy from a distance when he strikes, and HUNK's neck break plays in full.
+  - Fixed a memory leak: old character models and their files stayed in memory until the game was closed.
+  - More doors, levers and puzzles of the story are shared.
+  - Krauser's fights, Saddler and the minecart ride wait for both and start together (F6 goes without waiting). Del Lago's sync is
+    always on, and the boat fuel waits for both.
+  - Fixed: crash when your partner picked up the item you were placing in your case; keys already used or sold coming back; enemies dying in the
+    middle of your melee when your partner shoots them.
 
 - v118
   - Enemy difficulty: Hard, Very hard, Nightmare or your own values for health, damage and stagger, with separate values for bosses.

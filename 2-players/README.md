@@ -1,4 +1,4 @@
-# RE4 Coop for 2 players (v118, .dll version)
+# RE4 Coop for 2 players (v121, .dll version)
 
 Online co-op for 2 players in Resident Evil 4 (2023, Steam). This version has no program to run: players extract a zip into the game
 folder, open the game and press F10.
@@ -40,7 +40,7 @@ On Ubuntu 24.04 (or WSL), from the root of the repository:
 sudo apt install g++-mingw-w64-x86-64-posix cmake
 cmake -S 2-players/plugin -B build -DCMAKE_TOOLCHAIN_FILE=mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-python3 2-players/package/make_zip.py build/re4_coop_2p.dll dinput8.dll RE4Coop-v118-dll.zip
+python3 2-players/package/make_zip.py build/re4_coop_2p.dll dinput8.dll RE4Coop-v121-dll.zip
 ```
 
 This gives the same `re4_coop_2p.dll` that players download, byte for byte. The hash is in
@@ -49,12 +49,12 @@ in public and checks it at every change. `dinput8.dll` is the one from REFramewo
 
 ## Compatibility
 
-Both players need v118, either this .dll version or `RE4Coop-v118.exe`; the two connect to each other. It does not connect to v116 or
+Both players need v121, either this .dll version or `RE4Coop-v121.exe`; the two connect to each other. It does not connect to v120 or
 older, nor to the 4-player versions. The 2-player and the 4-player .dll do not run in the same game: the one installed last is used.
 
 ## The program version
 
-[`exe-version`](exe-version) has the source of `RE4Coop-v118.exe`, the console program that did the same job from outside the game. It
+[`exe-version`](exe-version) has the source of `RE4Coop-v121.exe`, the console program that did the same job from outside the game. It
 uses the scripts of this folder, except for the three in `exe-version/scripts`. To build it, copy REFramework's `dinput8.dll` into
 `third_party/REFramework/` at the root of the repository and run in `2-players/exe-version`:
 

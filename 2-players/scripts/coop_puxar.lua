@@ -1,6 +1,8 @@
 -- v58: puxar o parceiro travado para perto de voce.
 -- v79: registros (logs) gravados no maximo a cada 2 s, todos juntos, em vez de a cada linha nova (cada gravacao
 -- de arquivo custa ~1 ms no quadro; no meio do tiroteio eram varias por segundo)
+local jogador_eu = coop_eu or function() local cm = sdk.get_managed_singleton("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") or nil end -- v120: coop_0_pecas.lua
+local corpo_eu = coop_eu_corpo or function() local c = jogador_eu(); return c and c:call("get_BodyGameObject") or nil end
 if not coop_log_gravar then
     local pend, ult = {}, 0
     function coop_log_gravar(arq, t) pend[arq] = t end
@@ -43,9 +45,7 @@ local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end local fun
 end
 
 local function meu_corpo()
-    local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
-    local ctx = cm and cm:call("getPlayerContextRef")
-    local corpo = ctx and ctx:call("get_BodyGameObject")
+    local corpo = corpo_eu()
     return corpo, corpo and corpo:call("get_Transform")
 end
 
@@ -115,6 +115,8 @@ function coop_teleportar(x, y, z, motivo, ao_fim, limite, sem_volta)
     local _, tr = meu_corpo()
     local p = tr and tr:call("get_Position")
     if not p then return false end
+    local antes = coop_cena_antes and coop_cena_antes(x, y, z) -- v121: dentro da cabana do Luis sem ter visto a cena: vai para onde ela comeca
+    if antes then L(motivo .. ": a cena de la ainda nao passou aqui, indo para o comeco dela"); x, y, z = antes.x, antes.y, antes.z end
     teleporte = { x = x, y = y, z = z, quadros = 0, firme = 0, desde = os.clock(), motivo = motivo, ao_fim = ao_fim,
         limite = limite or ESPERA_MAX, sem_volta = sem_volta,
         origem = { x = p.x, y = p.y, z = p.z } }

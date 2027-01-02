@@ -107,9 +107,17 @@ local function atras(meu, dele, classe)
     return MODO[meu] ~= nil and MODO[dele] ~= nil and MODO[dele] > MODO[meu] or meu == 5 and dele == 11
 end
 local function cabeca(c) return c:call("get_HeadUpdater") end
+-- v121: o corpo dele ja comecou, existe e esta ligado neste jogo? As chamadas daqui mexem no corpo (braco, olhos, queda), e no meio de uma troca de
+-- fase ou de area ele pode estar sendo montado ou ja ter ido embora
+local function corpo_pronto(b)
+    if not coop_corpo_estado then return true end
+    local go = b.c:call("get_BodyGameObject")
+    return go ~= nil and coop_corpo_estado(go, true) == "pronto"
+end
 -- o toque nao bastou (este jogador nunca acertou nele, ou o chefe estava numa acao em que o jogo nao confere): as mesmas chamadas que o
 -- jogo faz quando o tiro muda o modo (Ch1b7z0HeadUpdater.onHitDamageCheck e onHitDamage; Ch1f7z0HeadUpdater.onHitDamage)
 local function mudar_modo(b, dele)
+    if not corpo_pronto(b) then return false end
     local h, f7 = cabeca(b.c), b.classe == "Ch1f7z0Context"
     local novo = f7 and 5 or dele == 11 and 11 or b.modo == 4 and 9 or 10
     local ficha = h and h:call("get_Parameter"):call("getThinkTypeInfo", novo)
@@ -156,6 +164,7 @@ local function ver_olhos(b)
     end
 end
 local function estourar(b, i, k)
+    if not corpo_pronto(b) then return end
     local l, bu = olhos_de(b)
     local e, o = l and l[i], b.olhos and b.olhos[i]
     if not e or not o or e:call("isBreak") == true or bu:call("get_IsDown") == true then return end
@@ -195,6 +204,7 @@ end
 local function quebrar_piso(cod, dele, k)
     local p = pisos and pisos[cod]
     if not p or type(dele) ~= "number" then return end
+    if coop_comp_vivo and not coop_comp_vivo(p.g) then pisos[cod] = nil; return end -- v121: a arena foi descarregada: so sobrou a lembranca dela
     local meu = p.g:call("get_CurrentState")
     if type(meu) ~= "number" or meu >= dele or dele > 2 then p.desde = nil; return end
     if em_cima_do_piso(p) then p.desde = nil; return end -- com voce em cima, espera sair: cair por um golpe que so o outro viu nao e justo

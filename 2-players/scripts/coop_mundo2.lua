@@ -160,9 +160,15 @@ local solto = {}        -- carrinho -> { em = quando foi liberado, visto = ultim
 local a_bordo = nil     -- codigo do bondinho em que estou
 local function fora(cods) -- quem ainda nao subiu
     local n, total = 0, 0
-    for _, J in ipairs(outros(3)) do total = total + 1; if not (type(J.r.bo) == "string" and cods[J.r.bo]) then n = n + 1 end end
+    local mina = nil -- v119: no carrinho de mina, quem esta em outro capitulo ou ja fez esta viagem nao conta
+    for c in pairs(cods) do if coop_juntos_carrinho and coop_juntos_carrinho(c) then mina = c end end
+    for _, J in ipairs(outros(3)) do
+        local dentro = type(J.r.bo) == "string" and cods[J.r.bo]
+        if dentro or not mina or coop_juntos_no_carrinho(J, mina) then total = total + 1; if not dentro then n = n + 1 end end
+    end
     return n, total
 end
+local function espera_max(e, agora) return e.carro and coop_juntos_carrinho_max and coop_juntos_carrinho_max(e.cod, agora - e.t) or ESPERA_MAX end
 local function perto_de(g, p, raio)
     local q = g:call("get_GondolaPos")
     return q and (q.x - p.x) ^ 2 + (q.z - p.z) ^ 2 < raio * raio and math.abs(q.y - p.y) < 4
@@ -201,11 +207,13 @@ gancho("GmCargoGondola", "requestMove", function(args)
     if segura then return sdk.PreHookResult.SKIP_ORIGINAL end
 end)
 local carro = nil -- { cod, em }: o carrinho de mina em que estou
-gancho("GmRailCar", "stepRideOnWaiting", function(args)
-    if M.parado() then return end
+-- v119: o stepRideOnWaiting esta embutido no updateGimmick, e o gancho nele nunca rodava. Com o jogador ja sentado (passo 5), o jogo chama
+-- setStep(6) para partir. Sem essa chamada ele fica parado e pede de novo no quadro seguinte
+gancho("GmRailCar", "setStep", function(args)
+    if M.parado() or (sdk.to_int64(args[3]) & 0xFFFFFFFF) ~= 6 then return end
     local ok, segura = pcall(function()
         local g = sdk.to_managed_object(args[2])
-        if g:get_field("_TargetEnemy") == true or not g:get_field("<Crew>k__BackingField") then return false end
+        if g:get_field("_CurrentStep") ~= 5 or g:get_field("_TargetEnemy") == true or not g:get_field("<Crew>k__BackingField") then return false end
         local cod, agora = codigo(g), os.clock()
         if not cod then return false end
         carro = { cod = cod, em = agora }
@@ -213,13 +221,13 @@ gancho("GmRailCar", "stepRideOnWaiting", function(args)
         if S and agora - S.visto > 5 then S = nil end -- outra viagem
         if S then S.visto = agora; return false end
         local cods = { [cod] = g }
-        if not M.op.esperar or fora(cods) == 0 or (E and E.cod == cod and agora - E.t > ESPERA_MAX) then
+        if fora(cods) == 0 or (E and E.cod == cod and agora - E.t > espera_max(E, agora)) then
             solto[cod] = { visto = agora }
             if E and E.cod == cod then E = nil end
             L("carrinho " .. cod .. " partindo"); mandar("bp", cod)
             return false
         end
-        if not E or E.cod ~= cod then L("carrinho " .. cod .. ": esperando os outros"); E = { t = agora } end
+        if not E or E.cod ~= cod then L("carrinho " .. cod .. ": esperando os outros"); E = { t = agora, carro = true } end
         E.cod, E.cods, E.visto = cod, cods, agora
         E.ir = function() solto[cod] = { visto = os.clock() } end
         E.saiu = function() return os.clock() - E.visto > 2 end
@@ -268,7 +276,7 @@ local function bondinhos(agora)
     end
     if E then
         if E.saiu() then L("bondinho " .. E.cod .. ": voce saiu, cancelado"); E = nil
-        elseif agora - E.t > ESPERA_MAX then partir("ninguem mais subiu, indo")
+        elseif agora - E.t > espera_max(E, agora) then partir("ninguem mais subiu, indo")
         elseif fora(E.cods) == 0 then partir("todos em cima") end
     end
 end
@@ -335,14 +343,21 @@ re.on_frame(function()
     pcall(function()
         if E then
             local n, total = fora(E.cods)
-            faixa(M.GRUPO and TR("Bondinho: esperando jogadores ", "Cable car: waiting for players ") .. (1 + total - n) .. "/" .. (1 + total)
+            faixa(E.carro and (M.GRUPO and TR("Carrinho: esperando jogadores ", "Minecart: waiting for players ") .. (1 + total - n) .. "/" .. (1 + total)
+                    or TR("Carrinho: esperando o parceiro 1/2", "Minecart: waiting for player 1/2"))
+                or M.GRUPO and TR("Bondinho: esperando jogadores ", "Cable car: waiting for players ") .. (1 + total - n) .. "/" .. (1 + total)
                 or TR("Esperando o parceiro subir", "Waiting for your partner to get on"),
-                TR("O jogo não travou. Sai sozinho em ", "The game isn't frozen. It leaves by itself in ") .. math.max(0, math.ceil(ESPERA_MAX - (os.clock() - E.t)))
+                TR("O jogo não travou. Sai sozinho em ", "The game isn't frozen. It leaves by itself in ") .. math.max(0, math.ceil(espera_max(E, os.clock()) - (os.clock() - E.t)))
                 .. TR(" s, ou aperte F6 para ir agora", " s, or press F6 to go now"))
             return
         end
         for _, J in ipairs(outros(2)) do
-            if type(J.r.bw) == "string" and J.r.bw ~= a_bordo then
+            local mina = type(J.r.bw) == "string" and coop_juntos_carrinho and coop_juntos_carrinho(J.r.bw)
+            if mina and J.r.bw ~= a_bordo and coop_juntos_espera_eu(J, J.r.bw) then
+                faixa(M.GRUPO and coop_nome_de and coop_nome_de(J.k) .. TR(" está esperando você no carrinho", " is waiting for you at the minecart")
+                    or TR("Seu parceiro está esperando você no carrinho", "Your partner is waiting for you at the minecart"), nil)
+                return
+            elseif not mina and type(J.r.bw) == "string" and J.r.bw ~= a_bordo then
                 faixa(M.GRUPO and coop_nome_de and coop_nome_de(J.k) .. TR(" está esperando você no bondinho", " is waiting for you at the cable car")
                     or TR("Seu parceiro está esperando você no bondinho", "Your partner is waiting for you at the cable car"), nil)
                 return

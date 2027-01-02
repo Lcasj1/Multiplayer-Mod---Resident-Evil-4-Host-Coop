@@ -4,7 +4,6 @@
 local SLOT = tonumber("__SLOT__") or 2
 local clone_dt = 0
 local NOME = "coop_j" .. SLOT
-local TESTE = nil -- boneco de mentira do F9 (teste sozinho): so num dos bonecos
 local ultimo_t_clone, visto_clone, clone_oculto = nil, nil, false
 local status = "clone: aguardando"
 local raiz_go, raiz_tr, pares = nil, nil, {}
@@ -31,19 +30,12 @@ local function nlerp(q, x, y, z, w, t)
     return q
 end
 
--- carrega um arquivo do jogo (mesh ou material) pelo caminho
+-- carrega um arquivo do jogo (mesh ou material) pelo caminho. Quem guarda e devolve os arquivos e o coop_0_pecas.lua; aqui fica so o que
+-- este boneco ja pediu (renovar = esquecer daqui, para pedir de novo)
 local function recurso(caminho, tipo)
-    if not caminho then return nil end
-    if cache_res[caminho] then return cache_res[caminho] end
-    local ok, h = pcall(function()
-        local r = sdk.create_resource(tipo, caminho)
-        if not r then return nil end
-        r = r:add_ref()
-        local hh = r:create_holder(tipo .. "Holder")
-        return hh and hh:add_ref()
-    end)
-    if ok and h then cache_res[caminho] = h; return h end
-    L("nao carregou " .. tostring(caminho) .. " " .. tostring(h))
+    local h = coop_arquivo(caminho, tipo, caminho and not cache_res[caminho])
+    if h then cache_res[caminho] = true; return h end
+    if caminho then L("nao carregou " .. tostring(caminho)) end
     return nil
 end
 
@@ -76,6 +68,11 @@ local function chaves_da_peca(p)
     return k
 end
 local function e_ac(p) return p.m:match("([^/]+)$"):find("^ac%d") ~= nil end
+-- v119: o arquivo desta roupa voltou para o jogo: se ela aparecer de novo, e como a primeira vez (monta outra vez quando a textura chegar)
+coop_ao_soltar_arquivo[#coop_ao_soltar_arquivo + 1] = function(caminho)
+    cache_res[caminho] = nil
+    for k in pairs(estreou) do if k:find(caminho, 1, true) then estreou[k] = nil end end
+end
 local remapear_ate = -1
 local function por_mesh(go, p)
     local m = tenta(go, "createComponent(System.Type)", sdk.typeof("via.render.Mesh"))
@@ -84,8 +81,10 @@ local function por_mesh(go, p)
     local h = recurso(p.m, "via.render.MeshResource")
     if not h then falhou[p.n .. "|" .. p.m] = true; pcall(function() go:call("set_DrawSelf", false) end); return false end
     tenta(m, "setMesh", h)
-    local mt = recurso(p.mt or p.m:gsub("%.mesh$", ".mdf2"), "via.render.MeshMaterialResource")
+    local cmt = p.mt or p.m:gsub("%.mesh$", ".mdf2")
+    local mt = recurso(cmt, "via.render.MeshMaterialResource")
     if mt then tenta(m, "set_Material", mt) end
+    coop_peca_usa(go, p.m); coop_peca_usa(go, cmt)
     if p.n and not p.pai and not p.n:find("^wp") and not e_ac(p) and not estreou[id_peca(p)] then
         estreou[id_peca(p)] = true
         estreias[#estreias + 1] = { m = id_peca(p), a = p.m, em = os.clock(), i = 1 }
@@ -174,6 +173,11 @@ local function trocar_falhas(v)
     for _, p in ipairs(v) do
         if falhou[p.n .. "|" .. p.m] then
             local q = meus[p.n]
+            -- v120: malha de um mod que so ele tem: entra a do proprio jogo com o mesmo material (o rosto normal do personagem dele), nao a sua
+            local do_jogo = p.mt and p.mt:gsub("%.mdf2$", ".mesh")
+            if not p.pai and do_jogo and do_jogo ~= p.m and do_jogo ~= p.mt and not falhou[p.n .. "|" .. do_jogo] then
+                q = { n = p.n, m = do_jogo, mt = p.mt, s = p.s, pj = p.pj, lp = p.lp, lr = p.lr }
+            end
             -- v117: acessorio da Ada que este jogo nao tem (falta o Separate Ways): ela fica com o cabelo dela, e o resto some
             if p.n == "hair_ac" or p.n == "ac_ada" and (p.m:find("ac3700", 1, true) or p.m:find("ac4000", 1, true)) then
                 local cab = "_Mercenaries/Character/ch/cha8/cha800/20/cha800_20"
@@ -246,7 +250,7 @@ end
 
 -- monta o segundo Leon aos poucos: o esqueleto fica, so as pecas que mudaram sao trocadas
 local criadas = {}      -- criadas[chave] = { go, tr, visto }
-local raiz_c, teste_visual = nil, nil
+local raiz_c = nil
 local base_atual = nil
 local pasta_montagem = nil
 local estado = {} -- a pose suavizada (veja la embaixo)
@@ -386,8 +390,10 @@ local function conferir_carregou(c, p)
     tentativas[k] = nil
     -- v59: arquivo que nao existe no seu jogo (ex.: arma de DLC que voce nao tem) fica com 0 materiais
     -- e nunca fica pronto; um arquivo que existe fica pronto em menos de meio segundo (diag 20/12)
+    -- v120: a malha tambem tem de estar pronta. Um amigo com um mod de rosto manda uma malha que so ele tem, com o material normal do jogo: o
+    -- material carregava, a malha nunca, e a peca era montada de novo 2 a 4 vezes por segundo a partida toda (registro de 30/12: 6157 vezes)
     local ok, mm = pcall(function()
-        return c.mesh and ((c.mesh:call("get_MaterialNum") or 0) > 0 or c.mesh:call("get_MaterialReady") == true)
+        return c.mesh and c.mesh:call("get_MeshReady") ~= false and ((c.mesh:call("get_MaterialNum") or 0) > 0 or c.mesh:call("get_MaterialReady") == true)
     end)
     if not (ok and mm) and c.n and c.m then
         falhou[k] = true
@@ -442,8 +448,15 @@ local function hora_de_renovar(v)
     end
     return sim
 end
+local GUARDA, GUARDADAS = 90, 10
+local function largar_peca(x) -- com o que esta pendurado nela (mira, laser). Se algum pedaco ainda esta na tela, espera
+    for _, c in pairs(criadas) do if c.pai_tr == x.tr and not c.sumiu_em then x.sumiu_em = os.clock(); return end end
+    for k, c in pairs(criadas) do if c == x or c.pai_tr == x.tr then criadas[k] = nil end end
+end
 local renovando = false
+local sem_pose_desde, refeitos, sem_pose_go, sem_pose_raiz = nil, 0, nil, nil -- v121: corpo na tela sem nenhuma junta ligada a pose dele
 local function sincronizar(v)
+    if coop_montou_q and coop_montou_q == coop_quadro then sinc_ja = true; return end -- v121: outro boneco foi montado neste quadro: este espera o seguinte
     v = trocar_falhas(v)
     if base_atual and not antiga and hora_de_renovar(v) then
         cache_res, renovando = {}, true
@@ -451,10 +464,18 @@ local function sincronizar(v)
     end
     local base = nil
     for _, p in ipairs(v) do if p.n == "body" then base = p end end
-    if not base then for _, p in ipairs(v) do if p.s then base = p; break end end end
+    -- v121: sem "body" na lista, o corpo e a malha de numero 00 (ou 0 e alguma coisa). Nunca a cabeca nem o cabelo: montado em cima deles, o boneco
+    -- ficava de bracos abertos, com a cabeca e a arma no chao
+    if not base then for _, p in ipairs(v) do if p.s and p.m:find("/ch%w+_00[%w_]*%.mesh$") then base = p; break end end end
+    if not base and not (raiz_go and raiz_tr) then for _, p in ipairs(v) do if p.s and not p.m:find("/ch%w+_[1-9]%d[%w_]*%.mesh$") and not e_ac(p) then base = p; break end end end
     if not base then status = "clone: sem corpo na lista"; return end
+    if raiz_c and base_atual and not antiga and sem_pose_desde and os.clock() - sem_pose_desde > 3 and os.clock() - raiz_c.criado_t > 3 and refeitos < 3 then
+        refeitos, renovando = refeitos + 1, true -- v121: o corpo esta pronto e continua sem pose: monta de novo sozinho, como o Reset scripts fazia
+        L("o boneco estava sem pose ha 3 s: montando de novo (" .. refeitos .. ")")
+    end
     -- (teste do corpo de verdade desligado: o jogo deixa esse corpo congelado numa pasta inativa)
     if renovando or id_peca(base) ~= base_atual or not raiz_tr or (raiz_c and presa(raiz_c)) then
+        coop_montou_q = coop_quadro -- v121: depois de uma troca de area os 3 eram criados no mesmo quadro
         montar_raiz(base, id_peca(base) == base_atual and not (antiga and antiga.pose))
         renovando = false
     end
@@ -465,7 +486,7 @@ local function sincronizar(v)
         if ks and not falhou[ks.falha] then
             local chave = ks.id
             local c = criadas[chave]
-            if c and presa(c) then apagar(c.go); criadas[chave] = nil; c = nil end
+            if c and (c.sumiu_em and not coop_peca_viva(c.go) or presa(c)) then apagar(c.go); criadas[chave] = nil; c = nil end
             -- acessorio (lanterna, oculos) que estreou: so ele e montado de novo, uma vez, com a textura ja lida
             local velha = nil
             if c and c.renovar_em and not antiga and os.clock() >= c.renovar_em then
@@ -505,15 +526,21 @@ local function sincronizar(v)
         end
     end
     -- some com a peca so se ela faltou por mais de meio segundo (evita piscar)
-    local n = 1
+    -- v119: a arma guardada fica pronta para voltar na hora, mas so por GUARDA segundos e ate GUARDADAS pecas; depois o jogo a apaga
+    local n, guardadas, velha = 1, 0, nil
     for chave, c in pairs(criadas) do
         if frame - (c.visto or 0) > 30 then
             if not c.escondida then pcall(function() c.go:call("set_DrawSelf", false) end); c.escondida = true end
+            c.sumiu_em = c.sumiu_em or os.clock()
+            guardadas = guardadas + 1
+            if not velha or c.sumiu_em < velha.sumiu_em then velha = c end
         else
+            c.sumiu_em = nil
             if c.escondida then if not antiga then pcall(function() c.go:call("set_DrawSelf", true) end) end; c.escondida = false end
             n = n + 1
         end
     end
+    if velha and not antiga and (guardadas > GUARDADAS or os.clock() - velha.sumiu_em > GUARDA) then largar_peca(velha) end
     status = "clone: " .. n .. " pecas"
     trocar_na_tela()
 end
@@ -544,7 +571,6 @@ coop_bonecos[SLOT] = {
     -- v105: ele trocou de personagem (o coop_troca chama): nada do que falhou antes vale para o corpo novo
     trocou = function() falhou, tentativas, reconferir = {}, {}, {} end,
 }
-local f11_antes = false
 -- o seu numero mudou, ou este lugar agora e de outra pessoa: some com o boneco e esquece tudo dele
 local function largar()
     apagar_antiga()
@@ -558,30 +584,14 @@ coop_ao_trocar_jogador = coop_ao_trocar_jogador or {}
 coop_ao_trocar_jogador[#coop_ao_trocar_jogador + 1] = function(k) if k == SLOT then largar() end end
 re.on_frame(function()
     frame = frame + 1
-    TESTE = coop_parceiro_teste and coop_slot_teste and SLOT == coop_slot_teste() and coop_parceiro_teste or nil
     if SLOT == coop_eu_slot then return end
-    -- v59: F11 liga/desliga o teste de arma de DLC (so com o parceiro de mentira do F9)
-    local f11 = reframework:is_key_down(0x7A)
-    if f11 and not f11_antes and TESTE then coop_teste_dlc = not coop_teste_dlc end
-    f11_antes = f11
-    if TESTE then
-        local trocas = {}
-        for chave in pairs(falhou) do
-            local fam = chave:match("^(wp%d%d)99|")
-            if fam then trocas[#trocas + 1] = fam .. "99 -> " .. fam .. "00" end
-        end
-        draw.text(coop_teste_dlc and ("teste DLC ligado (F11 desliga): " .. (#trocas > 0 and table.concat(trocas, ", ") or "esperando..."))
-            or "F11: testar arma de DLC no boneco", 20, 230, 0xFF66DDFF)
-    end
     -- v117: lugar vazio (ninguem com este numero e nenhum boneco montado): nada a fazer neste quadro
-    if not TESTE and not raiz_go and not alvo and not visto_clone and not antiga and frame % 60 ~= 1 then
+    if not raiz_go and not alvo and not visto_clone and not antiga and frame % 60 ~= 1 then
         local J = coop_jogador and coop_jogador(SLOT)
         if J and not J.r then status = "clone: sem dados do parceiro"; return end
     end
     local ok, e = pcall(function()
-        local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
-        local ctx = cm and cm:call("getPlayerContextRef")
-        local corpo = ctx and ctx:call("get_BodyGameObject")
+        local corpo, tr_dele, pasta_dele = coop_eu_corpo(true) -- v120: lido uma vez por quadro para todos os bonecos
         if not corpo then
             -- carregando: o jogo apaga o boneco junto com a area. Esquece as juntas ja, para a pose nao escrever em objeto apagado
             raiz_go, raiz_tr, pares, criadas, base_atual, raiz_c, tr_fonte = nil, nil, {}, {}, nil, nil, nil
@@ -593,8 +603,7 @@ re.on_frame(function()
             raiz_go, raiz_tr, pares, criadas, base_atual, raiz_c, raiz_viva = nil, nil, {}, {}, nil, nil, false
             antiga = nil; L("o boneco foi embora com a area, remontando")
         elseif raiz_go then raiz_viva = objeto_vivo(raiz_go) end
-        tr_fonte = corpo:call("get_Transform")
-        pasta = corpo:call("get_Folder")
+        tr_fonte, pasta = tr_dele, pasta_dele
         -- mudou de area: o jogo pode ter apagado a copia junto com a area antiga, entao esquece tudo
         if raiz_tr and pasta and pasta:get_address() ~= pasta_montagem then
             raiz_go, raiz_tr, pares, criadas, base_atual = nil, nil, {}, {}, nil
@@ -644,11 +653,9 @@ re.on_frame(function()
                 ping_ms = type(v) == "number" and v > 0 and math.min(v, 400) or 0
             end)
         end
-        if not alvo and not TESTE then status = "clone: sem dados do parceiro"; return end
+        if not alvo then status = "clone: sem dados do parceiro"; return end
         -- v40: parceiro sem mandar nada ha 3 s (desconectou ou arquivo velho): esconde o boneco dele
-        -- F9 do modo teste: mostra o boneco parado no ponto do parceiro de mentira
-        if TESTE then alvo, vel = TESTE, nil end
-        local parado = not TESTE and (not visto_clone or os.clock() - visto_clone > 3)
+        local parado = not visto_clone or os.clock() - visto_clone > 3
         -- v115: opcao do F10 > Jogo: durante a cutscene so o seu personagem aparece. Volta sozinho assim que a cena acaba, seja como for
         local na_cutscene = coop_esconder_parceiros ~= nil and coop_esconder_parceiros() == true
         if parado or na_cutscene then
@@ -692,32 +699,9 @@ re.on_frame(function()
             sinc_ja = false -- cada boneco no seu quadro
             -- v53: a lista das suas pecas vem pronta do posicao.lua (antes percorria o corpo todo a cada 2 quadros)
             -- v57: o padrao agora e a roupa e as armas DO PARCEIRO; a opcao do F10 so liga se der problema.
-            -- No teste sozinho (F9) o boneco congela o visual que voce tinha ao apertar F9:
-            -- depois troque de arma, mira ou roupa e ele deve continuar com o visual antigo.
-            if TESTE then
-                teste_visual = teste_visual or coop_meu_visual
-                v = teste_visual or v
-                -- v59: F11 no teste sozinho finge que as armas do boneco sao de DLC que voce nao tem
-                -- (troca o arquivo por um que nao existe, ex.: wp4000 -> wp4099). Ele deve segurar a arma comum.
-                if coop_teste_dlc and v then
-                    local f = {}
-                    for _, p in ipairs(v) do
-                        local fam = p.n:match("^(wp%d%d)%d%d$")
-                        if fam and not p.pai then
-                            local falso = fam .. "99"
-                            f[#f + 1] = { n = falso, m = (p.m:gsub(p.n, falso)), s = p.s, pj = p.pj, lp = p.lp, lr = p.lr }
-                        elseif not p.pai then
-                            f[#f + 1] = p
-                        end
-                    end
-                    v = f
-                end
-            else
-                teste_visual = nil
-            end
             if not v then
                 v = coop_meu_visual or (pecas_visiveis and pecas_visiveis(tr_fonte)) or v
-            elseif coop_roupa_minha == true and not TESTE and coop_meu_visual then
+            elseif coop_roupa_minha == true and coop_meu_visual then
                 -- v58: a opcao troca so a ROUPA pela sua; as armas continuam as que ele esta usando
                 local mix = {}
                 for _, p in ipairs(coop_meu_visual) do if not (p.n:find("^wp") or p.pai) then mix[#mix + 1] = p end end
@@ -728,7 +712,25 @@ re.on_frame(function()
             reconferir_falhas()
         end
         if not raiz_tr then return end
-        if #pares == 0 and (frame % 30 == 0 or os.clock() < remapear_ate) then mapear() end
+        if #pares == 0 and (frame % 30 == 0 or os.clock() < remapear_ate or sem_pose_desde and frame % 4 == 0) then mapear() end
+        -- v121: sem pose (os nomes das juntas dele ainda nao chegaram, ou a malha ainda nao foi lida), o boneco espera escondido, ate 6 s, em vez
+        -- de aparecer de bracos abertos. Na troca de roupa o de antes continua na tela (antiga) e nada disto vale
+        if sem_pose_raiz ~= raiz_go then sem_pose_raiz, sem_pose_desde = raiz_go, nil end -- corpo novo: conta de novo
+        if #pares == 0 and not antiga then
+            sem_pose_desde = sem_pose_desde or os.clock()
+            if os.clock() - sem_pose_desde < 6 then
+                sem_pose_go = raiz_go
+                pcall(function() raiz_go:call("set_DrawSelf", false) end)
+                for _, c in pairs(criadas) do pcall(function() c.go:call("set_DrawSelf", false) end); c.escondida = true end
+            end
+        elseif sem_pose_desde then
+            sem_pose_desde = nil
+            if #pares > 0 then refeitos = 0 end
+        end
+        if sem_pose_go and (not sem_pose_desde or os.clock() - sem_pose_desde >= 6) then
+            if sem_pose_go == raiz_go and not antiga then pcall(function() raiz_go:call("set_DrawSelf", true) end); sinc_ja = true end
+            sem_pose_go = nil
+        end
 
         raiz_tr:call("set_Position", Vector3f.new(suave.x, suave.y, suave.z))
         if antiga then
@@ -939,7 +941,7 @@ local function copiar_pose(segunda)
 end
 -- a menos de 60 m a pose entra duas vezes por quadro (a primeira serve a arma e ao som na mao dele); de longe basta a do desenho
 re.on_pre_application_entry("LateUpdateBehavior", function()
-    if suave and tr_fonte and not TESTE then
+    if suave and tr_fonte then
         local J = coop_jogador and coop_jogador(SLOT)
         if J and J.dist and J.dist > 60 then return end
     end

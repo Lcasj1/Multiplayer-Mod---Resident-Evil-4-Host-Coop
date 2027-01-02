@@ -10,7 +10,7 @@
 -- 5) Ninguem puxa nem e puxado quando um dos dois esta num barco, na luta ou na cena final (era ir para o vazio do outro).
 -- So divide a vida se o coop_inimigos.lua deixou o Del Lago de fora (coop_inimigos_sem_dellago): os dois juntos contariam o dano duas vezes.
 local CAP, CAP_DEPOIS = 21300, 22100
-local BARCO = "2007C0B2"
+local BARCO = "201F00B2" -- v119: grupo 31, objeto 178. O codigo de antes estava errado, e a gasolina nao esperava ninguem
 local ESPECIE = 200007
 local CENA_VEM, CENA_FIM = 10018, 10019
 local MARCAS = { gas = "f75da1e6-23ab-4e7f-8070-8820f45df31d", luta = "877fe33d-3c22-4165-847c-6c03f94da18e",
@@ -24,8 +24,6 @@ local F6 = 0x75
 local LONGE, PERTO_E, QUER, BARCO_E, LUTA, MORTO, FIM, DEPOIS = 0, 1, 2, 3, 4, 5, 6, 7
 
 local GRUPO = (coop_max_jog or 2) > 2
-local op = { esperar = true, somar = true }
-pcall(function() local c = json.load_file("coop/dellago.json"); if type(c) == "table" then for k in pairs(op) do if c[k] ~= nil then op[k] = c[k] == true end end end end)
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
 local linhas = {}
 local function L(m)
@@ -104,7 +102,7 @@ end
 local function dl(J) return type(J.r.dl) == "table" and J.r.dl or nil end
 local function est_de(J) local d = dl(J); return d and d.e or nil end
 local function caido(J) local rv = J.r.rv; return type(rv) == "table" and rv[2] == 1 end
-local function dono_do_dano() return op.somar and coop_inimigos_sem_dellago == true end
+local function dono_do_dano() return coop_inimigos_sem_dellago == true end
 
 -- quem falta para por a gasolina: os do mesmo capitulo que ainda nao chegaram perto do barco. Quem ja ligou o dele conta como pronto;
 -- quem ja terminou, esta em outro capitulo ou sem sinal ha 3 s nao entra na conta
@@ -135,7 +133,7 @@ local function e_o_barco(wk)
     return id ~= nil and string.format("%X", math.floor(id:call("get_Code")) & 0xFFFFFFFF) == BARCO
 end
 local function segurar(wk)
-    if not op.esperar or livre == "f6" or livre == "tempo" then return false end
+    if livre == "f6" or livre == "tempo" then return false end
     if eu.cap ~= CAP or not e_o_barco(wk) then return false end
     local n = faltam()
     if n == 0 then return false end
@@ -176,7 +174,7 @@ end
 
 -- ===== 2) as cenas (perguntas do coop_cutscene.lua) =====
 function coop_dellago_espera(ids) -- quantos segundos esta cena espera pelos outros; nil: nao e daqui
-    if pausado or not op.esperar or eu.cap ~= CAP then return nil end
+    if pausado or eu.cap ~= CAP then return nil end
     for id, s in pairs(ESPERA_CENA) do if tem(ids, id) then return s end end
 end
 function coop_dellago_nao_vem(J, ids) -- true: nao adianta esperar por ele nesta cena
@@ -475,17 +473,7 @@ coop_ao_carregar[#coop_ao_carregar + 1] = function()
     barco, barco_em = nil, -100
     eu.est = nil
 end
-function coop_dellago_menu(U)
-    U.cartao("jog_dellago", TR("Barco e Del Lago", "Boat and Del Lago"), function()
-        local m, v = U.chave("dl_esperar", TR("Esperar todos no barco do lago", "Wait for everyone at the lake boat"),
-            TR("A gasolina e as cenas da luta esperam os outros. F6 vai sem esperar.", "The fuel and the fight's scenes wait for the others. F6 goes without waiting."), op.esperar)
-        if m then op.esperar = v; if not v then quer, livre = nil, nil end; pcall(json.dump_file, "coop/dellago.json", op) end
-        m, v = U.chave("dl_somar", TR("Somar o dano de todos no Del Lago", "Add up everyone's damage on Del Lago"),
-            TR("Cada um no seu barco, com a mesma vida e o mesmo fim. Precisa estar ligado em todos.", "Each in their own boat, with the same health and the same ending. Must be on for everyone."), op.somar)
-        if m then op.somar = v; pcall(json.dump_file, "coop/dellago.json", op) end
-    end)
-end
-function coop_dellago_estado() return { eu = eu, B = B, R = R, quer = quer, livre = livre, acabou = acabou, junto = junto, linhas = linhas, op = op, erros = erros, ignorar = ignorar } end
+function coop_dellago_estado() return { eu = eu, B = B, R = R, quer = quer, livre = livre, acabou = acabou, junto = junto, linhas = linhas, erros = erros, ignorar = ignorar } end
 
 -- textos nos outros idiomas (o coop_idiomas.lua carrega depois deste): es, fr, de, it, ru
 local IDI = {
@@ -507,22 +495,12 @@ local IDI = {
     [" is on a boat: wait until they get off"] = { " está en un barco: espera a que baje", " est sur un bateau : attends la descente", " ist auf einem Boot: warte bis zum Aussteigen", " è su una barca: aspetta che scenda", ": сейчас в лодке, подожди высадки" },
     [" is still in the previous chapter"] = { " sigue en el capítulo anterior", " est encore au chapitre précédent", " ist noch im vorigen Kapitel", " è ancora nel capitolo precedente", ": ещё в прошлой главе" },
     [" is already in the next chapter"] = { " ya está en el capítulo siguiente", " est déjà au chapitre suivant", " ist schon im nächsten Kapitel", " è già nel capitolo successivo", ": уже в следующей главе" },
-    ["Boat and Del Lago"] = { "Barco y Del Lago", "Bateau et Del Lago", "Boot und Del Lago", "Barca e Del Lago", "Лодка и Дель Лаго" },
-    ["Wait for everyone at the lake boat"] = { "Esperar a todos en el barco del lago", "Attendre tout le monde au bateau du lac", "Am Boot am See auf alle warten", "Aspetta tutti alla barca del lago", "Ждать всех у лодки на озере" },
-    ["The fuel and the fight's scenes wait for the others. F6 goes without waiting."] = { "La gasolina y las escenas de la pelea esperan a los demás. F6 va sin esperar.", "L'essence et les scènes du combat attendent les autres. F6 part sans attendre.", "Treibstoff und Kampfszenen warten auf die anderen. F6 geht ohne Warten.", "La benzina e le scene dello scontro aspettano gli altri. F6 va senza aspettare.", "Топливо и сцены боя ждут остальных. F6 — идти, не дожидаясь." },
-    ["Add up everyone's damage on Del Lago"] = { "Sumar el daño de todos a Del Lago", "Additionner les dégâts de tous sur Del Lago", "Schaden aller an Del Lago zusammenzählen", "Somma i danni di tutti a Del Lago", "Складывать урон всех по Дель Лаго" },
-    ["Each in their own boat, with the same health and the same ending. Must be on for everyone."] = { "Cada uno en su barco, con la misma vida y el mismo final. Todos deben tenerlo activado.", "Chacun dans son bateau, avec la même vie et la même fin. À activer chez tout le monde.", "Jeder im eigenen Boot, mit gleicher Lebensenergie und gleichem Ende. Muss bei allen an sein.", "Ognuno nella sua barca, con la stessa vita e lo stesso finale. Deve essere attivo per tutti.", "Каждый в своей лодке, но здоровье и финал общие. Должно быть включено у всех." },
 }
-local idi_feito, menu_feito = false, false
+local idi_feito = false
 re.on_frame(function()
     if not idi_feito and type(coop_idiomas_txt) == "table" then
         idi_feito = true
         for k, v in pairs(IDI) do if not coop_idiomas_txt[k] then coop_idiomas_txt[k] = v end end
-    end
-    if not menu_feito and coop_mundo_menu then -- o cartao entra em F10 > Jogo, junto dos elevadores
-        menu_feito = true
-        local antes = coop_mundo_menu
-        function coop_mundo_menu(U) antes(U); coop_dellago_menu(U) end
     end
 end)
 L("script carregado")

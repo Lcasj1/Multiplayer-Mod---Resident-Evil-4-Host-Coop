@@ -16,6 +16,8 @@
 --   rv = { versao, estado (0 de pe, 1 caido, 2 morrendo), numero da queda, tempo que falta em decimos,
 --          queda que estou levantando, quanto ja levantei (0 a 100), numero do ultimo game over, segundos desde ele }
 -- Parceiro sem sinal ou numa versao sem rv: tudo como no jogo normal. Sumir da conexao nunca vira game over.
+local jogador_eu = coop_eu or function() local cm = sdk.get_managed_singleton("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") or nil end -- v120: coop_0_pecas.lua
+local corpo_eu = coop_eu_corpo or function() local c = jogador_eu(); return c and c:call("get_BodyGameObject") or nil end
 local VERSAO = 1
 local ARQ = "coop/reviver.json"
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end
@@ -93,9 +95,8 @@ local J = {} -- o meu Leon neste quadro: ctx, hp, hp_end, head, corpo
 local function ler_leon()
     J.ctx, J.hp, J.hp_end, J.head, J.corpo = nil, nil, nil, nil, nil
     pcall(function()
-        local cm = unico("chainsaw.CharacterManager")
-        local ctx = cm and cm:call("getPlayerContextRef")
-        local corpo = ctx and ctx:call("get_BodyGameObject")
+        local ctx = jogador_eu()
+        local corpo = ctx and corpo_eu()
         if not corpo then return end
         local hp, head = ctx:call("get_HitPoint"), ctx:call("get_HeadUpdater")
         if not (hp and head) then return end
@@ -489,7 +490,7 @@ local function dist_dele(r)
     if ok then return h, dy, olha end
 end
 local function apertando()
-    if coop_menu_aberto then return false end
+    if coop_menu_aberto or os.clock() < (coop_chat_ate or 0) then return false end
     local ok, v = pcall(function() return J.head:call("get_Command"):call("isDown(System.UInt32)", INTERAGIR) == true end)
     return ok and v
 end
@@ -814,16 +815,16 @@ do
     local F = {}
     local function fonte(nome, arq, tam) pcall(function() F[nome] = { imgui.load_font(arq, tam), tam } end) end
     fonte("num", "coop_placa_b.ttf", 54); fonte("tit", "coop_placa_b.ttf", 24); fonte("txt", "coop_placa_sb.ttf", 18); fonte("mar", "coop_placa_b.ttf", 26)
-    local function com(f, tam, faz)
+    local function com(f, tam, faz, txt)
         local e = F[f]
         if e and e[1] then
-            imgui.push_font(e[1], tam or e[2])
+            imgui.push_font(coop_fonte and coop_fonte(e[1], txt) or e[1], tam or e[2]) -- v119: chines
             local ok, a, b = pcall(faz)
             imgui.pop_font()
             if ok then return a, b end
         else return faz() end
     end
-    local function medir(f, txt, tam) return com(f, tam, function() local t = imgui.calc_text_size(txt); return t.x, t.y end) end
+    local function medir(f, txt, tam) return com(f, tam, function() local t = imgui.calc_text_size(txt); return t.x, t.y end, txt) end
     local function abgr(a, c)
         a = math.max(0, math.min(255, math.floor(a)))
         return (a << 24) | (math.floor(c[3]) << 16) | (math.floor(c[2]) << 8) | math.floor(c[1])
@@ -837,7 +838,7 @@ do
             draw.text(txt, x + 1, y + 2, abgr(a * 0.55, PRETO))
             draw.text(txt, x + 1, y + 1, abgr(a * 0.8, PRETO))
             draw.text(txt, x, y, abgr(a, c))
-        end)
+        end, txt)
         return w or 0, h or 0
     end
     -- cheia no meio e some nas duas pontas

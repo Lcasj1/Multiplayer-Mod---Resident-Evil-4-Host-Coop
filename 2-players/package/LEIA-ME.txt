@@ -1,5 +1,5 @@
 RE4 COOP - CO-OP ONLINE PARA 2 JOGADORES
-Versão v118 (versão em .dll), por Kovacs. Para o Resident Evil 4 (2023) na Steam.
+Versão v121 (versão em .dll), por Kovacs. Para o Resident Evil 4 (2023) na Steam.
 
 Não existe mais programa para abrir. Tudo roda dentro do jogo.
 
@@ -15,11 +15,11 @@ JOGAR
 2. Pela Steam: um jogador abre F10 > Conexão e convida o outro, que aceita o convite.
    Por IP: um jogador clica em Hospedar e passa o IP que aparece no menu. O outro cola e clica em Entrar.
    De casas diferentes, use a Steam ou uma VPN como o Radmin VPN.
-3. Os dois precisam desta mesma versão. O RE4Coop-v118.exe também conecta nela. Versões mais antigas e a de 4 jogadores, não.
+3. Os dois precisam desta mesma versão. O RE4Coop-v121.exe também conecta nela. Versões mais antigas e a de 4 jogadores, não.
 4. Se o jogo de alguém fechar, essa pessoa abre de novo e entra de novo. Se o jogo de quem hospeda fechar, ele clica em
    Hospedar ou abre a sala da Steam outra vez, e o parceiro volta sozinho.
 
-Teclas: F10 menu, F5 puxa o parceiro para você, F6 começa a cutscene sem esperar, F3 modo voo (só quem hospeda).
+Teclas: F10 menu, F5 puxa o parceiro para você, F6 começa a cutscene sem esperar, F3 modo voo (só quem hospeda), Y chat (troca em F10 > Jogadores).
 
 FIREWALL DO WINDOWS
 Na primeira vez, o Windows pode perguntar se o re4.exe pode usar a rede. A pergunta pode ficar atrás do jogo (Alt+Tab).

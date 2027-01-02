@@ -55,6 +55,9 @@ local function gancho(tipo, metodo, antes, depois)
 end
 local function inteiro(a) local v = sdk.to_int64(a) & 0xFFFFFFFF; return v >= 0x80000000 and v - 0x100000000 or v end
 
+-- v121: na parte jogada com a Ashley cada um usa as manivelas e os elevadores do proprio jogo, sem esperar e sem levar os outros
+local ELEV_ASHLEY = "200B0AF2" -- o da biblioteca: so ela usa, e uma vez so
+local function sozinho(cod) return cod == ELEV_ASHLEY or coop_sou_ashley ~= nil and coop_sou_ashley() == true end
 -- ===== 1) manivelas =====
 local giro = nil                      -- a que eu estou girando: { cod, g, t }
 local achadas, procurei = {}, -10     -- manivelas daqui, por codigo
@@ -77,7 +80,8 @@ local function girar()
     if giro and agora - giro.t > 0.5 then giro = nil end
     for _, J in ipairs(outros(0.5)) do
         local m = J.r.mv
-        if type(m) == "table" and type(m[1]) == "string" and type(m[2]) == "number" and not (giro and giro.cod == m[1]) then
+        if type(m) == "table" and type(m[1]) == "string" and type(m[2]) == "number" and not (giro and giro.cod == m[1])
+            and not (coop_historia_propria and coop_historia_propria(tonumber(m[1], 16) or 0)) then
             local g = achadas[m[1]]
             if g and g:call("get_HasInitialized") ~= true then g, achadas[m[1]] = nil, nil end
             if not g and agora - procurei > 1 then
@@ -130,7 +134,7 @@ gancho("GmElevator", "requestFloor", function(args)
         if piso < 0 or g:call("get_CurFloor") == piso or (g:call("get_ReqFloor") or -1) >= 0 then return false end
         if g:call("get_IsPlInElevator") ~= true then return false end -- eu mesmo nao estou dentro: e a historia mexendo nele
         local cod = codigo(g)
-        if not cod then return false end
+        if not cod or sozinho(cod) then return false end
         lista[cod], dentro = g, cod
         if faltam(cod) == 0 then return false end
         if not espera or espera.cod ~= cod then L("elevador " .. cod .. ": esperando os outros entrarem") end
@@ -144,7 +148,7 @@ gancho("GmElevator", "onReserveFloor", function(args)
     if pausado then return end
     tentar("elevador saiu", function()
         local cod, piso, fora = codigo(sdk.to_managed_object(args[2])), inteiro(args[3]), sdk.to_int64(args[4]) & 1 == 1
-        if not cod or piso < 0 then return end
+        if not cod or piso < 0 or sozinho(cod) then return end
         local v = veio[cod]
         if v and v.piso == piso and os.clock() - v.t < 10 then return end
         L("elevador " .. cod .. " vai para o andar " .. piso .. (fora and " (chamado)" or ""))
@@ -152,7 +156,7 @@ gancho("GmElevator", "onReserveFloor", function(args)
     end)
 end)
 coop_evento_ao.e = function(cod, piso, fora)
-    if type(cod) ~= "string" or type(piso) ~= "number" or piso < 0 or piso > 50 then return end
+    if type(cod) ~= "string" or type(piso) ~= "number" or piso < 0 or piso > 50 or sozinho(cod) then return end
     pedir[cod] = { piso = math.floor(piso), fora = fora == 1, ate = os.clock() + 20, vez = -10 }
     lista_em = -10
 end

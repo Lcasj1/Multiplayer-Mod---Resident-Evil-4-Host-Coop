@@ -1,6 +1,8 @@
 -- v74: arma que voce nao tem (DLC ou outra) tambem toca som; vozes do Leon caladas/trocadas nos outros personagens.
 -- v79: registros (logs) gravados no maximo a cada 2 s, todos juntos, em vez de a cada linha nova (cada gravacao
 -- de arquivo custa ~1 ms no quadro; no meio do tiroteio eram varias por segundo)
+local jogador_eu = coop_eu or function() local cm = sdk.get_managed_singleton("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") or nil end -- v120: coop_0_pecas.lua
+local corpo_eu = coop_eu_corpo or function() local c = jogador_eu(); return c and c:call("get_BodyGameObject") or nil end
 if not coop_log_gravar then
     local pend, ult = {}, 0
     function coop_log_gravar(arq, t) pend[arq] = t end
@@ -26,7 +28,6 @@ local meu_corpo = nil
 local dono_cache = {}              -- endereco do objeto da arma -> true se a arma e sua
 local ultimo_n, ultimo_seq_remoto = nil, -1
 local tocados, perdidos = 0, 0
-local f4_antes, eco_n, eco_antes = false, 0, false
 local txt = "som: aguardando"
 
 local verificar, estat, metodo_vez, quadro, ultimo_resumo = {}, {}, 0, 0, 0
@@ -543,7 +544,6 @@ local function tocar(p2, ev)
         local v = ev[6] or 0
         if v > 0 then
             local nome = coop_placa_personagem or "Leon"
-            if coop_eco_ativo and coop_troca_atual then nome = coop_troca_atual() end
             if VOZ_DANO[id] and voz_personagem and nome ~= "Leon" then
                 local vz = voz_de(nome)
                 if vz.estado == "carregando" then return end
@@ -562,8 +562,7 @@ local function tocar(p2, ev)
         end
         ti = c and c.cont and (ti_voz or voz_limpa(c.lista[id]))
     else
-        -- no teste sozinho com F11 (arma de DLC) finge que voce nao tem a arma, para testar o som de reserva
-        local go = not (coop_eco_ativo and coop_teste_dlc) and arma_por_nome(k) or nil
+        local go = arma_por_nome(k)
         if go then c = container_de(go, k) end
         ti = c and c.cont and c.lista[id]
         if not ti then
@@ -647,7 +646,7 @@ local function elemento_de(nome, go) -- o efeito de clarao desta arma sua, ou ni
 end
 -- v74: arma que voce nao tem: o clarao sai de uma arma de fogo sua (da mesma familia, se tiver)
 local function elemento_para(k)
-    local minha = not (coop_eco_ativo and coop_teste_dlc) and arma_por_nome(k) or nil
+    local minha = arma_por_nome(k)
     local el = minha and elemento_de(k, minha)
     if el then return el, k end
     local fam, cat, nota, melhor = k:sub(1, 4), k:sub(1, 3), 0, nil
@@ -723,9 +722,8 @@ end
 local devo_armas = false
 re.on_frame(function()
     local ok, e = pcall(function()
-        local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
-        local ctx = cm and cm:call("getPlayerContextRef")
-        local corpo = ctx and ctx:call("get_BodyGameObject")
+        local ctx = jogador_eu()
+        local corpo = ctx and corpo_eu()
         if not corpo then meu_corpo = nil; return end
         quadro = quadro + 1
         conferir()
@@ -783,23 +781,6 @@ re.on_frame(function()
         local n = 0; for _ in pairs(pedidos) do n = n + 1 end
         if n > 500 then pedidos = {} end
 
-        -- v71: a tecla F4 (teste de eco dos seus sons no boneco do parceiro) foi tirada: quem apertava sem
-        -- querer ouvia os proprios sons repetidos. O teste so liga com o boneco de mentira do F9 (coop_teste).
-        local eco = coop_eco or coop_parceiro_teste ~= nil
-        if eco and not eco_antes then eco_n = seq; L("teste ligado (F9/F4), boneco: " .. (achar_parceiro() and nome_go(achar_parceiro()) or "nenhum")) end
-        eco_antes = eco
-        coop_eco_ativo = eco
-        if eco then
-            for k, p in pairs(ud_minhas) do ud_dele[k] = p end -- teste sozinho: o "parceiro" usa os seus arquivos de som
-            local p2 = achar_parceiro()
-            if p2 then
-                for _, ev in ipairs(saida) do
-                    if ev.n > eco_n and os.clock() - ev.t >= 0.5 then eco_n = ev.n; evento(p2, { ev.n, ev.k, ev.s, ev.j, ev.e or 0, ev.v or 0 }) end
-                end
-            end
-            txt = string.format("som TESTE (eco no boneco%s): %d tocados, %d claroes, %d sem som", p2 and "" or " - aperte F9", tocados, claroes, perdidos)
-            return
-        end
         if not (coop_ler_remoto and coop_remoto_seq) then txt = "som: posicao.lua antigo"; return end
         if coop_remoto_seq == ultimo_seq_remoto then return end
         ultimo_seq_remoto = coop_remoto_seq

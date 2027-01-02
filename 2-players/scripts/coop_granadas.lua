@@ -1,6 +1,8 @@
 -- RE4 Coop v53: granadas do parceiro. Quando voce joga uma granada, o ponto e a direcao do arremesso vao no pacote.
 -- v79: registros (logs) gravados no maximo a cada 2 s, todos juntos, em vez de a cada linha nova (cada gravacao
 -- de arquivo custa ~1 ms no quadro; no meio do tiroteio eram varias por segundo)
+local jogador_eu = coop_eu or function() local cm = sdk.get_managed_singleton("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") or nil end -- v120: coop_0_pecas.lua
+local corpo_eu = coop_eu_corpo or function() local c = jogador_eu(); return c and c:call("get_BodyGameObject") or nil end
 if not coop_log_gravar then
     local pend, ult = {}, 0
     function coop_log_gravar(arq, t) pend[arq] = t end
@@ -24,7 +26,6 @@ local seq, saida = os.time() * 10, {}   -- { n, w, p, q, t }; comeca pela hora, 
 local replicando = false
 local ultimo_n, ultimo_seq_remoto = nil, -1
 local feitas, falhas = 0, 0
-local eco_ligado, eco_n = false, 0
 local txt = "granadas: aguardando"
 local log = {}
 local function L(t) log[#log + 1] = os.date("%H:%M:%S ") .. t; if #log > 60 then table.remove(log, 1) end; coop_log_gravar("coop/granadas_log.json", log) end
@@ -32,9 +33,7 @@ local function L(t) log[#log + 1] = os.date("%H:%M:%S ") .. t; if #log > 60 then
 function coop_granadas_ligado(v) if v ~= nil then ligado = v end; return ligado end
 
 local function meu_corpo()
-    local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
-    local ctx = cm and cm:call("getPlayerContextRef")
-    return ctx and ctx:call("get_BodyGameObject")
+    return corpo_eu()
 end
 local function cena() return sdk.call_native_func(sdk.get_native_singleton("via.SceneManager"), sdk.find_type_definition("via.SceneManager"), "get_CurrentScene()") end
 
@@ -301,16 +300,6 @@ re.on_frame(function()
     pcall(acompanhar)
     local ok, e = pcall(function()
         if not meu_corpo() then return end
-        -- teste sozinho (F4 do coop_som): cada granada sua e jogada de novo, do mesmo ponto, 1,5 s depois
-        if coop_eco or coop_parceiro_teste ~= nil then
-            if not eco_ligado then eco_ligado, eco_n = true, seq end
-            for _, ev in ipairs(saida) do
-                if ev.n > eco_n and os.clock() - ev.t >= 1.5 then eco_n = ev.n; jogar({ ev.n, ev.w, ev.p, ev.q, ev.pd }) end
-            end
-            txt = string.format("granadas TESTE: %d jogadas de novo, %d falharam", feitas, falhas)
-            return
-        end
-        eco_ligado = false
         if not (coop_ler_remoto and coop_remoto_seq) then txt = "granadas: posicao.lua antigo"; return end
         if coop_remoto_seq == ultimo_seq_remoto then return end
         ultimo_seq_remoto = coop_remoto_seq

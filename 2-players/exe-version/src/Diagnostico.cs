@@ -108,6 +108,60 @@ static class Diagnostico
         g.Start();
     }
 
+    // v119: a memoria do jogo e a do Windows, uma linha por minuto em coop\memoria_log.txt. So pergunta ao Windows; nao encosta no jogo
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct Mem { public uint n, uso; public ulong ram, ramLivre, total, livre, v, vLivre, x; }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref Mem m);
+    static long memEm = -60000;
+    // v121: a memoria de video que o jogo usa e a que o Windows deixa para ele (as vezes a placa enche com 3 amigos e o FPS cai ou o jogo fecha).
+    // So leitura, uma vez por minuto. Os pedacos de memoria passados vao com folga, em zeros.
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern int D3DKMTEnumAdapters2(byte[] x);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern int D3DKMTQueryVideoMemoryInfo(byte[] x);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern int D3DKMTCloseAdapter(byte[] x);
+    static string Video(int pid)
+    {
+        IntPtr jogo = OpenProcess(0x400, false, pid); // so consulta
+        if (jogo == IntPtr.Zero) return "";
+        IntPtr lista = System.Runtime.InteropServices.Marshal.AllocHGlobal(64 * 20);
+        try
+        {
+            int P = IntPtr.Size;
+            var e = new byte[64]; e[0] = 64; // cabem 64 placas de 20 bytes cada
+            BitConverter.GetBytes(lista.ToInt64()).CopyTo(e, P);
+            if (D3DKMTEnumAdapters2(e) != 0) return "";
+            int n = Math.Min(BitConverter.ToInt32(e, 0), 64); ulong usa = 0, deixa = 0;
+            for (int i = 0; i < n; i++)
+            {
+                int placa = System.Runtime.InteropServices.Marshal.ReadInt32(lista, i * 20);
+                var q = new byte[128]; BitConverter.GetBytes(jogo.ToInt64()).CopyTo(q, 0); // grupo 0 (a memoria da propria placa) ja e zero
+                BitConverter.GetBytes(placa).CopyTo(q, P); // ordem: processo, placa, grupo, deixa, usa
+                int b = 16;
+                if (D3DKMTQueryVideoMemoryInfo(q) == 0 && BitConverter.ToUInt64(q, b + 8) > usa) { deixa = BitConverter.ToUInt64(q, b); usa = BitConverter.ToUInt64(q, b + 8); }
+                var f = new byte[16]; BitConverter.GetBytes(placa).CopyTo(f, 0); D3DKMTCloseAdapter(f);
+            }
+            return usa == 0 ? "" : string.Format(System.Globalization.CultureInfo.InvariantCulture, " | video {0:0.00} de {1:0.00} GB", usa / 1e9, deixa / 1e9);
+        }
+        catch { return ""; }
+        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(lista); CloseHandle(jogo); }
+    }
+    static void Memoria(int pid, long agora)
+    {
+        if (agora - memEm < 60000 || pid == 0) return;
+        memEm = agora;
+        try
+        {
+            double jogo; using (var p = Process.GetProcessById(pid)) jogo = p.PrivateMemorySize64 / 1e9;
+            string video = ""; try { video = Video(pid); } catch { }
+            var m = new Mem(); m.n = (uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(Mem));
+            if (!GlobalMemoryStatusEx(ref m) || m.total == 0) return;
+            string arq = Arq("memoria_log.txt");
+            if (File.Exists(arq) && new FileInfo(arq).Length > 200000) File.Delete(arq);
+            File.AppendAllText(arq, string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:dd/MM HH:mm} jogo {1:0.00} GB | Windows {2:0.0} de {3:0.0} GB ({4:0}%) | RAM {5}%{6}\r\n",
+                DateTime.Now, jogo, (m.total - m.livre) / 1e9, m.total / 1e9, 100.0 * (m.total - m.livre) / m.total, m.uso, video));
+        }
+        catch { }
+    }
+
     static string Arq(string n) { return Path.Combine(Jogo, @"reframework\data\coop\" + n); }
     static double Idade(string p) { var f = new FileInfo(p); return f.Exists ? (DateTime.UtcNow - f.LastWriteTimeUtc).TotalSeconds : 1e9; }
 
@@ -130,6 +184,7 @@ static class Diagnostico
         JogoAberto = pasta != null || gravando;
         if (pasta == null && gravando) { Meu = "jogando"; return; }
         if (pasta == null) { pidAntes = 0; OutraPasta = ""; Meu = File.Exists(Path.Combine(Jogo, "dinput8.dll")) ? "fechado" : "semdll"; return; }
+        Memoria(pid, agora);
         if (pid != pidAntes) { pidAntes = pid; pidVisto = agora; sinal = false; versaoScripts = 0; Erro = ""; }
         if (pasta.Length > 0 && !MesmaPasta(pasta, Jogo)) { OutraPasta = pasta; Meu = "pasta"; return; }
         OutraPasta = "";

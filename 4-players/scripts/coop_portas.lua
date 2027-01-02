@@ -1,6 +1,7 @@
 -- RE4 Coop v51: portas com chave. Quando uma porta trancada destranca no jogo de um (a chave foi usada),
 -- v79: registros (logs) gravados no maximo a cada 2 s, todos juntos, em vez de a cada linha nova (cada gravacao
 -- de arquivo custa ~1 ms no quadro; no meio do tiroteio eram varias por segundo)
+local jogador_eu = coop_eu or function() local cm = sdk.get_managed_singleton("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") or nil end -- v120: coop_0_pecas.lua
 if not coop_log_gravar then
     local pend, ult = {}, 0
     function coop_log_gravar(arq, t) pend[arq] = t end
@@ -537,8 +538,7 @@ local erros = 0
 re.on_frame(function()
     if not passar or not M_abrir then return end
     local ok, e = pcall(function()
-        local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
-        local ctx = cm and cm:call("getPlayerContextRef")
+        local ctx = jogador_eu()
         local p = ctx and ctx:call("get_Position")
         if not p then po_agora, portas_perto = nil, {}; return end
         local agora, lista = os.clock(), {}

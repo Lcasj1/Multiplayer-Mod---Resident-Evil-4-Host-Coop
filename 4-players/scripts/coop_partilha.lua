@@ -21,6 +21,7 @@
 --        q pegou item sorteado { codigo, ordem, item, sobrou, levou }   p pegou item fixo { codigo, item, sobrou, levou }
 --        l pegou item caido sem numero (de antes de um save) { item, qtd, sobrou, x, y, z }   z nada
 --        t empate: ele ja tinha gasto a copia que devia devolver, entao outro devolve no lugar { item, qtd, chave, x, y, z }
+local jogador_eu = coop_eu or function() local cm = sdk.get_managed_singleton("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") or nil end -- v120: coop_0_pecas.lua
 if not coop_log_gravar then
     local pend, ult = {}, 0
     function coop_log_gravar(arq, t) pend[arq] = t end
@@ -66,8 +67,7 @@ local function codigo(o) return o and codigo_de(o:call("get_ID")) or nil end
 local function num(v) return type(v) == "number" and math.floor(v) or nil end
 local function com_sinal(v) v = num(v) or -1; return v > 0x7FFFFFFF and v - 0x100000000 or v end
 local function jogador()
-    local cm = gerente("CharacterManager")
-    return cm and cm:call("getPlayerContextRef") or nil
+    return jogador_eu()
 end
 local function em_evento()
     local ok, v = pcall(function() return gerente("GuiManager"):call("get_IsPlayingEvent") == true end)
@@ -628,11 +628,15 @@ local function abrir_armario(g)
     g:write_dword(campo_rotina, 1)
     return true
 end
+local NA_MAO_ESPERA = { GmHoldHandle = true, GmCrank = true, GmLever = true, GmButton = true, GmPowerSupplyLever = true, GmUseItemGate = true, GmDrawbridgeButton = true,
+    GmBigDoorPadlock = true, GmLocker = true, GmLocker4DLC = true }
 -- quebra ou abre aqui. true = feito (ou ja estava); nil = ainda nao da
 local function abrir(g, classe, cod, novo, quem)
     if g:call("get_HasInitialized") ~= true then return nil end
     if g:call("getGmFlag") == true then return true end
     local nome = CLASSES[classe]
+    -- v121: manivela, alavanca, botao ou gaveta que EU estou usando agora: espero soltar (marcado como pronto na mao, a pessoa podia ficar presa nele)
+    if NA_MAO_ESPERA[nome] and coop_historia_ocupo and coop_historia_ocupo(tonumber(cod, 16) or 0) then return nil end
     if nome:find("^GmLocker") and num(g:get_field("_Routine")) == 3 then
         -- v112: trancado aqui e aberto la: abre as fechaduras daqui (a gaveta anda sozinha no quadro seguinte) e gasta a minha chave tambem
         aplicando = true
@@ -668,10 +672,60 @@ local function abrir(g, classe, cod, novo, quem)
     L("P" .. tostring(quem) .. ": " .. nome .. " " .. cod .. (novo and "" or " (agora que carregou)"))
     return true
 end
+-- v119: a janela de itens do jogo (maleta, chaves, tesouros, item sendo pego) desde o PRIMEIRO passo. Ela leva varios quadros para abrir (espera a
+-- vez, o save, a camera, a maleta carregar), e nesse tempo isOpenGui ainda diz "fechada". Em 29/12, 03:17, o item saiu do chao nessa hora porque
+-- o outro pegou, e ao confirmar na maleta o jogo fechou (InstanceGetFlowParam.subCountAll com o item vazio: provado pelo despejo).
+local jan, jan_olhei, jan_abrindo = nil, -100, nil
+gancho("ItemWindowGuiControlBehavior", "open", function(args)
+    pcall(function()
+        local a = sdk.to_int64(args[2])
+        if not jan or jan:get_address() ~= a then jan = sdk.to_managed_object(args[2]):add_ref() end
+    end)
+end)
+function coop_janela_item_aberta()
+    local agora = os.clock()
+    if not jan and agora - jan_olhei > 5 then -- so ate achar (ex.: depois do Reset scripts com a maleta ja aberta)
+        jan_olhei = agora
+        pcall(function()
+            local l = cena():call("findComponents(System.Type)", sdk.typeof("chainsaw.ItemWindowGuiControlBehavior"))
+            for _, b in ipairs(l and l:get_elements() or {}) do jan = b:add_ref(); break end
+        end)
+    end
+    if not jan then return false end
+    local ok, p = pcall(function() return jan:call("get_GameObject") and num(jan:call("get_CurrStep")) end)
+    if not ok or not p then jan = nil; return false end
+    if p < 3 then jan_abrindo = nil; return false end -- 0 a 2: esperando alguem abrir
+    if p < 8 then -- 3 a 7: abrindo. Se nunca abrir, nao prende os avisos para sempre
+        jan_abrindo = jan_abrindo or agora
+        return agora - jan_abrindo < 20
+    end
+    jan_abrindo = nil
+    return true -- 8 aberta, 9 e 10 fechando
+end
+-- rede de seguranca: se mesmo assim o item escolhido ja nao existe no chao (tambem por tempo ou troca de area), estes tres passos do jogo leem um
+-- item vazio e fecham o jogo. Sem item no chao nao ha nada para descontar: pulo o passo. O que ja estava na maleta fica nela.
+for _, m in ipairs({ "subCountAll", "subCount", "addCount" }) do
+    gancho("InstanceGetFlowParam", m, function(args)
+        local vazio = false
+        pcall(function()
+            local p = sdk.to_managed_object(args[2])
+            if num(p:call("get_TargetDropItemType")) ~= 0 then return end
+            local c = p:call("getDropItemContext")
+            if not c then return end
+            local f = ficha(c)
+            vazio = not f or (num(f:get_field("Count")) or 0) <= 0
+        end)
+        if vazio then
+            L("o item escolhido na maleta ja nao estava no chao: pulei " .. m)
+            return sdk.PreHookResult.SKIP_ORIGINAL
+        end
+    end)
+end
 local function menu_aberto()
+    if coop_janela_item_aberta() then return true end
     local ok, v = pcall(function()
         local gm = gerente("GuiManager")
-        for _, t in ipairs({ 61, 62, 56, 65 }) do -- maleta, janela de pegar item, loja, busca
+        for _, t in ipairs({ 61, 62, 56, 60, 65 }) do -- maleta, janela de pegar item, loja (a escolha e a compra), busca
             if gm:call("isOpenGui(chainsaw.GuiType, chainsaw.RenderOutputType)", t, 2) == true then return true end
         end
         return false
@@ -694,7 +748,7 @@ local function conferir_na_mao()
 end
 local segurando_desde = nil
 local function ocupado() -- no meio de pegar, usar ou ser agarrado: nada some do chao agora (no maximo 8 s)
-    local ok, v = pcall(function() local c = jogador(); return c:call("get_IsEventLocked") == true or c:call("get_IsJacked") == true or c:call("get_IsBoxBreak") == true end)
+    local ok, v = pcall(function() local c = jogador(); return ((not coop_ctx_inteiro or coop_ctx_inteiro(c)) and c:call("get_IsEventLocked") == true) or c:call("get_IsJacked") == true or c:call("get_IsBoxBreak") == true end)
     if not (ok and v) then segurando_desde = nil; return false end
     segurando_desde = segurando_desde or os.clock()
     return os.clock() - segurando_desde < 8
@@ -709,6 +763,11 @@ local function tirar(c, id, sobrou, quem)
     L(string.format("P%d pegou %d x%d de %s", recebendo_de, id, saiu, quem))
 end
 local TIPO = {}
+local function trocar_depois(ev) -- v119: vai para o comeco da fila, na ordem em que chegou: vale antes do que o outro pegou
+    local i = 1
+    while fila_dele[i] and fila_dele[i][2] == "d" do i = i + 1 end
+    table.insert(fila_dele, i, ev)
+end
 function TIPO.b(ev)
     if opcoes() & 1 == 0 then return end
     local cod, classe = ev[3], num(ev[4])
@@ -749,6 +808,7 @@ function TIPO.d(ev)
         local f = ficha(c)
         -- alguem ja pegou deste item (eu ou outro): fica assim
         if s.sobrou ~= s.n or s.nasceu and s.id ~= 0 and (not f or num(f:get_field("Count")) ~= s.n) then s.dele, s.autor = true, ev.k; return end
+        if c and menu_aberto() then trocar_depois(ev); return end -- v119: posso estar com este item escolhido na maleta
         novo.rolou = s.rolou
         if not s.nasceu then guardar_sorteio(novo); return end -- ainda nao apareceu aqui: so muda o que vai cair
         local pos = s.pos
@@ -997,7 +1057,7 @@ local function trabalhar()
     while #fila_dele > 0 and n < 6 do
         local ev = fila_dele[1]
         -- nao tira item do chao com a maleta aberta: pode ser justamente o que a pessoa esta pegando
-        if ev[2] == "q" or ev[2] == "p" or ev[2] == "l" or ev[2] == "t" then
+        if ev[2] == "q" or ev[2] == "p" or ev[2] == "l" or ev[2] == "t" or ev[2] == "d" then
             if adiar == nil then adiar = menu_aberto() or ocupado() end
             if adiar then break end
         end
@@ -1019,7 +1079,7 @@ local function trabalhar()
             end
         end
     end
-    if #pend_itens > 0 and #fila_dele == 0 and os.clock() - olhei_itens > 0.4 then
+    if #pend_itens > 0 and #fila_dele == 0 and os.clock() - olhei_itens > 0.4 and not menu_aberto() and not ocupado() then -- v119: este caminho nao esperava a maleta
         local ev = table.remove(pend_itens, 1)
         recebendo_em, recebendo_de = ev.em, ev.k
         if tentar("item guardado", TIPO.p, ev) == "depois" then pend_itens[#pend_itens + 1] = ev end

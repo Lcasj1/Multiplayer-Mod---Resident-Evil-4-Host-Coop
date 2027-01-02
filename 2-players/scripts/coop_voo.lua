@@ -1,6 +1,7 @@
 -- v68: modo voo para sair do limbo (caiu fora do mapa). So funciona em quem esta HOSPEDANDO.
 -- F3 liga/desliga. W A S D anda para onde a camera olha, Espaco sobe, Ctrl desce, Shift mais rapido.
 -- Com o voo ligado o Leon fica parado no ar; desca perto do chao e aperte F3 para soltar.
+local jogador_eu = coop_eu or function() local cm = sdk.get_managed_singleton("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") or nil end -- v120: coop_0_pecas.lua
 local TECLA = 0x72 -- F3
 local voo = { on = false, x = 0, y = 0, z = 0, t = os.clock() }
 local antes, modo, lido_em = false, nil, -10
@@ -8,8 +9,7 @@ local aviso, aviso_ate = nil, 0
 
 local function TR(pt, en) return coop_tr and coop_tr(pt, en) or pt end local function k(v) return reframework:is_key_down(v) end
 local function ctx()
-    local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
-    return cm and cm:call("getPlayerContextRef")
+    return jogador_eu()
 end
 local function sou_host()
     if os.clock() - lido_em > 1 then
@@ -166,7 +166,7 @@ local function passo()
         return
     end
     pcall(olhar, dt)
-    if coop_menu_aberto then return end -- mexendo no F10: as teclas sao dele
+    if coop_menu_aberto or os.clock() < (coop_chat_ate or 0) then return end -- mexendo no F10 ou escrevendo no chat: as teclas sao deles
     local fx, fz = math.sin(olho.yaw), math.cos(olho.yaw)
     local rx, rz = -fz, fx
     local v = (k(0x10) and 20 or 7) * dt

@@ -3,6 +3,8 @@
 -- (raio de 200 m), ou se a queda ja passou de qualquer queda normal, ele volta para o ultimo lugar firme.
 -- O teleporte e o do coop_puxar.lua, que segura o Leon parado ate o chao daquele lugar estar carregado.
 -- Nao conta: cutscene, escada, barco, elevador, gondola, porta, pulo do jogo, voo (F3) e teleporte em andamento.
+local jogador_eu = coop_eu or function() local cm = sdk.get_managed_singleton("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") or nil end -- v120: coop_0_pecas.lua
+local corpo_eu = coop_eu_corpo or function() local c = jogador_eu(); return c and c:call("get_BodyGameObject") or nil end
 local ligado = true
 pcall(function() local c = json.load_file("coop/limbo_opcoes.json"); if c and c.ligado ~= nil then ligado = c.ligado == true end end)
 local lugares = {}          -- { x, y, z, t } do mais antigo para o mais novo (no maximo 12)
@@ -75,9 +77,8 @@ voltar = function(ctx, p, motivo)
 end
 
 local function passo()
-    local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
-    local ctx = cm and cm:call("getPlayerContextRef")
-    local corpo = ctx and ctx:call("get_BodyGameObject")
+    local ctx = jogador_eu()
+    local corpo = ctx and corpo_eu()
     if not corpo then zerar(); return end
     local e = corpo:get_address()
     if e ~= corpo_end then corpo_end = e; lugares = {}; zerar() end

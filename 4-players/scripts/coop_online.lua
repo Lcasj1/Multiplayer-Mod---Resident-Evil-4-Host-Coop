@@ -56,7 +56,7 @@ local function menu_aberto()
     return visto
 end
 -- v115: para os outros arquivos do mod: com a maleta, o mapa ou o Esc abertos e o jogo andando, nada de mexer no inventario nem no corpo
-function coop_menu_do_jogo_aberto() return menu_aberto() end
+function coop_menu_do_jogo_aberto() return menu_aberto() or coop_janela_item_aberta ~= nil and coop_janela_item_aberta() end -- v119: e tambem enquanto a janela de itens ainda esta abrindo ou fechando
 local function pausar_de_verdade(porque)
     for a, x in pairs(pulados) do
         pulados[a] = nil
@@ -121,7 +121,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
     local ok, perigo = pcall(function()
         local c = M.jogador()
         local hp = c:call("get_HitPoint")
-        local oke, ev = pcall(function() return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true or c:call("get_IsEventLocked") == true end)
+        local oke, ev = pcall(function() return sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true or ((not coop_ctx_inteiro or coop_ctx_inteiro(c)) and c:call("get_IsEventLocked") == true) end)
         if oke and ev then return true end
         return c:call("get_IsInGrappleDamage") == true or c:call("get_IsJacked") == true or hp:call("get_CurrentHitPoint") <= 0
     end)

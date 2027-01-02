@@ -4,7 +4,7 @@
 -- Para corrigir uma traducao, mude so o texto da coluna dela. Colunas: es, fr, de, it, ru.
 COOP_IDIOMAS = {
     { "pt", "Português" }, { "en", "English" }, { "es", "Español" }, { "fr", "Français" },
-    { "de", "Deutsch" }, { "it", "Italiano" }, { "ru", "Русский" },
+    { "de", "Deutsch" }, { "it", "Italiano" }, { "ru", "Русский" }, { "zh", "简体中文" },
 }
 COOP_IDIOMA_VALE = {}
 for _, x in ipairs(COOP_IDIOMAS) do COOP_IDIOMA_VALE[x[1]] = true end
@@ -17,6 +17,9 @@ local TXT = {
 ["Couldn't drop it. The item is still in your case."] = { "No se pudo soltar. El objeto sigue en tu maletín.", "Impossible de le poser. L'objet est toujours dans votre mallette.", "Ablegen ging nicht. Der Gegenstand ist noch im Koffer.", "Non è stato possibile lasciarlo. L'oggetto è ancora nella valigetta.", "Не удалось бросить. Предмет остался в кейсе." },
 ["Friends' health"] = { "Vida de los amigos", "Santé des amis", "Gesundheit der Freunde", "Salute degli amici", "Здоровье друзей" },
 ["A heartbeat line under their name and in the case panel."] = { "Una línea de latido bajo su nombre y en el panel del maletín.", "Une ligne de battement sous leur nom et dans le panneau de la mallette.", "Eine Herzschlaglinie unter dem Namen und im Kofferfenster.", "Una linea del battito sotto il nome e nel pannello della valigetta.", "Линия пульса под именем и на панели кейса." },
+-- REFramework antigo (v121)
+["Old REFramework"] = { "REFramework antiguo", "REFramework ancien", "Altes REFramework", "REFramework vecchio", "Старый REFramework" },
+["The REFramework on this PC is old and can close the game. Use the one that comes with the mod."] = { "El REFramework de este PC es antiguo y puede cerrar el juego. Usa el que viene con el mod.", "Le REFramework de ce PC est ancien et peut fermer le jeu. Utilisez celui fourni avec le mod.", "Das REFramework auf diesem PC ist alt und kann das Spiel beenden. Nimm das, das der Mod beiliegt.", "Il REFramework di questo PC è vecchio e può chiudere il gioco. Usa quello incluso nella mod.", "REFramework на этом ПК старый и может закрыть игру. Используйте тот, что идёт с модом." },
 -- mapa e minimapa (v115)
 ["Friend"] = { "Amigo", "Ami", "Freund", "Amico", "Друг" },
 ["the game is still loading"] = { "el juego aún está cargando", "le jeu charge encore", "das Spiel lädt noch", "il gioco sta ancora caricando", "игра ещё загружается" },
@@ -222,6 +225,7 @@ local TXT = {
 ["Click again: disconnects everyone"] = { "Pulsa otra vez: desconecta a todos", "Clique encore : déconnecte tout le monde", "Noch mal klicken: trennt alle", "Clicca di nuovo: scollega tutti", "Нажми ещё раз: отключит всех" },
 ["The invite arrives in Steam chat. Everyone needs this same version of the mod. While the room is open, your Steam friends can join it too."] = { "La invitación llega al chat de Steam. Todos necesitan esta misma versión del mod. Con la sala abierta, tus amigos de Steam también pueden entrar.", "L'invitation arrive dans le chat Steam. Tout le monde a besoin de cette même version du mod. Tant que le salon est ouvert, tes amis Steam peuvent aussi le rejoindre.", "Die Einladung kommt im Steam-Chat an. Alle brauchen diese gleiche Version der Mod. Solange der Raum offen ist, können auch deine Steam-Freunde beitreten.", "L'invito arriva nella chat di Steam. Tutti hanno bisogno di questa stessa versione della mod. Con la stanza aperta possono entrare anche i tuoi amici di Steam.", "Приглашение приходит в чат Steam. Всем нужна эта же версия мода. Пока комната открыта, твои друзья в Steam тоже могут войти." },
 ["Steam and IP work together: each person can join either way."] = { "Steam e IP funcionan juntos: cada uno puede entrar de una forma.", "Steam et l'IP marchent ensemble : chacun peut rejoindre comme il veut.", "Steam und IP gehen zusammen: Jeder kann beitreten, wie er will.", "Steam e IP funzionano insieme: ognuno può entrare come vuole.", "Steam и IP работают вместе: каждый может войти любым способом." },
+["To bring a friend into this same room: open the Steam friends list, right-click your friend and invite them to the game."] = { "Para traer a un amigo a esta misma sala: abre la lista de amigos de Steam, haz clic derecho en él e invítalo al juego.", "Pour faire venir un ami dans ce même salon : ouvre la liste d'amis Steam, fais un clic droit sur lui et invite-le à jouer.", "Um einen Freund in diesen Raum zu holen: Öffne die Steam-Freundesliste, klicke ihn mit der rechten Maustaste an und lade ihn ins Spiel ein.", "Per far entrare un amico in questa stessa stanza: apri la lista amici di Steam, fai clic destro su di lui e invitalo al gioco.", "Чтобы позвать друга в эту же комнату: откройте список друзей Steam, нажмите на него правой кнопкой и пригласите в игру." },
 ["Closest Steam server to you: "] = { "Servidor de Steam más cercano: ", "Serveur Steam le plus proche : ", "Nächster Steam-Server: ", "Server di Steam più vicino: ", "Ближайший сервер Steam: " },
 ["Find a friend"] = { "Buscar amigo", "Chercher un ami", "Freund suchen", "Cerca un amico", "Найти друга" },
 ["Steam name"] = { "nombre en Steam", "nom sur Steam", "Name auf Steam", "nome su Steam", "имя в Steam" },
@@ -273,6 +277,7 @@ local TXT = {
 -- cena sem um dos atores (v99)
 ["The binoculars scene was skipped: one of its enemies is missing in your game"] = { "Se saltó la escena de los prismáticos: falta uno de sus enemigos en tu juego", "La scène des jumelles a été passée : il manque un de ses ennemis dans ton jeu", "Die Fernglas-Szene wurde übersprungen: In deinem Spiel fehlt einer ihrer Gegner", "La scena del binocolo è stata saltata: nel tuo gioco manca uno dei suoi nemici", "Сцена с биноклем пропущена: в твоей игре нет одного из её врагов" },
 ["This scene was skipped: one of its enemies is missing in your game"] = { "Se saltó esta escena: falta uno de sus enemigos en tu juego", "Cette scène a été passée : il manque un de ses ennemis dans ton jeu", "Diese Szene wurde übersprungen: In deinem Spiel fehlt einer ihrer Gegner", "Questa scena è stata saltata: nel tuo gioco manca uno dei suoi nemici", "Эта сцена пропущена: в твоей игре нет одного из её врагов" },
+["This scene was skipped: someone in it is missing in your game"] = { "Se saltó esta escena: falta alguien de ella en tu juego", "Cette scène a été passée : il manque quelqu'un dans ton jeu", "Diese Szene wurde übersprungen: In deinem Spiel fehlt jemand daraus", "Questa scena è stata saltata: nel tuo gioco manca qualcuno", "Эта сцена пропущена: в твоей игре кого-то из неё нет" },
 -- portas v2
 ["Doors"] = { "Puertas", "Portes", "Türen", "Porte", "Двери" },
 ["Then the door closes by itself, on the game's own timer."] = { "Después la puerta se cierra sola, con el tiempo del juego.", "Ensuite la porte se referme seule, au rythme du jeu.", "Danach schließt sich die Tür von selbst, nach der Zeit des Spiels.", "Poi la porta si chiude da sola, con i tempi del gioco.", "Потом дверь закроется сама, по таймеру игры." },
@@ -485,8 +490,6 @@ local TXT = {
 ["On the game screen"] = { "En la pantalla del juego", "À l'écran du jeu", "Auf dem Spielbildschirm", "Sullo schermo di gioco", "На экране игры" },
 ["Show distance and ping"] = { "Mostrar distancia y ping", "Afficher distance et ping", "Entfernung und Ping anzeigen", "Mostra distanza e ping", "Показывать расстояние и пинг" },
 ["The line in the top corner."] = { "La línea de la esquina superior.", "La ligne dans le coin supérieur.", "Die Zeile in der oberen Ecke.", "La riga nell'angolo in alto.", "Строка в верхнем углу." },
-["Show debug text"] = { "Mostrar textos de prueba", "Afficher les textes de test", "Testtexte anzeigen", "Mostra i testi di prova", "Показывать отладочный текст" },
-["Only for finding bugs."] = { "Solo para buscar errores.", "Seulement pour trouver des bugs.", "Nur zur Fehlersuche.", "Solo per trovare errori.", "Только для поиска ошибок." },
 -- ajuda
 ["How to play"] = { "Cómo jugar", "Comment jouer", "So wird gespielt", "Come si gioca", "Как играть" },
 ["Be at the same chapter and the same part of the level."] = { "Estén en el mismo capítulo y la misma parte del nivel.", "Soyez au même chapitre et au même endroit du niveau.", "Seid im selben Kapitel und am selben Abschnitt.", "State nello stesso capitolo e nello stesso punto del livello.", "Будьте в одной главе и в одной части уровня." },
@@ -513,6 +516,7 @@ local TXT = {
 function coop_tr(pt, en)
     local i = coop_idioma
     if i == "pt" then return pt end
+    if i == "zh" then return COOP_ZH and COOP_ZH[en] or en end -- v119: coop_idiomas_zh.lua
     local c = COLUNA[i]
     if c then local t = TXT[en]; if t and t[c] then return t[c] end end
     return en

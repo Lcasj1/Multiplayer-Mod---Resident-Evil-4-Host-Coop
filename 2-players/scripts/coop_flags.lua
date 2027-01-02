@@ -1,6 +1,7 @@
 -- Passo 9: sincroniza as marcas da historia que liberam inimigos.
 -- So mexe nas marcas que algum nascedouro de inimigo usa, e so liga (nunca desliga).
 -- Se uma marca esta ligada no jogo do parceiro e desligada no seu, liga no seu.
+local jogador_eu = coop_eu or function() local cm = sdk.get_managed_singleton("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") or nil end -- v120: coop_0_pecas.lua
 local function L(m) log.info("[coop_flags] " .. m) end
 local frame, txt = 0, "marcas: aguardando"
 local guids = {}        -- texto do guid -> objeto Guid
@@ -25,6 +26,16 @@ local function coletar()
                     if okid and s then ids[#ids + 1] = s end
                 end
             end)
+            -- v121: o nascedouro de ONDAS so mostra a lista acima depois que a luta comecou aqui. Quem ficou para tras (ou foi puxado por cima do
+            -- ponto onde ela comeca) nunca ligava a marca e via os outros lutando com ninguem. Esta lista tem todos, de todas as ondas
+            pcall(function()
+                if ctl:get_type_definition():get_full_name() ~= "chainsaw.CharacterSpawnWaveController" then return end
+                local todos = ctl:call("get_CharacterSpawnParamList")
+                for i = 0, (todos and todos:call("get_Count") or 0) - 1 do
+                    local okid, s = pcall(function() return todos:call("get_Item", i):call("get_ContextID"):call("ToString()") end)
+                    if okid and s then ids[#ids + 1] = s end
+                end
+            end)
             for _, it in ipairs(arr and arr:get_elements() or {}) do
                 local g = it:get_field("_CheckFlag")
                 local s = g and g:call("ToString()")
@@ -38,6 +49,14 @@ local function coletar()
     end
 end
 
+-- v121: estas contam ate onde CADA UM ja foi na parte da Ashley. Ligadas de fora, desligavam o elevador da biblioteca de quem ainda ia subir.
+-- Os inimigos que elas soltam continuam vindo do outro jogo, pelo pedido direto (coop_spawns.lua)
+local DE_CADA_UM = { ["319b884a-a483-4640-8284-e7cc87edb40f"] = true, ["f1c50967-4252-41e1-b454-7167ea5995da"] = true,
+    ["570d61ae-b65a-4a7d-83b1-a553dffce778"] = true, ["9d358414-061c-4a13-b9f5-b170d1e2c1a6"] = true,
+    -- v121: estas tambem TRANCAM uma porta atras de quem passou. Ligadas de fora, quem ficou para tras era trancado do lado de fora:
+    -- portao da vila e casa do cacador (cap. 1), porta da cabana do Luis (cap. 5: as duas metades do cerco e os inimigos da cena)
+    ["1dd0f249-88cb-400c-bb0a-3994e056b457"] = true, ["ee78d29e-d022-48c4-bac1-77e35522614c"] = true,
+    ["c2aeb8e2-38cc-47c3-8bf0-e9dc1dfb9413"] = true, ["ebe6b7ea-4558-4472-8f5f-63f268a5e053"] = true, ["4fe11af4-f27e-4a35-aeb6-0ed3d2ff51ff"] = true }
 function coop_lista_flags() return ligadas end
 
 -- Jogo "estavel": seu Leon existe, nao pulou de lugar (carregamento/cena) nos ultimos 10 s,
@@ -53,8 +72,7 @@ local function em_cena()
 end
 re.on_frame(function()
     local ok = pcall(function()
-        local cm = sdk.get_managed_singleton("chainsaw.CharacterManager")
-        local ctx = cm and cm:call("getPlayerContextRef")
+        local ctx = jogador_eu()
         local p = ctx and ctx:call("get_Position")
         if not p or em_cena() then estavel_desde, ultima_pos = nil, nil; return end
         if ultima_pos and ((p.x - ultima_pos.x) ^ 2 + (p.z - ultima_pos.z) ^ 2) > 25 then estavel_desde = nil end
@@ -95,7 +113,7 @@ re.on_frame(function()
                 -- so liga a marca se ela solta algum inimigo que existe no parceiro e falta aqui
                 local precisa = false
                 for i in pairs(flag_ids[s] or {}) do if coop_faltando and coop_faltando[i] then precisa = true end end
-                if precisa and guids[s] and not aqui[s] and not pedidas[s] then
+                if precisa and guids[s] and not aqui[s] and not pedidas[s] and not DE_CADA_UM[s:lower()] then
                     pedidas[s] = frame
                     pedi = pedi + 1
                     local okr, er = pcall(function() mgr:call("requestSetFlag(System.Guid, System.Boolean)", guids[s], true) end)

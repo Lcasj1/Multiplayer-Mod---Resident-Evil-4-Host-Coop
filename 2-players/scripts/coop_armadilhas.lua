@@ -18,7 +18,7 @@ end
 -- Bomba de laser (chainsaw.GmSensorBomb): quando explode no jogo de um, explode no mesmo lugar no jogo do outro.
 -- Se a armadilha do parceiro nao estiver carregada aqui (longe), o registro dela no GimmickManager
 -- recebe a marca de "ja usada", e ela ja aparece fechada quando voce chegar la.
--- No pacote: campo "ar" = { {n, id, tipo}, ... } por 2 s. tipo: "f" urso fechou, "b" bomba explodiu, "d" bomba desarmada.
+-- No pacote: campo "ar" = { {n, id, tipo}, ... } por 2 s (v120: e de novo para quem volta de uma queda, ver coop_repetir). tipo: "f" urso fechou, "b" bomba explodiu, "d" bomba desarmada.
 local TIPOS = { "chainsaw.GmLegHoldTrap", "chainsaw.GmSensorBomb" }
 local ligado = true
 local quadro = 0
@@ -78,8 +78,10 @@ end
 function coop_lista_armadilhas()
     local agora, l, nova = os.clock(), {}, {}
     for _, e in ipairs(saida) do
-        if agora - e.t < 2.0 then nova[#nova + 1] = e; l[#l + 1] = { e.n, e.id, e.k } end
+        -- v120: para quem volta de uma queda, a bomba que ja explodiu so some: explodir agora, em cima dele, seria outra explosao
+        if coop_repetir(e.t) then nova[#nova + 1] = e; l[#l + 1] = { e.n, e.id, agora - e.t >= 2 and e.k == "b" and "d" or e.k } end
     end
+    while #l > 30 do table.remove(l, 1); table.remove(nova, 1) end
     saida = nova
     return #l > 0 and l or nil
 end
@@ -221,6 +223,6 @@ L("script carregado")
 -- como o Reset scripts fazia. Opcoes e escolhas do menu ficam.
 coop_ao_carregar = coop_ao_carregar or {}
 coop_ao_carregar[#coop_ao_carregar + 1] = function()
-    anterior, aplicado, pendentes, conferir = {}, {}, {}, {}
+    anterior, aplicado, pendentes, conferir, saida = {}, {}, {}, {}, {}
     cache, cache_q = {}, -9999
 end

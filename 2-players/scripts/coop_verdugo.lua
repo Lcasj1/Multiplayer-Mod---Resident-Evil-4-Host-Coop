@@ -29,6 +29,9 @@ local function outros(seg)
 end
 
 local eh = {} -- tipo do contexto -> e um Verdugo?
+-- v119: o corpo ainda existe? A area saiu da memoria entre uma procura e outra (registro de 29/12, 02:28: 10 erros no corpo apagado)
+local VELHO = true
+local function existe(b) return not VELHO or not coop_comp_vivo or coop_comp_vivo(b) end
 local function procurar()
     if not coop_estado then return end
     local S, por_id = coop_estado()
@@ -42,7 +45,7 @@ local function procurar()
             local v = V[id]
             local b = c:get_field("_BodyUpdater")
             local h = c:call("get_HeadUpdater")
-            if b and h and (not v or v.ba ~= b:get_address()) then
+            if b and h and (not v or v.ba ~= b:get_address()) and existe(b) then
                 v = { c = c, b = b, h = h, ba = b:get_address(), nativo = h:call("get_IsHideMode") == true }
                 v.visual = v.nativo
                 V[id] = v
@@ -91,6 +94,7 @@ local function cuidar(id, v, agora)
     local S = coop_estado()
     local s = S[id]
     if not s or not s.dono or s.morto_em then v.q = nil; return end
+    if not existe(v.b) then V[id] = nil; por_corpo[v.ba] = nil; return end
     if coop_corpo_estado and coop_corpo_estado(v.b:call("get_GameObject")) ~= "pronto" then return end -- v117: corpo desligado ou que nem comecou
     local frio = v.h:call("get_IsFrozen") == true
     if frio and not v.frio and not v.forcado then -- congelou neste jogo

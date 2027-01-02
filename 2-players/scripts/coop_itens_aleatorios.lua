@@ -333,11 +333,22 @@ local function por_ganchos()
     if ganchos then return end
     ganchos = true
     local ok, e = pcall(function()
+        local nasce = nil
         sdk.hook(sdk.find_type_definition("chainsaw.DropItem"):get_method("awake"), function(args)
+            nasce = nil
             if pausado then return end
-            local ok2, e2 = pcall(function() nascendo(sdk.to_managed_object(args[2])) end)
+            local ok2, e2 = pcall(function() nasce = sdk.to_managed_object(args[2]); nascendo(nasce) end)
             if not ok2 then erro("nascer", e2) end
-        end, function(r) return r end)
+        end, function(r)
+            -- v119: o jogo pode refazer os dados do item durante o awake: confere de novo, para o que aparece ser o que se pega
+            local d = nasce
+            nasce = nil
+            if d and not pausado then
+                local ok2, e2 = pcall(nascendo, d)
+                if not ok2 then erro("nascer (fim)", e2) end
+            end
+            return r
+        end)
     end)
     L("gancho: " .. (ok and "ok" or tostring(e)))
     if not ok then pausado = true end

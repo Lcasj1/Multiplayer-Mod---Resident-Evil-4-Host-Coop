@@ -5,6 +5,8 @@
 --      parava na tela de um e seguia andando na do outro. Agora vale a luz de qualquer um: quem ilumina manda o calor e os outros usam o maior;
 --   2) a luz da lanterna do parceiro aparece na sua tela (copia da sua, sem sombra, para nao pesar).
 -- No pacote (so quando ha o que mandar): ac = { { armadura, calor }, ... } e la = { x, y, z, qx, qy, qz, qw }
+local jogador_eu = coop_eu or function() local cm = sdk.get_managed_singleton("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") or nil end -- v120: coop_0_pecas.lua
+local corpo_eu = coop_eu_corpo or function() local c = jogador_eu(); return c and c:call("get_BodyGameObject") or nil end
 local KIND = 110000
 local function unico(n) return sdk.get_managed_singleton(n) end
 local function num(v) return type(v) == "number" and v == v and math.abs(v) < 1e6 and v or nil end
@@ -16,7 +18,7 @@ local function tentar(onde, f, ...)
     erros = erros + 1
     if erros <= 8 then L("erro em " .. onde .. ": " .. tostring(a):sub(1, 160)) end
 end
-local function jogador() local cm = unico("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") or nil end
+local function jogador() return jogador_eu() end
 local function sou_ashley()
     local ok, v = pcall(function() local c = jogador(); return c ~= nil and c:call("get_KindID") == KIND end)
     return ok and v
@@ -149,6 +151,34 @@ local function luz_dele(k, l)
     if n > 0.5 then d.tr:call("set_Rotation", Quaternion.new(v[7] / n, v[4] / n, v[5] / n, v[6] / n)) end
 end
 
+-- ===== 3) v121: save que ficou travado numa versao anterior =====
+-- a marca "ja peguei a insignia" veio do jogo do outro, e com ela o jogo desliga o elevador da biblioteca de quem nunca subiu nele. Quem nunca usou
+-- o elevador (registro 1 = andar 0; registro 0 sem o bit 2, que liga na chegada) nao pode ter pegado a insignia: a marca sai. Ela volta quando a
+-- pessoa, ja com a insignia na mochila, termina o puzzle das lanternas
+local ELEV, LUZES, VOLTA = 0x200B0AF2, 0x200B0B14, "319b884a-a483-4640-8284-e7cc87edb40f"
+local olhei_em, tirei, guid_volta = -10, 0, nil
+local function marca_de_volta()
+    if os.clock() - olhei_em < 1 then return end
+    olhei_em = os.clock()
+    if not sou_ashley() then return end
+    local gm = unico("chainsaw.GimmickManager")
+    local col = gm and gm:get_field("_Context")
+    if not col or col:call("ContainsKey", ELEV) ~= true then return end
+    local function registro(cod, i) return math.floor(tonumber(col:call("get_Item", cod):call("getAttr(System.Int32)", i)) or 0) & 0xFF end
+    guid_volta = guid_volta or sdk.find_type_definition("System.Guid"):get_method("Parse(System.String)"):call(nil, VOLTA)
+    local sf = unico("chainsaw.ScenarioFlagManager")
+    local ligada = sf:call("checkFlag(System.Guid)", guid_volta) == true
+    local usou = registro(ELEV, 1) ~= 0 or registro(ELEV, 0) & 2 ~= 0
+    if ligada and not usou and tirei < 5 then
+        tirei = tirei + 1
+        sf:call("requestSetFlag(System.Guid, System.Boolean)", guid_volta, false)
+        L("o elevador da biblioteca estava desligado pela insignia do outro: liguei de novo")
+    elseif not ligada and usou and col:call("ContainsKey", LUZES) == true and registro(LUZES, 0) ~= 0 and coop_historia_tenho and coop_historia_tenho(513) then
+        sf:call("requestSetFlag(System.Guid, System.Boolean)", guid_volta, true)
+        L("insignia na mochila e lanternas prontas: caminho de volta ligado")
+    end
+end
+
 coop_extras = coop_extras or {}
 coop_extras.ac = function() return tentar("calor", calor_meu) end
 coop_extras.la = function() if sou_ashley() then return tentar("lanterna", luz_minha) end minha = nil; return nil end
@@ -156,13 +186,14 @@ coop_extras.la = function() if sou_ashley() then return tentar("lanterna", luz_m
 local vistos = {}
 local function outros(seg) if coop_outros then return coop_outros(seg) end return coop_mundo_lib and coop_mundo_lib.outros and coop_mundo_lib.outros(seg) or {} end
 re.on_frame(function()
-    if not pcall(function() assert(jogador():call("get_BodyGameObject")) end) then dele, minha = {}, nil; return end
+    if not pcall(function() assert(corpo_eu()) end) then dele, minha = {}, nil; return end
     if coop_novos then coop_novos(vistos, function(_, r) if r.ac then tentar("calor dele", calor_dele, r.ac) end end)
     elseif coop_ler_remoto and coop_remoto_seq ~= vistos[1] then -- versao de 2 jogadores
         vistos[1] = coop_remoto_seq
         local r = coop_ler_remoto()
         if type(r) == "table" and r.ac then tentar("calor dele", calor_dele, r.ac) end
     end
+    tentar("marca de volta", marca_de_volta)
     local aqui = {}
     if modelo then
         for _, J in ipairs(outros(1.5)) do if J.r.la then aqui[J.k] = true; tentar("luz dele", luz_dele, J.k, J.r.la) end end
@@ -171,7 +202,7 @@ re.on_frame(function()
 end)
 re.on_script_reset(function() for k in pairs(dele) do apagar(k) end end)
 coop_ao_carregar = coop_ao_carregar or {}
-coop_ao_carregar[#coop_ao_carregar + 1] = function() for k in pairs(dele) do apagar(k) end; dele, minha, iluminada, falhou_luz = {}, nil, {}, 0 end
+coop_ao_carregar[#coop_ao_carregar + 1] = function() for k in pairs(dele) do apagar(k) end; dele, minha, iluminada, falhou_luz, tirei = {}, nil, {}, 0, 0 end
 coop_ao_trocar_jogador = coop_ao_trocar_jogador or {}
 coop_ao_trocar_jogador[#coop_ao_trocar_jogador + 1] = function(k) vistos[k] = nil; esquecer(k) end
 function coop_parte_ashley_estado() return { dele = dele, modelo = modelo, minha = minha, erros = erros } end -- para teste

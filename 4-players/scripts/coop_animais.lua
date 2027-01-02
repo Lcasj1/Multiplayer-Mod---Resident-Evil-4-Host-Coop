@@ -22,7 +22,7 @@ end
 -- Os animais que o jogo trata como inimigo (tipos ch8, KindID 811xx) ja vao pelo coop_inimigos (vida e morte).
 -- Animal sem codigo do jogo (varios corvos, galinhas e ratos): chave = hash da pasta + nome do objeto, e so vale
 -- se o animal estiver a ate 30 m do ponto onde morreu no outro PC.
--- No pacote: campo "an" = { {n, chave, x, z}, ... } por 2 s.
+-- No pacote: campo "an" = { {n, chave, x, z}, ... } por 2 s (v120: e de novo para quem volta de uma queda, ver coop_repetir).
 local ligado = true
 local quadro = 0
 local seq = os.time() * 10
@@ -145,8 +145,9 @@ end
 function coop_lista_animais()
     local agora, l, nova = os.clock(), {}, {}
     for _, e in ipairs(saida) do
-        if agora - e.t < 2.0 then nova[#nova + 1] = e; l[#l + 1] = { e.n, e.id, e.x, e.z } end
+        if coop_repetir(e.t) then nova[#nova + 1] = e; l[#l + 1] = { e.n, e.id, e.x, e.z } end -- v120
     end
+    while #l > 30 do table.remove(l, 1); table.remove(nova, 1) end
     saida = nova
     return #l > 0 and l or nil
 end
@@ -169,6 +170,10 @@ local function marcar_registro(id)
     return nil
 end
 
+-- v119: o componente do bicho ainda existe? A lista vale por 1 s, e a area pode ter saido da memoria no meio. Mandar a rotina para um corvo
+-- que ja nao existia deu 14 acessos invalidos dentro do jogo em 29/12 as 02:03 (o REFramework segurou). false aqui: como na v118.
+local VELHO = true
+local function existe(a) return not VELHO or not coop_comp_vivo or coop_comp_vivo(a.o) end
 local function por_rotina(a, qual)
     local r = ROTINA[a.tipo]
     if not r then return false end
@@ -182,6 +187,11 @@ end
 
 -- some com o animal direto (reserva): rotina Dead, marca de morto e esconde
 local function sumir(a)
+    if not existe(a) then -- v119: so a marca de morto
+        cache_q = -9999
+        if not a.sem then pcall(marcar_registro, a.id) end
+        return
+    end
     por_rotina(a, 2)
     if not a.sem then pcall(function() marcar_registro(a.id) end) end
     pcall(function() a.o:call("get_GameObject"):call("set_DrawSelf", false) end)
@@ -207,7 +217,7 @@ end
 
 local function aplicar(id, x, z)
     for _, a in ipairs(animais()) do
-        if a.id == id then
+        if a.id == id and existe(a) then
             if a.sem and x and z then
                 local ax, az = pos(a)
                 if ax and (ax - x) ^ 2 + (az - z) ^ 2 > 900 then return nil end -- outro animal com o mesmo nome: espera
@@ -274,7 +284,7 @@ end
 local function preso() -- agarrado ou no meio de uma cena: a cobra espera
     local ok, v = pcall(function()
         local p = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPlayerContextRef")
-        return p:call("get_IsJacked") == true or p:call("get_IsEventLocked") == true or sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true
+        return p:call("get_IsJacked") == true or ((not coop_ctx_inteiro or coop_ctx_inteiro(p)) and p:call("get_IsEventLocked") == true) or sdk.get_managed_singleton("chainsaw.GuiManager"):call("get_IsPlayingEvent") == true
     end)
     return not ok or v
 end
@@ -347,7 +357,8 @@ end
 local function olhar()
     local agora = os.clock()
     for _, a in ipairs(animais()) do
-        local ok, m = pcall(morto, a)
+        local ok, m = false, nil
+        if not coop_comp_vivo or coop_comp_vivo(a.o) then ok, m = pcall(morto, a) end
         if ok then
             local antes = anterior[a.id]
             if m == false and not visto_vivo[a.id] then visto_vivo[a.id] = agora end
@@ -377,7 +388,8 @@ re.on_frame(function()
         if #conferir > 0 then
             local resta = {}
             for _, c in ipairs(conferir) do
-                if os.clock() >= c.ate then
+                if coop_comp_vivo and not coop_comp_vivo(c.a.o) then -- v119: foi embora com a area: nao ha mais o que conferir
+                elseif os.clock() >= c.ate then
                     local okm, m = pcall(morto, c.a)
                     if okm and not m then pcall(sumir, c.a); L("reserva: " .. c.a.id .. " nao morreu, sumiu direto") end
                 else resta[#resta + 1] = c end
@@ -435,7 +447,7 @@ L("script carregado")
 -- como o Reset scripts fazia. Opcoes e escolhas do menu ficam.
 coop_ao_carregar = coop_ao_carregar or {}
 coop_ao_carregar[#coop_ao_carregar + 1] = function()
-    anterior, visto_vivo, aplicado, pendentes, conferir = {}, {}, {}, {}, {}
+    anterior, visto_vivo, aplicado, pendentes, conferir, saida = {}, {}, {}, {}, {}, {}
     marca_do, marca_desde = {}, {}
     cobras, cobra_golpe = {}, {}
     modelo, modelo_de = nil, nil -- o tiro guardado aponta para objetos da partida anterior

@@ -60,6 +60,7 @@ static class SteamRede
     [DllImport(D, CallingConvention = C)] static extern ulong SteamAPI_ISteamMatchmaking_GetLobbyOwner(IntPtr s, ulong sala);
     [DllImport(D, CallingConvention = C)] [return: MarshalAs(UnmanagedType.I1)] static extern bool SteamAPI_ISteamMatchmaking_SetLobbyData(IntPtr s, ulong sala, [MarshalAs(UnmanagedType.LPStr)] string k, [MarshalAs(UnmanagedType.LPStr)] string v);
     [DllImport(D, CallingConvention = C)] static extern IntPtr SteamAPI_ISteamMatchmaking_GetLobbyData(IntPtr s, ulong sala, [MarshalAs(UnmanagedType.LPStr)] string k);
+    [DllImport(D, CallingConvention = C)] [return: MarshalAs(UnmanagedType.I1)] static extern bool SteamAPI_ISteamMatchmaking_RequestLobbyData(IntPtr s, ulong sala);
 
     [DllImport(D, CallingConvention = C)] static extern IntPtr SteamAPI_SteamNetworkingUtils_SteamAPI_v004();
     [DllImport(D, CallingConvention = C)] static extern void SteamAPI_ISteamNetworkingUtils_InitRelayNetworkAccess(IntPtr s);
@@ -95,7 +96,7 @@ static class SteamRede
     const ulong RE4 = 2050650;
     // porta virtual so do mod: o proprio re4.exe tambem conhece a rede da Steam, na mesma conta, e as conversas dos dois nao podem se misturar
     const int VIA = 2741; // a de 2 jogadores usa a 2740
-    const string MARCA = "re4coop", SELO = "4p15"; // so entra na sala quem usa a mesma versao
+    const string MARCA = "re4coop", SELO = "4p18"; // so entra na sala quem usa a mesma versao
     const int CONVIDADOS = 3;
 
     static IntPtr usuario, amigos, salas, rede, util, geral;
@@ -109,6 +110,10 @@ static class SteamRede
 
     static bool hospedando;                  // quero ter uma sala aberta
     static ulong sala, dono;                 // dono = quem hospeda, quando eu sou o convidado
+    // v120: qualquer um da sala pode convidar pela Steam. Quem chega le aqui quem hospeda, e nao confia no "dono" da Steam: se quem
+    // hospeda sai, a Steam passa a sala para um convidado, e o novo ficaria ligando para quem nao hospeda. "0" = quem hospedava foi embora
+    const string QUEM = "re4host";
+    static ulong voltarA;                    // hospedando: a sala de onde a Steam me tirou. Volto para ela, porque os convites ja mandados sao dela
     static ulong entrando; static long entrandoEm, criandoEm = -100000, procureiEm;
     static bool criando, semRede;
     static readonly List<ulong> convidar = new List<ulong>();
@@ -123,7 +128,7 @@ static class SteamRede
         public int estado, motivo, tentativas, enviados, recebidos;
         public bool tentou;                  // ja houve alguma ligacao com ele
         public bool rele;                    // true = so pelos servidores da Steam, sem tentar o caminho direto
-        public string ligacao = "", passo = "";
+        public string ligacao = "", passo = "", nome = "";
     }
     static volatile Par[] pares = new Par[0]; // com quem troco pacotes: ate 3 quando hospedo, so quem hospeda quando entro. Lista nova a cada mudanca
     static Par Achar(ulong id) { foreach (Par x in pares) if (x.id == id) return x; return null; }
@@ -153,12 +158,13 @@ static class SteamRede
         var sb = new StringBuilder();
         foreach (char c in s)
         {
-            bool tem = c >= ' ' && c < 0x7f || c >= 0xa1 && c < 0x300 && c != 0xad || c >= 0x370 && c < 0x530 || c >= 0x1e00 && c < 0x2000 || c >= 0x2013 && c < 0x2027 || c == 0x20ac || c == 0x2122;
+            bool tem = c >= ' ' && c < 0x7f || c >= 0xa1 && c < 0x300 && c != 0xad || c >= 0x370 && c < 0x530 || c >= 0x1e00 && c < 0x2000 || c >= 0x2013 && c < 0x2027 || c == 0x20ac || c == 0x2122
+                || c >= 0x3041 && c < 0x3100 || c >= 0x4e00 && c < 0xa000 || c >= 0xac00 && c < 0xd7a4; // v119: chines, japones e coreano
             if (tem && !char.IsControl(c)) sb.Append(c); else if (sb.Length > 0 && sb[sb.Length - 1] != ' ' && char.IsWhiteSpace(c)) sb.Append(' ');
         }
         return Regex.Replace(sb.ToString(), " {2,}", " ").Trim();
     }
-    static string Nome(ulong id) { string s = Limpo(Texto(SteamAPI_ISteamFriends_GetFriendPersonaName(amigos, id))); return s.Length > 0 ? s : "#" + id % 10000; }
+    static string Nome(ulong id) { string s = Limpo(Texto(SteamAPI_ISteamFriends_GetFriendPersonaName(amigos, id))); return s.Length > 0 && s != "[unknown]" ? s : "#" + id % 10000; } // amigo de amigo: a Steam manda o nome um pouco depois
 
     // Fotos: o menu do jogo nao sabe abrir imagem, so desenhar retangulos. A foto da Steam (64 x 64) vira uma grade de 32 x 32 dentro de um
     // circulo, juntando vizinhos de cor parecida, com no maximo 360 retangulos. Cada um: x, y, largura, altura (letras) e a cor.
@@ -395,7 +401,7 @@ static class SteamRede
     static void Passos(long agora)
     {
         if (sala == 0) { meuPasso = ""; foreach (Par y in pares) y.passo = ""; return; }
-        string m = "4p15 " + (hospedando ? "h" : "c") + " exe:" + exe;
+        string m = "4p18 " + (hospedando ? "h" : "c") + " exe:" + exe;
         foreach (Par y in pares) m += " | e" + y.estado + " m" + y.motivo + " n" + (y.tentativas + 1) + (y.rele ? " servidor" : " direto") + " env" + (y.enviados > 0 ? 1 : 0) + " rec" + (y.recebidos > 0 && agora - y.visto < 3000 ? 1 : 0);
         if (m != meuPasso && agora - passoEm >= 1000) { passoEm = agora; meuPasso = m; SteamAPI_ISteamMatchmaking_SetLobbyMemberData(salas, sala, "p", m); }
         foreach (Par y in pares)
@@ -427,7 +433,8 @@ static class SteamRede
         var l = new List<Par>(pares); l.Add(x); pares = l.ToArray();
         var t = new Thread(delegate() { DoCoop(x); });
         t.IsBackground = true; t.Priority = ThreadPriority.AboveNormal; t.Start();
-        Dizer("parceiro " + (hospedando ? "h " : "c ") + id + " " + x.porta + " " + Nome(id));
+        x.nome = Nome(id);
+        Dizer("parceiro " + (hospedando ? "h " : "c ") + id + " " + x.porta + " " + x.nome);
     }
     static void Soltar(Par x)
     {
@@ -443,7 +450,7 @@ static class SteamRede
         esperando.Clear();
         Escutar(false);
         if (sala != 0) SteamAPI_ISteamMatchmaking_LeaveLobby(salas, sala);
-        sala = dono = entrando = 0; hospedando = criando = false; convidar.Clear();
+        sala = dono = entrando = voltarA = 0; hospedando = criando = false; convidar.Clear();
     }
     static bool Entrar(ulong l)
     {
@@ -492,6 +499,7 @@ static class SteamRede
             if (!hospedando) { SteamAPI_ISteamMatchmaking_LeaveLobby(salas, l); return; }
             sala = l;
             SteamAPI_ISteamMatchmaking_SetLobbyData(salas, l, MARCA, SELO);
+            SteamAPI_ISteamMatchmaking_SetLobbyData(salas, l, QUEM, eu.ToString());
             Dizer("sala " + l);
             Convidar();
         }
@@ -507,13 +515,22 @@ static class SteamRede
             if (l != 0 && l != entrando) return;
             int r = falhou ? 5 : Marshal.ReadInt32(d, 16);
             entrando = 0;
-            if (r != 1) { Dizer("falhou " + (r == 4 ? "cheia" : r == 2 ? "sumiu" : "entrar")); return; }
-            ulong dela = SteamAPI_ISteamMatchmaking_GetLobbyOwner(salas, l);
-            string selo = Texto(SteamAPI_ISteamMatchmaking_GetLobbyData(salas, l, MARCA));
-            if (dela == eu || selo != SELO)
+            if (hospedando) // v120: a volta para a minha propria sala
             {
-                SteamAPI_ISteamMatchmaking_LeaveLobby(salas, l); dono = 0;
-                Dizer("falhou " + (dela == eu ? "sumiu" : selo.StartsWith("2p") ? "outra2p" : "outra"));
+                if (r != 1 || QuemHospeda(l) != eu) { if (r == 1) SteamAPI_ISteamMatchmaking_LeaveLobby(salas, l); criandoEm = -100000; return; } // nao da mais: abre outra
+                sala = l; Dizer("log voltei para a sala"); Dizer("sala " + l);
+                int n = SteamAPI_ISteamMatchmaking_GetNumLobbyMembers(salas, l); // quem entrou enquanto eu estava fora
+                for (int i = 0; i < n; i++) { ulong m = SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex(salas, l, i); if (m != 0 && m != eu) Ligar(m); }
+                Convidar();
+                return;
+            }
+            if (r != 1) { Dizer("falhou " + (r == 4 ? "cheia" : r == 2 ? "sumiu" : "entrar")); return; }
+            ulong dela = QuemHospeda(l);
+            string selo = Texto(SteamAPI_ISteamMatchmaking_GetLobbyData(salas, l, MARCA));
+            if (dela == eu || dela == 0 || selo != SELO)
+            {
+                SteamAPI_ISteamMatchmaking_LeaveLobby(salas, l); if (dela != 0) dono = 0; // quem hospedava acabou de sair: continua procurando a sala nova dele
+                Dizer("falhou " + (selo == SELO ? "sumiu" : selo.StartsWith("2p") ? "outra2p" : "outra"));
                 return;
             }
             sala = l; dono = dela;
@@ -570,32 +587,66 @@ static class SteamRede
         }
     }
 
+    static ulong QuemHospeda(ulong l)
+    {
+        ulong q; string s = Texto(SteamAPI_ISteamMatchmaking_GetLobbyData(salas, l, QUEM));
+        return ulong.TryParse(s, out q) ? q : SteamAPI_ISteamMatchmaking_GetLobbyOwner(salas, l);
+    }
+    static ulong SalaDe(ulong id) { JogoDele j; return SteamAPI_ISteamFriends_GetFriendGamePlayed(amigos, id, out j) && (j.jogo & 0xFFFFFF) == RE4 ? j.sala : 0; }
+    // a sala de quem eu procuro. Quem foi chamado por outro convidado pode nao ser amigo de quem hospeda: acha a sala por um amigo que esta nela
+    static ulong SalaDele()
+    {
+        ulong l = SalaDe(dono); if (l != 0) return l;
+        int n = SteamAPI_ISteamFriends_GetFriendCount(amigos, 4);
+        for (int i = 0; i < n; i++)
+        {
+            l = SalaDe(SteamAPI_ISteamFriends_GetFriendByIndex(amigos, i, 4)); if (l == 0) continue;
+            if (Texto(SteamAPI_ISteamMatchmaking_GetLobbyData(salas, l, QUEM)) == dono.ToString()) return l;
+            SteamAPI_ISteamMatchmaking_RequestLobbyData(salas, l); // chega logo; vale na proxima procura
+        }
+        return 0;
+    }
+
     // o que se resolve sozinho: sala que caiu, parceiro que saiu, jogo do anfitriao reaberto
     static void Conferir(long agora)
     {
-        if (sala != 0 && SteamAPI_ISteamMatchmaking_GetNumLobbyMembers(salas, sala) == 0) { sala = 0; Dizer("log a sala caiu"); }
-        if (entrando != 0 && agora - entrandoEm > 20000) { entrando = 0; Dizer("falhou entrar"); }
+        if (sala != 0 && SteamAPI_ISteamMatchmaking_GetNumLobbyMembers(salas, sala) == 0) { if (hospedando) voltarA = sala; sala = 0; Dizer("log a sala caiu"); }
+        if (entrando != 0 && agora - entrandoEm > 20000) { entrando = 0; if (hospedando) criandoEm = -100000; else Dizer("falhou entrar"); }
         if (criando && agora - criandoEm > 20000) { criando = false; Dizer("falhou criar"); }
         bool fora = !SteamAPI_ISteamUser_BLoggedOn(usuario);
         if (fora != semRede) { semRede = fora; Dizer("offline " + (fora ? 1 : 0)); }
-        if (hospedando && sala == 0 && !criando && agora - criandoEm > 5000 && SteamAPI_ISteamUser_BLoggedOn(usuario))
+        if (hospedando && sala == 0 && entrando == 0 && !criando && agora - criandoEm > 5000 && SteamAPI_ISteamUser_BLoggedOn(usuario))
         {
-            criando = true; criandoEm = agora;
+            criandoEm = agora;
+            if (voltarA != 0) { entrando = voltarA; voltarA = 0; entrandoEm = agora; SteamAPI_ISteamMatchmaking_JoinLobby(salas, entrando); return; }
+            criando = true;
             SteamAPI_ISteamMatchmaking_CreateLobby(salas, privada ? 0 : 1, CONVIDADOS + 1); // 1 = so amigos
         }
         // fora da sala, mas com dados chegando, a partida segue (a Steam em manutencao derruba a sala, nao a conexao)
         foreach (Par x in pares)
         {
+            string nome = Nome(x.id); if (nome != x.nome) { x.nome = nome; Dizer("nome " + x.id + " " + nome); }
             if (agora - Math.Max(x.visto, x.entrou) <= 10000 || NaSala(x.id)) continue;
             Soltar(x);
             Dizer("saiu " + x.id + (hospedando && !x.tentou && x.passo == "" ? " 1" : " 0"));
-            if (!hospedando && sala != 0) { SteamAPI_ISteamMatchmaking_LeaveLobby(salas, sala); sala = 0; }
+            if (!hospedando && sala != 0) { SteamAPI_ISteamMatchmaking_SetLobbyData(salas, sala, QUEM, "0"); SteamAPI_ISteamMatchmaking_LeaveLobby(salas, sala); sala = 0; } // so o dono da sala consegue gravar
+        }
+        // v120: a partida segue, mas a sala da Steam mudou (manutencao): vai para a de quem hospeda sem derrubar a ligacao, e o convite daqui volta a valer
+        if (dono != 0 && !hospedando && pares.Length > 0 && entrando == 0 && agora - procureiEm > 3000 && (sala == 0 || !NaSala(dono)))
+        {
+            procureiEm = agora;
+            ulong l = SalaDele();
+            if (l != 0 && l != sala)
+            {
+                if (sala != 0) SteamAPI_ISteamMatchmaking_LeaveLobby(salas, sala);
+                sala = 0; entrando = l; entrandoEm = agora; Dizer("log mudando de sala");
+                SteamAPI_ISteamMatchmaking_JoinLobby(salas, l);
+            }
         }
         if (dono != 0 && !hospedando && sala == 0 && entrando == 0 && pares.Length == 0 && agora - procureiEm > 3000)
         {
             procureiEm = agora;
-            JogoDele j;
-            if (SteamAPI_ISteamFriends_GetFriendGamePlayed(amigos, dono, out j) && (j.jogo & 0xFFFFFF) == RE4 && j.sala != 0) Entrar(j.sala);
+            ulong l = SalaDele(); if (l != 0) Entrar(l);
         }
     }
 
@@ -912,6 +963,7 @@ static class SteamPonte
                 if (entrando || papel == "h") falha = p[1]; // a volta sozinha tenta de novo sem avisar
                 entrando = false; Diagnostico.Anotar("Steam: falhou " + p[1]);
                 break;
+            case "nome": g = Um(p[1]); if (g != null) g.nome = s.Substring(p[0].Length + p[1].Length + 2); break;
             case "convite": conviteSala = p[1]; conviteDe = s.Substring(p[0].Length + p[1].Length + 2); break;
             case "enviado": ultimo = p[1] + ":ok"; Diagnostico.Anotar("Steam: convite enviado"); break;
             case "naoenviado": ultimo = p[1] + ":nao"; Diagnostico.Anotar("Steam: convite nao saiu"); break;

@@ -23,6 +23,7 @@
 --   cp = capitulo, de = para quem ela volta quando terminar de ajudar aqui,
 --   so do guia: p lugar, r direcao, j juntas x1000, jp lugar das 4 primeiras juntas em mm, c = 1 em cima de barco, elevador ou vagao }
 --   abo = opcao de quem hospeda
+local jogador_eu = coop_eu or function() local cm = sdk.get_managed_singleton("chainsaw.CharacterManager"); return cm and cm:call("getPlayerContextRef") or nil end -- v120: coop_0_pecas.lua
 local VERSAO, KIND, KIND_JOGAVEL = 2, 200030, 110000
 local LONGE, PERTO, CALADO, GRACA = 80, 65, 1.5, 2.5
 local TRAZ = 25 -- veio de mais longe que isto: aparece perto de quem chamou, em vez de atravessar o mapa andando
@@ -210,7 +211,7 @@ local function largar_corpo() -- corpo novo ou script parado: o que foi ligado n
 end
 local function ler_corpo(agora)
     local cm = unico("chainsaw.CharacterManager")
-    local eu = cm and cm:call("getPlayerContextRef")
+    local eu = jogador_eu()
     meu = nil
     if not eu then A = nil; return "sem Leon" end
     if eu:call("get_KindID") == KIND_JOGAVEL then A = nil; return "jogando com ela" end

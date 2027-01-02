@@ -4,7 +4,7 @@
 -- Para corrigir uma traducao, mude so o texto da coluna dela. Colunas: es, fr, de, it, ru.
 COOP_IDIOMAS = {
     { "pt", "Português" }, { "en", "English" }, { "es", "Español" }, { "fr", "Français" },
-    { "de", "Deutsch" }, { "it", "Italiano" }, { "ru", "Русский" },
+    { "de", "Deutsch" }, { "it", "Italiano" }, { "ru", "Русский" }, { "zh", "简体中文" },
 }
 COOP_IDIOMA_VALE = {}
 for _, x in ipairs(COOP_IDIOMAS) do COOP_IDIOMA_VALE[x[1]] = true end
@@ -21,6 +21,9 @@ local TXT = {
 -- v116, so na de 2 jogadores
 [" joined the room and left without connecting. It's almost always another version of the mod: the 4-player one or an older one."] = { " entró en la sala y salió sin conectar. Casi siempre es otra versión del mod: la de 4 jugadores o una más antigua.", " a rejoint le salon puis est parti sans se connecter. C'est presque toujours une autre version du mod : celle à 4 joueurs ou une plus ancienne.", " kam in den Raum und ging ohne Verbindung wieder. Meist ist es eine andere Version der Mod: die für 4 Spieler oder eine ältere.", " è entrato nella stanza ed è uscito senza collegarsi. Quasi sempre è un'altra versione della mod: quella per 4 giocatori o una più vecchia.", " зашёл в комнату и вышел без подключения. Почти всегда это другая версия мода: на 4 игроков или более старая." },
 ["That room is from the 4-player version, and yours is the 2-player one. You both need the same one."] = { "Esa sala es de la versión de 4 jugadores y la tuya es la de 2. Los dos necesitáis la misma.", "Ce salon vient de la version 4 joueurs et la vôtre est celle à 2. Il vous faut la même à tous les deux.", "Dieser Raum ist von der 4-Spieler-Version, deine ist die für 2. Ihr braucht beide dieselbe.", "Quella stanza è della versione per 4 giocatori e la tua è quella per 2. Serve la stessa a entrambi.", "Эта комната из версии на 4 игроков, а у вас версия на 2. Нужна одинаковая у обоих." },
+-- REFramework antigo (v121)
+["Old REFramework"] = { "REFramework antiguo", "REFramework ancien", "Altes REFramework", "REFramework vecchio", "Старый REFramework" },
+["The REFramework on this PC is old and can close the game. Use the one that comes with the mod."] = { "El REFramework de este PC es antiguo y puede cerrar el juego. Usa el que viene con el mod.", "Le REFramework de ce PC est ancien et peut fermer le jeu. Utilisez celui fourni avec le mod.", "Das REFramework auf diesem PC ist alt und kann das Spiel beenden. Nimm das, das der Mod beiliegt.", "Il REFramework di questo PC è vecchio e può chiudere il gioco. Usa quello incluso nella mod.", "REFramework на этом ПК старый и может закрыть игру. Используйте тот, что идёт с модом." },
 -- mapa e minimapa (v115)
 ["Friend"] = { "Amigo", "Ami", "Freund", "Amico", "Друг" },
 ["the game is still loading"] = { "el juego aún está cargando", "le jeu charge encore", "das Spiel lädt noch", "il gioco sta ancora caricando", "игра ещё загружается" },
@@ -274,6 +277,7 @@ local TXT = {
 -- cena sem um dos atores (v99)
 ["The binoculars scene was skipped: one of its enemies is missing in your game"] = { "Se saltó la escena de los prismáticos: falta uno de sus enemigos en tu juego", "La scène des jumelles a été passée : il manque un de ses ennemis dans ton jeu", "Die Fernglas-Szene wurde übersprungen: In deinem Spiel fehlt einer ihrer Gegner", "La scena del binocolo è stata saltata: nel tuo gioco manca uno dei suoi nemici", "Сцена с биноклем пропущена: в твоей игре нет одного из её врагов" },
 ["This scene was skipped: one of its enemies is missing in your game"] = { "Se saltó esta escena: falta uno de sus enemigos en tu juego", "Cette scène a été passée : il manque un de ses ennemis dans ton jeu", "Diese Szene wurde übersprungen: In deinem Spiel fehlt einer ihrer Gegner", "Questa scena è stata saltata: nel tuo gioco manca uno dei suoi nemici", "Эта сцена пропущена: в твоей игре нет одного из её врагов" },
+["This scene was skipped: someone in it is missing in your game"] = { "Se saltó esta escena: falta alguien de ella en tu juego", "Cette scène a été passée : il manque quelqu'un dans ton jeu", "Diese Szene wurde übersprungen: In deinem Spiel fehlt jemand daraus", "Questa scena è stata saltata: nel tuo gioco manca qualcuno", "Эта сцена пропущена: в твоей игре кого-то из неё нет" },
 -- portas v2
 ["Doors"] = { "Puertas", "Portes", "Türen", "Porte", "Двери" },
 ["Open for both when one goes through"] = { "Abrir para los dos cuando uno pasa", "Ouvrir pour les deux quand l'un passe", "Für beide öffnen, wenn einer durchgeht", "Apri per entrambi quando uno passa", "Открывать обоим, когда один проходит" },
@@ -480,8 +484,6 @@ local TXT = {
 ["On the game screen"] = { "En la pantalla del juego", "À l'écran du jeu", "Auf dem Spielbildschirm", "Sullo schermo di gioco", "На экране игры" },
 ["Show distance and ping"] = { "Mostrar distancia y ping", "Afficher distance et ping", "Entfernung und Ping anzeigen", "Mostra distanza e ping", "Показывать расстояние и пинг" },
 ["The line in the top corner."] = { "La línea de la esquina superior.", "La ligne dans le coin supérieur.", "Die Zeile in der oberen Ecke.", "La riga nell'angolo in alto.", "Строка в верхнем углу." },
-["Show debug text"] = { "Mostrar textos de prueba", "Afficher les textes de test", "Testtexte anzeigen", "Mostra i testi di prova", "Показывать отладочный текст" },
-["Only for finding bugs."] = { "Solo para buscar errores.", "Seulement pour trouver des bugs.", "Nur zur Fehlersuche.", "Solo per trovare errori.", "Только для поиска ошибок." },
 -- ajuda
 ["How to play"] = { "Cómo jugar", "Comment jouer", "So wird gespielt", "Come si gioca", "Как играть" },
 ["Both players install this same version of the mod."] = { "Los dos instalan esta misma versión del mod.", "Les deux joueurs installent cette même version du mod.", "Beide Spieler installieren diese gleiche Version der Mod.", "Entrambi installano questa stessa versione della mod.", "Оба игрока устанавливают эту же версию мода." },
@@ -515,6 +517,7 @@ local TXT = {
 function coop_tr(pt, en)
     local i = coop_idioma
     if i == "pt" then return pt end
+    if i == "zh" then return COOP_ZH and COOP_ZH[en] or en end -- v119: coop_idiomas_zh.lua
     local c = COLUNA[i]
     if c then local t = TXT[en]; if t and t[c] then return t[c] end end
     return en
